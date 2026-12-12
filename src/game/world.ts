@@ -1,7 +1,8 @@
 import type { CastScore } from '../casting/chant';
 import { oddsFor, roll, type Odds, type Outcome } from '../casting/odds';
 import type { MixId, SpellKind } from '../spells';
-import { addEffect, release, type Effect } from './effects';
+import { misfire, release, stepEffects, type Effect } from './effects';
+import { createGolem, type Golem, type Rock } from './golem';
 
 export const ARENA_RADIUS = 14;
 export const PLAYER_HEALTH = 100;
@@ -11,8 +12,7 @@ const DODGE_DISTANCE = 4, DODGE_SECONDS = 0.25, DODGE_WAIT = 1.2;
 const FIZZLE_PAUSE = 1, GREAT = 1.5, GREAT_DELAY = 1, WEAK = 0.5, MISFIRE = 0.25, MISFIRE_HURT = 5;
 const LONGEST_FRAME = 0.1;
 
-export type { Effect };
-export interface Golem { x: number; z: number; hp: number }
+export type { Effect, Golem, Rock };
 export interface ReadySpell { kind: SpellKind; power: number; size: number; great: boolean; readyIn: number; left: number }
 export interface CastResult { score: CastScore; odds: Odds | null; outcome: Outcome | null; kind: SpellKind | null }
 /** moveZ 1 is forward and moveX 1 is right, seen from the player. `aim` 0 looks along -z and grows clockwise. */
@@ -23,16 +23,18 @@ export interface Player {
 }
 export interface World {
   time: number; phase: 'practice' | 'fight' | 'won' | 'lost'; paused: boolean;
-  player: Player; ready: ReadySpell | null; golem: Golem | null; effects: Effect[]; nextId: number;
+  player: Player; ready: ReadySpell | null; golem: Golem | null; effects: Effect[]; rocks: Rock[]; nextId: number;
+  /** What has happened since the last step. step() hands these over and clears them. */
+  events: GameEvent[];
   stats: { casts: number; qualitySum: number; retriesInRow: number; found: MixId[] };
 }
 export type GameEvent = { type: string; [k: string]: unknown };
 
 export function createWorld(phase: 'practice' | 'fight'): World {
   return {
-    time: 0, phase, paused: false, ready: null, effects: [], nextId: 1,
+    time: 0, phase, paused: false, ready: null, effects: [], rocks: [], nextId: 1, events: [],
     player: { x: 0, z: 7, aim: 0, hp: PLAYER_HEALTH, castPause: 0, dodge: { x: 0, z: 0, left: 0 }, dodgeWait: 0 },
-    golem: null,
+    golem: createGolem(phase === 'practice'),
     stats: { casts: 0, qualitySum: 0, retriesInRow: 0, found: [] },
   };
 }
@@ -52,7 +54,7 @@ export function cast(w: World, score: CastScore, random: () => number): CastResu
   const kind = score.mix ?? score.spell;
   if (outcome === 'fizzle') w.player.castPause = FIZZLE_PAUSE;
   else if (outcome === 'misfire') {
-    addEffect(w, { kind, x: w.player.x, z: w.player.z, angle: w.player.aim, power: MISFIRE, size: MISFIRE });
+    misfire(w, kind, MISFIRE);
     w.player.hp = Math.max(Math.min(1, w.player.hp), w.player.hp - MISFIRE_HURT);
   } else {
     const great = score.great ? GREAT : 1;
@@ -68,14 +70,16 @@ export function cast(w: World, score: CastScore, random: () => number): CastResu
 export function step(w: World, realSeconds: number, input: Input, _random: () => number): GameEvent[] {
   if (w.paused || w.phase === 'won' || w.phase === 'lost') return [];
   const dt = Math.min(realSeconds, LONGEST_FRAME) * (input.drawing ? DRAW_TIME_SCALE : 1);
-  const events: GameEvent[] = [];
   w.time += dt;
-  movePlayer(w, dt, input, events);
-  stepReady(w, dt, input, events);
+  movePlayer(w, dt, input);
+  stepReady(w, dt, input);
+  stepEffects(w, dt);
+  const { events } = w;
+  w.events = [];
   return events;
 }
 
-function movePlayer({ player: p }: World, dt: number, input: Input, events: GameEvent[]) {
+function movePlayer({ player: p, events }: World, dt: number, input: Input) {
   p.aim = input.aim;
   p.castPause = Math.max(0, p.castPause - dt);
   p.dodgeWait = Math.max(0, p.dodgeWait - dt);
@@ -106,20 +110,20 @@ export function keepInside(p: { x: number; z: number }, radius: number): boolean
   return true;
 }
 
-function stepReady(w: World, dt: number, input: Input, events: GameEvent[]) {
+function stepReady(w: World, dt: number, input: Input) {
   if (!w.ready) return;
   if (w.ready.readyIn > 0) {
     w.ready.readyIn = Math.max(0, w.ready.readyIn - dt);
     return;
   }
   if (input.release) {
-    events.push({ type: 'release', kind: w.ready.kind });
+    w.events.push({ type: 'release', kind: w.ready.kind });
     release(w, input.aim);
     return;
   }
   w.ready.left -= dt;
   if (w.ready.left <= 0) {
-    events.push({ type: 'expired', kind: w.ready.kind });
+    w.events.push({ type: 'expired', kind: w.ready.kind });
     w.ready = null;
   }
 }

@@ -1,18 +1,211 @@
 import type { SpellKind } from '../spells';
-import type { World } from './world';
+import { ahead, angleTo, distance, hurtGolem, interrupt, pushGolem, turnBetween } from './combat';
+import { GOLEM_BODY, GOLEM_HEALTH } from './golem';
+import { ARENA_RADIUS, keepInside, type World } from './world';
 
-export interface Effect { id: number; kind: SpellKind; x: number; z: number; angle: number; age: number; life: number; power: number; size: number }
-
-export function addEffect(w: World, e: Pick<Effect, 'kind' | 'x' | 'z' | 'angle' | 'power' | 'size'>): Effect {
-  const effect = { id: w.nextId++, age: 0, life: 1, ...e };
-  w.effects.push(effect);
-  return effect;
+export interface Effect {
+  id: number; kind: SpellKind; x: number; z: number; angle: number; age: number; life: number; power: number; size: number;
+  /** How far the effect has got: 1 once fire has exploded or rocks have landed, or the number of hailstones so far. */
+  stage: number;
 }
+
+/** Seconds each spell lasts at full power. Instant spells stay briefly so they can be seen. */
+const LIFE: Record<SpellKind, number> = {
+  fire: 2.5, stone: 5, wind: 0.6, frost: 0.7, storm: 0.35,
+  steam: 6, lavawall: 6, firewhirl: 5, blast: 0.6, icewall: 6,
+  blizzard: 5, hail: 2.4, sandstorm: 0.8, rocks: 2.2, tornado: 4,
+};
+/** Spells whose length depends on how well they were cast. */
+const LASTING: ReadonlySet<SpellKind> = new Set(['stone', 'steam', 'lavawall', 'firewhirl', 'icewall', 'blizzard']);
+const AT_A_DISTANCE: ReadonlySet<SpellKind> = new Set(['blizzard', 'hail', 'rocks', 'tornado']);
+
+export const EXPLOSION = 2.5, STEAM_RADIUS = 5, WHIRL_RADIUS = 2, BLIZZARD_RADIUS = 6, HAIL_RADIUS = 4, ROCKS_RADIUS = 3;
+export const WALL_WIDTH = 6, WALL_AHEAD = 4, TORNADO_RADIUS = 7, ROCKS_DELAY = 1.5, TORNADO_PULL_SECONDS = 3;
+const FIRE_SPEED = 16, EXPLOSION_SECONDS = 0.6, BURN_SECONDS = 3, BURN_DAMAGE = 2;
+const SLOW_SECONDS = 4, CASTING_RANGE = 14, DEFAULT_REACH = 8, AIM_HELP = Math.PI / 9;
+const HAILSTONES = 6, HAIL_SECONDS = 2, WHIRL_SPEED = 4, TORNADO_SPEED = 4, HOLD_SECONDS = 1;
+const DUMMY_RECOVERS_AFTER = 2;
+
+type NewEffect = Pick<Effect, 'kind' | 'x' | 'z' | 'angle' | 'power' | 'size'>;
 
 /** Sends the ready spell out along `aim`. */
 export function release(w: World, aim: number): void {
   if (!w.ready) return;
   const { kind, power, size } = w.ready;
-  addEffect(w, { kind, power, size, x: w.player.x, z: w.player.z, angle: aim });
   w.ready = null;
+  const at = AT_A_DISTANCE.has(kind) ? target(w, aim) : kind.endsWith('wall') ? ahead(w.player, aim, WALL_AHEAD) : w.player;
+  begin(w, { kind, power, size, angle: aim, x: at.x, z: at.z });
+}
+
+/** A spell that goes wrong and goes off where the player stands. */
+export function misfire(w: World, kind: SpellKind, power: number): void {
+  const e = begin(w, { kind, power, size: power, angle: w.player.aim, x: w.player.x, z: w.player.z });
+  if (kind === 'fire') explode(w, e);
+}
+
+/** Area spells land on the golem when the player is looking roughly at it, and otherwise a fixed way ahead. */
+function target(w: World, aim: number) {
+  const g = w.golem;
+  if (g && distance(w.player, g) <= CASTING_RANGE && turnBetween(angleTo(w.player, g), aim) <= AIM_HELP) return { x: g.x, z: g.z };
+  const at = ahead(w.player, aim, DEFAULT_REACH);
+  keepInside(at, 1);
+  return at;
+}
+
+function begin(w: World, e: NewEffect): Effect {
+  const effect: Effect = { id: w.nextId++, age: 0, stage: 0, life: LIFE[e.kind] * (LASTING.has(e.kind) ? e.power : 1), ...e };
+  if (e.kind === 'stone') w.effects = w.effects.filter(other => other.kind !== 'stone');
+  w.effects.push(effect);
+  const { power, size } = e;
+  switch (e.kind) {
+    case 'storm':
+      if (inLine(w, effect, 14 * size, 0.8 * size)) { hurtGolem(w, 10 * power, 'storm'); interrupt(w); }
+      break;
+    case 'frost':
+      if (inCone(w, effect, 9 * size, 40)) {
+        hurtGolem(w, 4 * power, 'frost');
+        slow(w, SLOW_SECONDS * power);
+        if (w.golem!.attack === 'charge') interrupt(w);
+      }
+      break;
+    case 'wind':
+      if (inCone(w, effect, 8 * size, 60)) {
+        if (w.golem!.attack === 'throw' && w.golem!.state === 'warn') interrupt(w);
+        pushGolem(w, effect, 5 * power);
+      }
+      break;
+    case 'sandstorm':
+      if (inCone(w, effect, 8 * size, 60)) { interrupt(w); pushGolem(w, effect, 4 * power); }
+      break;
+    case 'blast':
+      if (inCone(w, effect, 4 * size, 180)) hurtGolem(w, 22 * power, 'blast');
+      break;
+  }
+  return effect;
+}
+
+/** Distance from a spot to the golem's surface. */
+const toGolem = (w: World, from: { x: number; z: number }) => (w.golem ? Math.max(0, distance(from, w.golem) - GOLEM_BODY) : Infinity);
+
+function inCone(w: World, e: Effect, range: number, degrees: number): boolean {
+  if (toGolem(w, e) > range) return false;
+  const nearby = Math.asin(Math.min(1, GOLEM_BODY / Math.max(GOLEM_BODY, distance(e, w.golem!)))); // the body is wider when close
+  return turnBetween(angleTo(e, w.golem!), e.angle) <= (degrees / 2) * (Math.PI / 180) + nearby;
+}
+function inLine(w: World, e: Effect, range: number, halfWidth: number): boolean {
+  if (toGolem(w, e) > range) return false;
+  const turn = turnBetween(angleTo(e, w.golem!), e.angle);
+  return turn < Math.PI / 2 && Math.sin(turn) * distance(e, w.golem!) <= halfWidth + GOLEM_BODY;
+}
+/** Whether something this wide touches a wall. */
+function touchesWall(e: Effect, p: { x: number; z: number }, radius: number): boolean {
+  const dx = p.x - e.x, dz = p.z - e.z, sin = Math.sin(e.angle), cos = Math.cos(e.angle);
+  return Math.abs(dx * cos + dz * sin) <= (WALL_WIDTH * e.size) / 2 + radius && Math.abs(dx * sin - dz * cos) <= 0.5 + radius;
+}
+
+function slow(w: World, seconds: number) {
+  if (w.golem) w.golem.slowLeft = Math.max(w.golem.slowLeft, seconds);
+}
+
+function explode(w: World, e: Effect) {
+  e.stage = 1;
+  e.age = 0;
+  e.life = EXPLOSION_SECONDS;
+  w.events.push({ type: 'explode', kind: 'fire', x: e.x, z: e.z });
+  if (toGolem(w, e) > EXPLOSION * e.size) return;
+  hurtGolem(w, 14 * e.power, 'fire');
+  w.golem!.burnLeft = BURN_SECONDS * e.power;
+  w.golem!.burnPower = BURN_DAMAGE;
+}
+
+export function stepEffects(w: World, dt: number): void {
+  for (const e of w.effects) {
+    const before = e.age;
+    e.age += dt;
+    move(w, e, before, dt);
+  }
+  w.effects = w.effects.filter(e => e.age < e.life);
+  if (w.golem) settleGolem(w, dt);
+}
+
+function move(w: World, e: Effect, before: number, dt: number) {
+  const g = w.golem;
+  switch (e.kind) {
+    case 'stone':
+      Object.assign(e, { x: w.player.x, z: w.player.z, angle: w.player.aim });
+      break;
+    case 'fire':
+      if (e.stage) break;
+      Object.assign(e, ahead(e, e.angle, FIRE_SPEED * dt));
+      if (toGolem(w, e) <= 0.4 || Math.hypot(e.x, e.z) > ARENA_RADIUS + 1) explode(w, e);
+      break;
+    case 'wind':
+      for (const rock of w.rocks) {
+        if (rock.friendly || distance(e, rock) > 8 * e.size || turnBetween(angleTo(e, rock), e.angle) > Math.PI / 6) continue;
+        const way = angleTo(rock, g ?? ahead(rock, e.angle, 1));
+        Object.assign(rock, { friendly: true, dx: Math.sin(way), dz: -Math.cos(way), left: 3 });
+        w.events.push({ type: 'deflected' });
+      }
+      break;
+    case 'lavawall':
+      if (g && touchesWall(e, g, GOLEM_BODY)) hurtGolem(w, 8 * dt, 'lavawall', true);
+      break;
+    case 'icewall':
+      if (g && touchesWall(e, g, GOLEM_BODY)) slow(w, 0.2);
+      w.rocks = w.rocks.filter(rock => {
+        if (rock.friendly || !touchesWall(e, rock, 0.5)) return true;
+        w.events.push({ type: 'blocked' });
+        return false;
+      });
+      break;
+    case 'firewhirl':
+      Object.assign(e, ahead(e, e.angle, WHIRL_SPEED * dt));
+      keepInside(e, 1);
+      if (toGolem(w, e) <= WHIRL_RADIUS * e.size) hurtGolem(w, 6 * e.power * dt, 'firewhirl', true);
+      break;
+    case 'blizzard':
+      if (toGolem(w, e) > BLIZZARD_RADIUS * e.size) break;
+      hurtGolem(w, 2 * dt, 'blizzard', true);
+      slow(w, 0.2);
+      break;
+    case 'hail':
+      while (e.stage < HAILSTONES && e.age >= ((e.stage + 1) * HAIL_SECONDS) / HAILSTONES) {
+        e.stage++;
+        w.events.push({ type: 'explode', kind: 'hail', x: e.x, z: e.z });
+        if (toGolem(w, e) <= HAIL_RADIUS * e.size) hurtGolem(w, 4 * e.power, 'hail');
+      }
+      break;
+    case 'rocks':
+      if (e.stage || e.age < ROCKS_DELAY) break;
+      e.stage = 1;
+      w.events.push({ type: 'explode', kind: 'rocks', x: e.x, z: e.z });
+      if (toGolem(w, e) <= ROCKS_RADIUS * e.size) hurtGolem(w, 28 * e.power, 'rocks');
+      break;
+    case 'tornado': {
+      if (!g || toGolem(w, e) > TORNADO_RADIUS * e.size) break;
+      const from = distance(e, g);
+      if (e.age < TORNADO_PULL_SECONDS && !g.dummy) {
+        interrupt(w);
+        Object.assign(g, ahead(g, angleTo(g, e), Math.min(from, TORNADO_SPEED * dt)));
+      } else if (before < TORNADO_PULL_SECONDS && e.age >= TORNADO_PULL_SECONDS) {
+        hurtGolem(w, 8 * e.power, 'tornado');
+        if (!g.dummy) Object.assign(g, { state: 'held', attack: null, timer: HOLD_SECONDS * e.power });
+      }
+      break;
+    }
+  }
+}
+
+/** Burning, slowing, being held, and the practice dummy's recovery. */
+function settleGolem(w: World, dt: number) {
+  const g = w.golem!;
+  g.sinceHit += dt;
+  if (g.burnLeft > 0) {
+    hurtGolem(w, g.burnPower * Math.min(dt, g.burnLeft), 'fire', true);
+    g.burnLeft -= dt;
+  }
+  g.speedScale = g.slowLeft > 0 ? 0.5 : 1;
+  g.slowLeft = Math.max(0, g.slowLeft - dt);
+  if (g.state === 'held' && (g.timer -= dt) <= 0) Object.assign(g, { state: 'rest', timer: 0.5 });
+  if (g.dummy && g.sinceHit >= DUMMY_RECOVERS_AFTER) g.hp = GOLEM_HEALTH;
 }
