@@ -36,6 +36,8 @@ const within = <T>(work: Promise<T>, ms: number, message: string) => {
 /** Turns held-down speech into spell words, on this computer only. Sound is dropped as soon as it has been read. */
 export class Listener {
   state: VoiceState = 'loading';
+  /** Whether the player has allowed the microphone and it is still connected. */
+  microphone = false;
   onState: (s: VoiceState, detail: string) => void = () => {};
   onPartial: (text: string) => void = () => {};
 
@@ -72,6 +74,11 @@ export class Listener {
       this.set('failed', e instanceof Error ? e.message : String(e));
       throw e;
     }
+  }
+
+  /** Asks for the microphone, so the first chant isn't cut short by the browser's question. */
+  async prepare(): Promise<boolean> {
+    return this.model !== null && this.openMicrophone();
   }
 
   /** Begins listening. The first call asks for the microphone. Does nothing until voice has loaded. */
@@ -155,10 +162,12 @@ export class Listener {
       capture.port.onmessage = ({ data }) => (data === 'end' ? this.onEnd() : this.take(data as Float32Array));
       this.port = capture.port;
       this.stream = stream;
+      this.microphone = true;
       stream.getTracks()[0].addEventListener('ended', () => {
         if (this.stream !== stream) return;
         source.disconnect();
         this.stream = null;
+        this.microphone = false;
         this.port = null;
         this.onEnd(); // judge what was heard so far
         this.set('unplugged', 'The microphone was disconnected. Plug it in and chant again, or draw your spells.');

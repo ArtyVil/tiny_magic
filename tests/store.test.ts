@@ -1,0 +1,32 @@
+import { expect, test } from 'vitest';
+import { DEFAULTS, loadStore, saveStore } from '../src/ui/store';
+
+function storage(value?: string): Storage {
+  const map = new Map(value === undefined ? [] : [['tiny-magic', value]]);
+  return { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) } as unknown as Storage;
+}
+const empty = { settings: DEFAULTS, found: [] };
+
+test('what is saved comes back', () => {
+  const s = storage(), data = { settings: { volume: 0.2, mouse: 1.5, shake: 0, flashes: false, quality: 2 as const, largeText: true }, found: ['steam' as const, 'hail' as const] };
+  saveStore(data, s);
+  expect(loadStore(s)).toEqual(data);
+});
+
+test.each([undefined, '', '{', 'null', '[]', '7', '{"settings":null,"found":null}', '{"settings":[],"found":{}}'])('%s gives a fresh start', text => {
+  expect(loadStore(storage(text))).toEqual(empty);
+});
+
+test('wrong values are replaced one by one, and the good ones are kept', () => {
+  const text = JSON.stringify({
+    settings: { volume: 9, mouse: -3, shake: 'x', flashes: 'no', quality: 8, largeText: true },
+    found: ['steam', 'nonsense', 'steam', 4, 'fire'],
+  });
+  expect(loadStore(storage(text))).toEqual({ settings: { ...DEFAULTS, volume: 1, mouse: 0.2, largeText: true }, found: ['steam'] });
+});
+
+test('refused storage is the same as none', () => {
+  const broken = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('full'); } } as unknown as Storage;
+  expect(loadStore(broken)).toEqual(empty);
+  expect(() => saveStore(empty, broken)).not.toThrow();
+});

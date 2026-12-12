@@ -76,9 +76,9 @@ export async function downloadVoice({ base, onProgress, fetchFn = fetch, cache =
   moving();
   try {
     return await Promise.race([run(), stall]);
-  } catch (e) {
+  } catch (e) { // fetch gives no useful reason when a connection drops
     if (e instanceof DownloadError) throw e;
-    throw new DownloadError('failed', e instanceof Error ? e.message : String(e));
+    throw new DownloadError('failed', 'The connection was lost.');
   } finally {
     clearTimeout(timer);
   }

@@ -1,0 +1,187 @@
+import type { RetryReason } from '../casting/chant';
+import type { Outcome } from '../casting/odds';
+import type { Point } from '../casting/rune';
+import { GOLEM_HEALTH } from '../game/golem';
+import { PLAYER_HEALTH, READY_SECONDS, type CastResult, type GameEvent, type World } from '../game/world';
+import { SPELLS, nameOf, type SpellId } from '../spells';
+import { cssColor } from '../view/spell-colors';
+import { el, runeIcon } from './dom';
+
+const SHOW_SECONDS = 3;
+const RETRY_TEXT: Record<RetryReason, string> = {
+  'no-words': 'I heard no spell words.',
+  unclear: 'I couldn’t hear that clearly.',
+  'too-noisy': 'There was too much background noise to judge that fairly.',
+  'too-short': 'That stroke was too short to read.',
+};
+const ODDS_TEXT: Record<Outcome, string> = { work: 'Works', altered: 'Changes', weak: 'Weak', misfire: 'Misfires', fizzle: 'Fizzles' };
+/** Things that happen without a cast, said in words so colour and sound are never the only sign. */
+const NOTES: Record<string, string> = {
+  blocked: 'Blocked', deflected: 'The rock turns around', interrupted: 'You stopped its attack',
+  expired: 'The waiting spell faded', 'player-hit': 'You were hit',
+};
+
+const quoted = (words: string[]) => words.map(w => `“${w}”`).join(', ');
+const percent = (v: number) => `${Math.round(v * 100 + 1e-6)}%`;
+
+function outcomeText({ outcome, kind, score }: CastResult): string {
+  const name = nameOf(kind!), great = score.kind === 'judged' && score.great;
+  switch (outcome!) {
+    case 'work': return `${great ? 'Great ' : ''}${name} is ready`;
+    case 'weak': return `Weak ${name} is ready`;
+    case 'altered': return `It changed into ${name}`;
+    case 'misfire': return `Misfire! ${name} went off at your feet`;
+    case 'fizzle': return 'Fizzled';
+  }
+}
+
+/** Everything shown over the arena while playing. */
+export class Hud {
+  readonly root = el('div');
+  /** Which spells have been cast in practice. */
+  readonly learned = new Set<SpellId>();
+  /** Whether the screen may flash red when the player is hit. */
+  flashes = true;
+
+  private readonly health = el('i');
+  private readonly foeHealth = el('i');
+  private readonly foe = el('div', { class: 'hud hud-foe', 'data-hud': 'golem', 'data-testid': 'golem-health' }, 'Stone golem', el('div', { class: 'bar' }, this.foeHealth));
+  private readonly readyName = el('span');
+  private readonly readyHint = el('small');
+  private readonly readyTime = el('i');
+  private readonly ready = el('div', { class: 'hud hud-ready', 'data-hud': 'ready' }, this.readyName, this.readyHint, el('div', { class: 'time' }, this.readyTime));
+  private readonly cast = el('div', { class: 'hud hud-cast', 'data-hud': 'cast', 'data-testid': 'cast', role: 'status' });
+  private readonly lessons = el('ul');
+  private readonly lessonHint = el('p');
+  private readonly practice = el('div', { class: 'hud hud-lessons', 'data-hud': 'lessons' }, 'Cast each spell once', this.lessons, this.lessonHint);
+  private readonly runes = el('div', { class: 'hud hud-runes' });
+  private readonly stroke = el('canvas', { id: 'stroke' });
+  private readonly flash = el('div', { id: 'flash' });
+  private readonly pen = this.stroke.getContext('2d')!;
+  private castLeft = 0;
+  private flashLeft = 0;
+  private drewStroke = false;
+
+  constructor() {
+    const you = el('div', { class: 'hud hud-you', 'data-hud': 'you' }, 'You', el('div', { class: 'bar five' }, this.health));
+    this.runes.append(...SPELLS.map(s => el('span', { style: `--spell:${cssColor(s.id)}` }, runeIcon(s.rune), s.name)));
+    this.root.append(this.flash, this.stroke, you, this.foe, el('div', { class: 'hud hud-aim' }), this.runes, this.practice, this.ready, this.cast);
+    this.cast.hidden = this.runes.hidden = true;
+    this.showLessons();
+  }
+
+  /** Called every frame. */
+  update(w: World, stroke: Point[], dt: number): void {
+    this.health.style.transform = `scaleX(${w.player.hp / PLAYER_HEALTH})`;
+    this.foe.hidden = w.phase === 'practice';
+    this.foeHealth.style.transform = `scaleX(${w.golem!.hp / GOLEM_HEALTH})`;
+    this.practice.hidden = w.phase !== 'practice';
+    this.showReady(w);
+    this.drawStroke(stroke);
+    if (this.castLeft > 0 && (this.castLeft -= dt) <= 0) this.cast.hidden = true;
+    this.flashLeft = Math.max(0, this.flashLeft - dt * 2.5);
+    this.flash.style.opacity = String(this.flashes ? this.flashLeft * 0.55 : 0);
+  }
+
+  react(events: GameEvent[]): void {
+    for (const e of events) {
+      if (e.type === 'player-hit') this.flashLeft = 1;
+      const said = NOTES[e.type];
+      if (said && this.castLeft <= 1) this.note(said); // never cover a cast result that is still being read
+    }
+  }
+
+  /** The words heard so far, while the chant is still being spoken. */
+  listening(text: string): void {
+    this.cast.replaceChildren(el('div', { class: 'chant' }, text || 'Listening…'));
+    this.cast.hidden = false;
+    this.castLeft = Infinity;
+  }
+
+  /** A short message in the same place as cast results. */
+  note(...lines: string[]): void {
+    this.cast.replaceChildren(...lines.map((line, i) => el('div', { class: i ? 'small' : 'headline' }, line)));
+    this.cast.hidden = false;
+    this.castLeft = SHOW_SECONDS;
+  }
+
+  clearCast(): void {
+    this.cast.hidden = true;
+    this.castLeft = 0;
+  }
+
+  showCast(result: CastResult, retriesInRow: number): void {
+    const { score, odds, outcome, kind } = result;
+    if (score.kind === 'retry') {
+      const lines = [RETRY_TEXT[score.reason], 'That try cost nothing.'];
+      if (retriesInRow >= 3) lines.push('Drawing may work better here. Hold the right mouse button and draw a rune.');
+      return this.note(...lines);
+    }
+    if (!odds || !outcome) return;
+    const spell = SPELLS.find(s => s.id === score.spell)!;
+    const spoken = score.hits.length > 0, missed = spell.chant.filter((_, i) => spoken && !score.hits[i]);
+    const details = [
+      `Accuracy ${percent(score.quality)}`,
+      missed.length ? `Missed ${quoted(missed)}` : '',
+      score.swapped.length ? `Heard ${quoted(score.swapped)} instead` : '',
+      !spoken && score.mix ? 'Halfway between two runes' : '',
+    ].filter(Boolean);
+    const shares = Object.entries(odds) as [Outcome, number][];
+    this.cast.replaceChildren(
+      ...(spoken ? [el('div', { class: 'chant' }, score.great && el('span', { class: 'hit' }, 'great'),
+        ...spell.chant.map((word, i) => el('span', { class: score.hits[i] ? 'hit' : 'miss' }, word)))] : []),
+      el('div', { class: 'headline' }, outcomeText(result)),
+      el('div', { class: 'small' }, `${details.join('. ')}.`),
+      el('div', { class: 'odds' }, ...shares.map(([name, share]) => el('i', { class: name, style: `flex:${share}` }))),
+      el('div', { class: 'small' }, shares.map(([name, share]) => `${ODDS_TEXT[name]} ${percent(share)}`).join(', ')),
+    );
+    this.cast.style.setProperty('--spell', cssColor(outcome === 'altered' ? kind! : score.spell));
+    this.cast.hidden = false;
+    this.castLeft = SHOW_SECONDS;
+    if (outcome === 'work' || outcome === 'weak') {
+      this.learned.add(score.spell);
+      this.showLessons();
+    }
+  }
+
+  private showReady(w: World) {
+    const r = w.ready;
+    const name = r ? `${r.power < 1 ? 'Weak ' : r.great ? 'Great ' : ''}${nameOf(r.kind)}` : w.player.castPause > 0 ? 'Catching your breath…' : 'No spell ready';
+    const hint = !r ? 'Hold E to chant, or the right mouse button to draw'
+      : r.readyIn > 0 ? 'Gathering strength…' : `Click to release. ${Math.ceil(r.left)} s left`;
+    if (this.readyName.textContent !== name) this.readyName.textContent = name;
+    if (this.readyHint.textContent !== hint) this.readyHint.textContent = hint;
+    this.ready.style.setProperty('--spell', r ? cssColor(r.kind) : 'transparent');
+    this.readyTime.style.transform = `scaleX(${r ? (r.readyIn > 0 ? 1 - r.readyIn : r.left / READY_SECONDS) : 0})`;
+  }
+
+  private showLessons() {
+    this.lessons.replaceChildren(...SPELLS.map(s => {
+      const done = this.learned.has(s.id);
+      return el('li', { class: done ? 'done' : '', 'data-testid': 'lesson', style: `--spell:${cssColor(s.id)}` },
+        runeIcon(s.rune), el('span', {}, `${s.name}${done ? ' ✓ Learned' : ''}`, el('small', {}, s.chant.join(' '))));
+    }));
+    this.lessonHint.textContent = this.learned.size === SPELLS.length
+      ? 'You know all five. Press Enter to fight the golem.'
+      : 'Say the words or draw the shape. Press Enter to skip to the fight.';
+  }
+
+  private drawStroke(stroke: Point[]) {
+    const { stroke: canvas, pen } = this;
+    this.runes.hidden = !stroke.length;
+    if (!stroke.length && !this.drewStroke) return;
+    const width = canvas.clientWidth, height = canvas.clientHeight;
+    if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+    pen.clearRect(0, 0, width, height);
+    this.drewStroke = stroke.length > 0;
+    if (!stroke.length) return;
+    pen.lineCap = pen.lineJoin = 'round';
+    pen.beginPath();
+    for (const [x, y] of stroke) pen.lineTo(width / 2 + x, height / 2 + y);
+    for (const [color, thick] of [['rgb(43 34 87 / 0.55)', 15], ['#ffc46b', 8], ['#fff1d0', 3]] as const) {
+      pen.strokeStyle = color;
+      pen.lineWidth = thick;
+      pen.stroke();
+    }
+  }
+}
