@@ -2,7 +2,7 @@ import type { CastScore } from '../casting/chant';
 import { oddsFor, roll, type Odds, type Outcome } from '../casting/odds';
 import type { MixId, SpellKind } from '../spells';
 import { misfire, release, stepEffects, type Effect } from './effects';
-import { createGolem, type Golem, type Rock } from './golem';
+import { createGolem, stepGolem, type Golem, type Rock } from './golem';
 
 export const ARENA_RADIUS = 14;
 export const PLAYER_HEALTH = 100;
@@ -67,13 +67,14 @@ export function cast(w: World, score: CastScore, random: () => number): CastResu
   return { score, odds, outcome, kind };
 }
 
-export function step(w: World, realSeconds: number, input: Input, _random: () => number): GameEvent[] {
+export function step(w: World, realSeconds: number, input: Input, random: () => number): GameEvent[] {
   if (w.paused || w.phase === 'won' || w.phase === 'lost') return [];
   const dt = Math.min(realSeconds, LONGEST_FRAME) * (input.drawing ? DRAW_TIME_SCALE : 1);
   w.time += dt;
   movePlayer(w, dt, input);
   stepReady(w, dt, input);
   stepEffects(w, dt);
+  stepGolem(w, dt, random);
   const { events } = w;
   w.events = [];
   return events;
