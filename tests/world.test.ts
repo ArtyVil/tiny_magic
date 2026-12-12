@@ -155,3 +155,14 @@ test('a paused world does not change', () => {
   run(w, 1, { moveZ: 1, release: true, dodge: true });
   expect(w).toEqual(before);
 });
+
+test('the staff recharges after a release, so quick drawing cannot cast without pause', () => {
+  const w = createWorld('practice');
+  cast(w, score(1), never);
+  run(w, 0.02, { release: true });
+  expect(cast(w, score(1), never).outcome).toBeNull();
+  run(w, 2, { drawing: true }); // slowed time recharges slowly too
+  expect(cast(w, score(1), never).outcome).toBeNull();
+  run(w, 2);
+  expect(cast(w, score(1), never).outcome).toBe('work');
+});

@@ -5,13 +5,20 @@ export default defineConfig({
   timeout: 120_000,
   workers: 1,
   reporter: 'line',
-  use: { channel: 'chrome', viewport: { width: 1280, height: 720 }, baseURL: 'http://localhost:5199' },
+  use: { viewport: { width: 1280, height: 720 }, baseURL: 'http://localhost:5199' },
   projects: [
     // The voice tests run without clicks or key presses, so sound must be allowed to start by itself.
-    { name: 'voice', testMatch: 'voice.spec.ts', use: { launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'] } } },
+    { name: 'voice', testMatch: 'voice.spec.ts', use: { channel: 'chrome', launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'] } } },
     // Takes screenshots for a person to look at: npx playwright test --project=look
-    { name: 'look', testMatch: 'look/*.ts' },
-    { name: 'game', testMatch: ['play.spec.ts', 'interface.spec.ts', 'spells.spec.ts'] },
+    { name: 'look', testMatch: 'look/*.ts', use: { channel: 'chrome' } },
+    { name: 'game', testMatch: ['play.spec.ts', 'interface.spec.ts', 'spells.spec.ts'], use: { channel: 'chrome' } },
+    { name: 'release', testMatch: 'release.spec.ts', use: { channel: 'chrome' } },
+    { name: 'edge', testMatch: 'smoke.spec.ts', use: { channel: 'msedge' } },
+    // Firefox needs a test copy first: npx playwright install firefox
+    { name: 'firefox', testMatch: 'smoke.spec.ts', use: { browserName: 'firefox', launchOptions: { firefoxUserPrefs: { 'media.autoplay.default': 0 } } } },
   ],
-  webServer: { command: 'npx vite --port 5199 --strictPort --mode test', url: 'http://localhost:5199', reuseExistingServer: true },
+  webServer: [
+    { command: 'npx vite --port 5199 --strictPort --mode test', url: 'http://localhost:5199', reuseExistingServer: true },
+    { command: 'npx vite build --mode test && npx vite preview --port 5198 --strictPort --outDir dist-test', url: 'http://localhost:5198', timeout: 120_000 },
+  ],
 });

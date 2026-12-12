@@ -146,7 +146,7 @@ export class Hud {
 
   private showReady(w: World) {
     const r = w.ready;
-    const name = r ? `${r.power < 1 ? 'Weak ' : r.great ? 'Great ' : ''}${nameOf(r.kind)}` : w.player.castPause > 0 ? 'Catching your breath…' : 'No spell ready';
+    const name = r ? `${r.power < 1 ? 'Weak ' : r.great ? 'Great ' : ''}${nameOf(r.kind)}` : w.player.castPause > 0 ? 'Staff is recharging…' : 'No spell ready';
     const hint = !r ? 'Hold E to chant, or the right mouse button to draw'
       : r.readyIn > 0 ? 'Gathering strength…' : `Click to release. ${Math.ceil(r.left)} s left`;
     if (this.readyName.textContent !== name) this.readyName.textContent = name;

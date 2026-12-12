@@ -9,6 +9,8 @@ export const PLAYER_HEALTH = 100;
 export const READY_SECONDS = 12;
 const WALK_SPEED = 5, CHANT_SPEED = 0.6, DRAW_TIME_SCALE = 0.3;
 const DODGE_DISTANCE = 4, DODGE_SECONDS = 0.25, DODGE_WAIT = 1.2;
+/** Keeps drawing, which slows time, from being far faster than speaking. */
+const RECHARGE = 2.5;
 const FIZZLE_PAUSE = 1, GREAT = 1.5, GREAT_DELAY = 1, WEAK = 0.5, MISFIRE = 0.25, MISFIRE_HURT = 5;
 const LONGEST_FRAME = 0.1;
 
@@ -120,6 +122,7 @@ function stepReady(w: World, dt: number, input: Input) {
   if (input.release) {
     w.events.push({ type: 'release', kind: w.ready.kind });
     release(w, input.aim);
+    w.player.castPause = RECHARGE;
     return;
   }
   w.ready.left -= dt;

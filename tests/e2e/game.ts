@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, type Page } from '@playwright/test';
 import { RUNE_SHAPES } from '../../src/casting/rune';
 import type { RuneId } from '../../src/spells';
@@ -45,4 +46,40 @@ export async function drawRune(page: Page, rune: RuneId, size = 100, o: { part?:
   await page.mouse.down({ button: 'right' });
   for (const [x, y] of steps) await page.mouse.move(500 + x, 360 + y);
   if (!o.hold) await page.mouse.up({ button: 'right' });
+}
+
+/** Puts recordings where the microphone would be. */
+export async function fakeMicrophone(page: Page) {
+  await page.route('**/recording/*', r => r.fulfill({ body: readFileSync(`tests/fixtures/voice/${r.request().url().split('/').pop()}`) }));
+  await page.addInitScript(() => {
+    const w = window as W;
+    navigator.mediaDevices.getUserMedia = async () => {
+      w.sound = new AudioContext();
+      w.out = w.sound.createMediaStreamDestination();
+      return w.out.stream;
+    };
+    w.speak = async (file: string) => {
+      const clip = await w.sound.decodeAudioData(await (await fetch(`/recording/${file}.wav`)).arrayBuffer()), s = w.sound.createBufferSource();
+      s.buffer = clip;
+      s.connect(w.out);
+      s.start();
+      await new Promise(done => { s.onended = done; });
+    };
+  });
+}
+
+/** Goes through the screen that asks for the microphone before the first chant. */
+export async function allowMicrophone(page: Page) {
+  await page.keyboard.press('KeyE');
+  await page.getByRole('button', { name: 'Allow microphone' }).click();
+  await page.getByRole('button', { name: 'Resume' }).click();
+  await expect.poll(async () => (await world(page)).paused).toBe(false);
+}
+
+/** Holds E while a recording plays into the pretend microphone. */
+export async function say(page: Page, file: string) {
+  await page.keyboard.down('KeyE');
+  await page.waitForTimeout(150);
+  await page.evaluate(f => (window as W).speak(f), file);
+  await page.keyboard.up('KeyE');
 }
