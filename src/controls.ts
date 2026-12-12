@@ -8,6 +8,8 @@ const MOVES: Record<string, [number, number]> = {
 };
 
 /** Turns the mouse and keyboard into game input. Only listens while the mouse is captured by the game. */
+const LOCK_LIMIT_MS = 1500;
+
 export class Controls {
   aim = 0;
   pitch = 0;
@@ -57,12 +59,30 @@ export class Controls {
   async capture(): Promise<boolean> {
     for (const wait of [0, 1300]) {
       if (wait) await new Promise(r => setTimeout(r, wait));
-      try {
-        await this.canvas.requestPointerLock();
-        return true;
-      } catch { /* try again */ }
+      if (await this.lock()) return true;
     }
     return false;
+  }
+
+  /** Asks for the mouse once. Some browsers answer only with an event, so the answer is always what actually happened. */
+  private lock(): Promise<boolean> {
+    if (this.active) return Promise.resolve(true);
+    return new Promise(done => {
+      const answer = () => {
+        clearTimeout(timer);
+        document.removeEventListener('pointerlockchange', answer);
+        document.removeEventListener('pointerlockerror', answer);
+        done(this.active);
+      };
+      const timer = setTimeout(answer, LOCK_LIMIT_MS);
+      document.addEventListener('pointerlockchange', answer);
+      document.addEventListener('pointerlockerror', answer);
+      try {
+        Promise.resolve(this.canvas.requestPointerLock()).catch(answer);
+      } catch {
+        answer();
+      }
+    });
   }
 
   /** What the player is doing now. Dodge and release are reported once per press. */

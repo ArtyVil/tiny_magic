@@ -1,4 +1,4 @@
-import type { RetryReason } from '../casting/chant';
+import type { CastScore, RetryReason } from '../casting/chant';
 import type { Outcome } from '../casting/odds';
 import type { Point } from '../casting/rune';
 import { GOLEM_HEALTH } from '../game/golem';
@@ -71,12 +71,12 @@ export class Hud {
   }
 
   /** Called every frame. */
-  update(w: World, stroke: Point[], dt: number): void {
+  update(w: World, stroke: Point[], dt: number, waiting: CastScore | null = null): void {
     this.health.style.transform = `scaleX(${w.player.hp / PLAYER_HEALTH})`;
     this.foe.hidden = w.phase === 'practice';
     this.foeHealth.style.transform = `scaleX(${w.golem!.hp / GOLEM_HEALTH})`;
     this.practice.hidden = w.phase !== 'practice';
-    this.showReady(w);
+    this.showReady(w, waiting?.kind === 'judged' ? waiting : null);
     this.drawStroke(stroke);
     if (this.castLeft > 0 && (this.castLeft -= dt) <= 0) this.cast.hidden = true;
     this.flashLeft = Math.max(0, this.flashLeft - dt * 2.5);
@@ -144,10 +144,11 @@ export class Hud {
     }
   }
 
-  private showReady(w: World) {
+  private showReady(w: World, waiting: Extract<CastScore, { kind: 'judged' }> | null) {
     const r = w.ready;
-    const name = r ? `${r.power < 1 ? 'Weak ' : r.great ? 'Great ' : ''}${nameOf(r.kind)}` : w.player.castPause > 0 ? 'Staff is recharging…' : 'No spell ready';
-    const hint = !r ? 'Hold E to chant, or the right mouse button to draw'
+    const next = waiting && !r && w.player.castPause > 0 ? `${waiting.mix ? 'Changed spell' : nameOf(waiting.spell)} is next` : '';
+    const name = r ? `${r.power < 1 ? 'Weak ' : r.great ? 'Great ' : ''}${nameOf(r.kind)}` : next ? next : w.player.castPause > 0 ? 'Staff is recharging…' : 'No spell ready';
+    const hint = next ? 'Waiting for the staff to recharge' : !r ? 'Hold E to chant, or the right mouse button to draw'
       : r.readyIn > 0 ? 'Gathering strength…' : `Click to release. ${Math.ceil(r.left)} s left`;
     if (this.readyName.textContent !== name) this.readyName.textContent = name;
     if (this.readyHint.textContent !== hint) this.readyHint.textContent = hint;

@@ -61,6 +61,7 @@ npm test                 # rules: casting, spells, golem, saving
 npm run e2e              # the real game in Chrome and Edge, about 10 minutes
 npm run e2e:firefox      # first: npx playwright install firefox
 npx playwright test --project=look   # screenshots and frame rate, for a person to judge
+npx playwright test --project=mouse  # real mouse capture, in visible windows
 ```
 
 On Windows, Playwright's Firefox can't start from a very long folder path.

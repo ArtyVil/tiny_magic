@@ -98,3 +98,32 @@ test('the right-click menu never opens', async ({ page }) => {
   const shown = await page.evaluate(() => document.querySelector('canvas')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
   expect(shown).toBe(false);
 });
+
+test('a good cast made while the staff recharges is kept, shown and cast', async ({ page }) => {
+  await open(page);
+  await practise(page);
+  await page.evaluate(() => { (window as W).__tiny.world.player.castPause = 1.5; });
+  await drawRune(page, 'triangle');
+  await expect(page.getByText('Fireball is next')).toBeVisible();
+  await drawRune(page, 'triangle', 4); // far too small: a free retry
+  await expect(page.getByText('That try cost nothing.')).toBeVisible();
+  await expect.poll(async () => (await world(page)).ready?.kind, { timeout: 15_000 }).toBe('fire');
+});
+
+test('if the browser keeps the mouse, the game stays paused', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => { Element.prototype.requestPointerLock = (() => { setTimeout(() => document.dispatchEvent(new Event('pointerlockerror')), 10); }) as never; });
+  await page.getByRole('button', { name: 'Start practice' }).click();
+  await expect(page.getByRole('dialog', { name: 'Paused' })).toBeVisible();
+  expect((await world(page)).paused).toBe(true);
+});
+
+test('without 3D graphics, the page explains what to do', async ({ page }) => {
+  await page.addInitScript(() => {
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) { return kind.startsWith('webgl') ? null : get.call(this, kind as never, ...rest as never[]); } as never;
+  });
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toContainText('3D graphics');
+  expect(problems.splice(0)).toEqual(['Error: 3D graphics are not available.']); // stops the game on purpose
+});

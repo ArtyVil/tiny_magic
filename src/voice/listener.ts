@@ -49,6 +49,14 @@ export class Listener {
   private opening: Promise<boolean> | null = null;
 
   private holding = false;
+  /** Set while stop() is still working out the last chant. */
+  private stopping = false;
+  /** Set once the last chant's sound has all arrived. */
+  private sealed = false;
+  /** Sound of the next chant, kept while the last one is still being worked out. */
+  private early: Float32Array[] | null = null;
+  private endTail = () => {};
+  private stopSent = false;
   private heard: HeardWord[] = [];
   private levels: number[] = [];
   /** Slices sent to the recogniser that it has not answered yet. */
@@ -84,6 +92,9 @@ export class Listener {
   /** Begins listening. The first call asks for the microphone. Does nothing until voice has loaded. */
   async start(): Promise<void> {
     if (!this.model || this.holding) return;
+    const early = this.early;
+    this.early = null;
+    this.sealed = false;
     this.holding = true;
     this.heard = [];
     this.levels = [];
@@ -91,7 +102,17 @@ export class Listener {
       this.holding = false;
       return;
     }
-    if (this.holding) this.port!.postMessage('start');
+    if (!this.holding) return;
+    if (early) for (const sound of early) this.take(sound); // already recording
+    else this.port!.postMessage('start');
+  }
+
+  /** Call this as soon as a new chant begins, before start(). If the last chant is still being worked out, recording starts now, so no word is lost. */
+  hurry(): void {
+    if (!this.stopping || this.early) return;
+    this.early = [];
+    this.endTail();
+    if (this.stopSent) this.port?.postMessage('start');
   }
 
   /** Ends listening and gives back the words. Safe to call at any time. */
@@ -102,15 +123,23 @@ export class Listener {
       this.holding = false;
       return nothing;
     }
-    await wait(TAIL_MS);
+    this.stopping = true;
+    this.stopSent = false;
+    await Promise.race([wait(TAIL_MS), new Promise<void>(done => { this.endTail = done; })]);
+    if (!this.holding) { // unplugged meanwhile
+      this.stopping = false;
+      return nothing;
+    }
     const ended = new Promise<void>(done => { this.onEnd = done; });
     this.port?.postMessage('stop');
+    this.stopSent = true;
+    if (this.early) this.port?.postMessage('start'); // E is already held again
     try {
       await within(ended.then(() => this.finish()), FINAL_LIMIT_MS, 'late');
     } catch {
       this.dropRecognizer(); // a late answer must not leak into the next chant
     }
-    this.holding = false;
+    this.holding = this.stopping = false;
     return { heard: this.heard, clarity: clarityOf(this.levels) };
   }
 
@@ -147,35 +176,48 @@ export class Listener {
   }
 
   private async askForMicrophone(): Promise<boolean> {
+    let stream: MediaStream | null = null, made: AudioContext | null = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      const got = stream = await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
       if (!this.context) {
-        this.context = new AudioContext();
-        await this.context.audioWorklet.addModule(captureUrl);
+        made = new AudioContext();
+        await made.audioWorklet.addModule(captureUrl);
+        this.context = made;
       }
       await this.context.resume();
       const capture = new AudioWorkletNode(this.context, 'capture', { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' });
-      const source = this.context.createMediaStreamSource(stream);
+      const source = this.context.createMediaStreamSource(got);
       source.connect(capture);
-      capture.port.onmessage = ({ data }) => (data === 'end' ? this.onEnd() : this.take(data as Float32Array));
+      capture.port.onmessage = ({ data }) => {
+        if (data !== 'end') return this.take(data as Float32Array);
+        this.sealed = true;
+        this.onEnd();
+      };
       this.port = capture.port;
-      this.stream = stream;
+      this.prepareRecognizer();
+      this.stream = got;
       this.microphone = true;
-      stream.getTracks()[0].addEventListener('ended', () => {
-        if (this.stream !== stream) return;
+      got.getTracks()[0].addEventListener('ended', () => {
+        if (this.stream !== got) return;
         source.disconnect();
         this.stream = null;
         this.microphone = false;
         this.port = null;
-        this.onEnd(); // judge what was heard so far
+        // Half a chant is not the player's mistake, so it is dropped, not judged.
+        this.holding = this.sealed = false;
+        this.early = null;
+        this.heard = [];
+        this.dropRecognizer();
+        this.onEnd();
         this.set('unplugged', 'The microphone was disconnected. Plug it in and chant again, or draw your spells.');
       });
-      this.prepareRecognizer();
       this.set('ready', 'Voice is ready');
       return true;
     } catch (e) {
+      stream?.getTracks().forEach(t => t.stop()); // don't leave the microphone on
+      if (made && made !== this.context) void made.close();
       const missing = e instanceof DOMException && e.name === 'NotFoundError';
       const refused = e instanceof DOMException && e.name === 'NotAllowedError';
       this.set('blocked', missing ? 'No microphone was found. Plug one in and chant again, or draw your spells.'
@@ -216,6 +258,7 @@ export class Listener {
   }
 
   private take(sound: Float32Array) {
+    if (this.sealed) return void this.early?.push(sound);
     if (!this.holding || !sound.length) return;
     let sum = 0;
     for (const v of sound) sum += v * v;

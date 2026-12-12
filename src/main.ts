@@ -1,6 +1,7 @@
 import '@fontsource-variable/grandstander/wght.css';
 import './ui/styles.css';
 import { scoreChant, type CastScore } from './casting/chant';
+import { nextToCast } from './casting/waiting';
 import { scoreRune } from './casting/rune';
 import { Controls } from './controls';
 import { cast, createWorld, step, type GameEvent } from './game/world';
@@ -19,7 +20,7 @@ const RESULT_DELAY = 1.6;
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const saved = loadStore();
-const view = new SceneView(canvas);
+const view = openView();
 const controls = new Controls(canvas);
 const listener = new Listener();
 const voice = new VoiceStatus(loadVoice);
@@ -29,8 +30,8 @@ let quality = new QualityControl(2);
 const game = {
   world: createWorld('practice'),
   random: Math.random,
-  /** A scored cast, waiting for the pause after a fizzle to end. */
-  waiting: null as CastScore | null,
+  /** A scored cast, waiting for the staff to recharge. */
+  waiting: null as Extract<CastScore, { kind: 'judged' }> | null,
   /** Seconds since the fight ended. */
   over: 0,
   /** Changed spells made for the first time in this game. */
@@ -46,6 +47,17 @@ const screens = new Screens({
   change: settings => { applySettings(settings); saveStore(saved); },
 }, saved);
 document.querySelector('#ui')!.append(hud.root, screens.root, voice.root);
+
+/** Opens the 3D view, or explains why the game can't run. */
+function openView() {
+  if (document.createElement('canvas').getContext('webgl2')) return new SceneView(canvas);
+  const why = document.createElement('p');
+  why.setAttribute('role', 'alert');
+  why.className = 'no-view';
+  why.textContent = 'Tiny Magic needs 3D graphics, and this browser has them turned off. Turn on hardware or graphics acceleration in the browser’s settings, then restart it. Or try another browser.';
+  document.querySelector('#ui')!.append(why);
+  throw new Error('3D graphics are not available.');
+}
 
 function applySettings(s: Settings) {
   controls.speed = s.mouse;
@@ -105,6 +117,7 @@ controls.onChant(() => {
   else if (!listener.microphone) stopFor(() => screens.microphone());
   else {
     hud.listening('');
+    listener.hurry();
     microphone = microphone.then(() => listener.start());
   }
 }, cancelled => {
@@ -113,18 +126,25 @@ controls.onChant(() => {
   microphone = microphone.then(async () => {
     const { heard, clarity } = await listener.stop();
     if (cancelled) hud.clearCast();
-    else if (game.world === world) submit(scoreChant(heard, clarity));
+    else if (listener.microphone && game.world === world) submit(scoreChant(heard, clarity));
   });
 });
 
 function submit(score: CastScore) {
-  if (game.world.phase === 'practice' || game.world.phase === 'fight') game.waiting = score;
+  if (game.world.phase !== 'practice' && game.world.phase !== 'fight') return;
+  if (score.kind === 'retry') judge(score); // a free retry never costs a cast that is waiting
+  else game.waiting = nextToCast(game.waiting, score);
 }
 
 function judgeWaiting() {
-  const w = game.world, score = game.waiting;
-  if (!score || (score.kind === 'judged' && w.player.castPause > 0)) return;
+  const score = game.waiting;
+  if (!score || game.world.player.castPause > 0) return;
   game.waiting = null;
+  judge(score);
+}
+
+function judge(score: CastScore) {
+  const w = game.world;
   const result = cast(w, score, game.random), { outcome, kind } = result;
   if (score.kind === 'retry') playSound('retry');
   if (outcome) {
@@ -178,7 +198,7 @@ function frame(now: number) {
   last = now;
   hud.root.hidden = screens.open === 'title';
   voice.root.hidden = screens.open !== null && screens.open !== 'title' && screens.open !== 'pause';
-  hud.update(w, controls.strokeSoFar(), dt);
+  hud.update(w, controls.strokeSoFar(), dt, game.waiting);
   view.draw(w, controls.aim, controls.pitch, dt);
   requestAnimationFrame(frame);
 }

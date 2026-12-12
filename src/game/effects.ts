@@ -148,7 +148,7 @@ function move(w: World, e: Effect, before: number, dt: number) {
       }
       break;
     case 'lavawall':
-      if (g && touchesWall(e, g, GOLEM_BODY)) hurtGolem(w, 8 * dt, 'lavawall', true);
+      if (g && touchesWall(e, g, GOLEM_BODY)) hurtGolem(w, 8 * e.power * dt, 'lavawall', true);
       break;
     case 'icewall':
       if (g && touchesWall(e, g, GOLEM_BODY)) slow(w, 0.2);
@@ -165,7 +165,7 @@ function move(w: World, e: Effect, before: number, dt: number) {
       break;
     case 'blizzard':
       if (toGolem(w, e) > BLIZZARD_RADIUS * e.size) break;
-      hurtGolem(w, 2 * dt, 'blizzard', true);
+      hurtGolem(w, 2 * e.power * dt, 'blizzard', true);
       slow(w, 0.2);
       break;
     case 'hail':

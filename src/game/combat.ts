@@ -20,6 +20,7 @@ export function blocked(w: World, from: Spot): boolean {
 
 /** Hurts the player unless they are dodging or shielded from that side. */
 export function hitPlayer(w: World, amount: number, from: Spot): void {
+  if (w.phase === 'won' || w.phase === 'lost') return; // the fight is already decided
   if (w.player.dodge.left > 0) return void w.events.push({ type: 'dodged' });
   if (blocked(w, from)) return void w.events.push({ type: 'blocked' });
   w.player.hp = Math.max(0, w.player.hp - amount);

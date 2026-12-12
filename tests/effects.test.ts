@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { blocked } from '../src/game/combat';
+import { blocked, hitPlayer, hurtGolem } from '../src/game/combat';
 import { release, stepEffects } from '../src/game/effects';
 import { createWorld, type World } from '../src/game/world';
 import type { SpellKind } from '../src/spells';
@@ -193,4 +193,23 @@ test('the practice dummy never moves, never falls and recovers', () => {
   run(use(w, 'tornado'), 5);
   expect(w.golem).toMatchObject({ x, z, hp: HP });
   expect(w.phase).toBe('practice');
+});
+
+test('a hit landing in the same moment as the win cannot turn it into a loss', () => {
+  const w = arena();
+  w.player.hp = 5;
+  hurtGolem(w, HP, 'fire');
+  hitPlayer(w, 20, w.golem!);
+  expect(w.phase).toBe('won');
+  expect(w.player.hp).toBe(5);
+  expect(types(w)).not.toContain('lost');
+});
+
+test.each(['lavawall', 'blizzard'] as const)('%s damage follows the power of the spell', kind => {
+  const hurt = (power: number) => {
+    const w = use(arena(2.5), kind, { power });
+    return lost(run(w, 1));
+  };
+  expect(hurt(1)).toBeGreaterThan(0);
+  expect(hurt(0.5)).toBeCloseTo(hurt(1) / 2, 1);
 });

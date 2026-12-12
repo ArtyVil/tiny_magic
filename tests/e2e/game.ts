@@ -6,12 +6,12 @@ import type { RuneId } from '../../src/spells';
 export type W = Record<string, any>;
 
 /** Opens the game. Headless Chrome can't capture the mouse, so this stands in for that one browser feature. */
-export async function open(page: Page, o: { voice?: boolean; path?: string } = {}) {
+export async function open(page: Page, o: { voice?: boolean; path?: string; realMouse?: boolean } = {}) {
   const problems: string[] = [];
   page.on('pageerror', e => problems.push(String(e)));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) problems.push(m.text()); });
   if (!o.voice) await page.route(/:\d+\/voice\//, r => r.abort());
-  await page.addInitScript(() => {
+  if (!o.realMouse) await page.addInitScript(() => {
     let locked: Element | null = null;
     const change = (to: Element | null) => { locked = to; document.dispatchEvent(new Event('pointerlockchange')); };
     Object.defineProperty(Document.prototype, 'pointerLockElement', { get: () => locked });
@@ -58,11 +58,16 @@ export async function fakeMicrophone(page: Page) {
       w.out = w.sound.createMediaStreamDestination();
       return w.out.stream;
     };
-    w.speak = async (file: string) => {
-      const clip = await w.sound.decodeAudioData(await (await fetch(`/recording/${file}.wav`)).arrayBuffer()), s = w.sound.createBufferSource();
+    w.unplug = () => w.out.stream.getTracks()[0].dispatchEvent(new Event('ended'));
+    const clips: W = {};
+    w.recording = async (file: string) => clips[file] ??= await w.sound.decodeAudioData(await (await fetch(`/recording/${file}.wav`)).arrayBuffer());
+    /** With `cut`, the silence before the first word is skipped. */
+    w.speak = async (file: string, cut = false) => {
+      const clip = await w.recording(file), s = w.sound.createBufferSource();
       s.buffer = clip;
       s.connect(w.out);
-      s.start();
+      const from = cut ? clip.getChannelData(0).findIndex(v => Math.abs(v) > 0.02) / clip.sampleRate : 0;
+      s.start(0, Math.max(0, from - 0.03));
       await new Promise(done => { s.onended = done; });
     };
   });

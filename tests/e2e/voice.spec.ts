@@ -103,6 +103,23 @@ test('a blocked or missing microphone is explained, and can be allowed later', a
   expect((await hear('1-fire')).score).toMatchObject({ spell: 'fire' });
 });
 
+test('if setting up the microphone fails, it is switched off again and the next try works', async () => {
+  const result = await page.evaluate(async () => {
+    const w = window as W, Real = window.AudioWorkletNode, media = navigator.mediaDevices, ask = media.getUserMedia;
+    await w.listener.prepare();
+    w.unplug();
+    let track: MediaStreamTrack | undefined;
+    media.getUserMedia = async o => { const s = await ask.call(media, o); track = s.getTracks()[0]; return s; };
+    window.AudioWorkletNode = class { constructor() { throw new Error('no'); } } as never;
+    const worked = await w.listener.prepare();
+    window.AudioWorkletNode = Real;
+    media.getUserMedia = ask;
+    return { worked, track: track!.readyState };
+  });
+  expect(result).toEqual({ worked: false, track: 'ended' });
+  expect((await hear('0-fire')).score).toMatchObject({ spell: 'fire', quality: 1 });
+});
+
 test('nothing is sent to another site or saved as a recording', async () => {
   expect(outside).toEqual([]);
   expect(await page.evaluate(async () => (await indexedDB.databases()).length)).toBe(0);
