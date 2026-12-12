@@ -1,16 +1,10 @@
-import { MIX_PAIRS, type MixId, type SpellId, type SpellKind } from '../spells';
+import type { SpellKind } from '../spells';
 
-export const SPELL_COLORS: Record<SpellId, number> = {
+/** Bright enough to read as text on the dusk sky. */
+export const SPELL_COLORS: Record<SpellKind, number> = {
   fire: 0xff7a3d, stone: 0xe0b862, wind: 0x8ff0c8, frost: 0x8fd4ff, storm: 0xffe45c,
+  steam: 0xeee4f5, lavawall: 0xff8f3a, firewhirl: 0xffa24d, blast: 0xffb83d, icewall: 0xa5e0f5,
+  blizzard: 0xbdf3f5, hail: 0xd3e8ff, sandstorm: 0xecd58a, rocks: 0xdfb583, tornado: 0xc4f5ae,
 };
-
-/** A spell's own colour, or a blend of both for a mix. */
-export function colorOf(kind: SpellKind): number {
-  const pair = MIX_PAIRS[kind as MixId];
-  if (!pair) return SPELL_COLORS[kind as SpellId];
-  const [a, b] = pair.map(s => SPELL_COLORS[s]);
-  const half = (shift: number) => (((a >> shift) & 255) + ((b >> shift) & 255)) >> 1;
-  return (half(16) << 16) | (half(8) << 8) | half(0);
-}
-
+export const colorOf = (kind: SpellKind): number => SPELL_COLORS[kind];
 export const cssColor = (kind: SpellKind) => `#${colorOf(kind).toString(16).padStart(6, '0')}`;

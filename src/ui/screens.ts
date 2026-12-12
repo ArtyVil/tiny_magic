@@ -183,9 +183,9 @@ export class Screens {
     this.from = from;
   }
 
-  /** Keeps Tab inside the open menu. The voice retry button counts as part of the title. */
+  /** Keeps Tab inside the open menu. The voice retry button counts where it is shown. */
   private keepFocus(e: KeyboardEvent) {
-    const retry = this.open === 'title' ? [...document.querySelectorAll<HTMLElement>('.hud-voice button:not([hidden])')] : [];
+    const retry = this.open === 'title' || this.open === 'pause' ? [...document.querySelectorAll<HTMLElement>('.hud-voice button:not([hidden])')] : [];
     const all = [...this.root.querySelectorAll<HTMLElement>('button, input, select, a'), ...retry];
     const now = document.activeElement as HTMLElement, last = all[all.length - 1];
     if (!all.length || (all.includes(now) && now !== (e.shiftKey ? all[0] : last))) return;

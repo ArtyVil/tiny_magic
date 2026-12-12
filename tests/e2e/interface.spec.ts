@@ -105,8 +105,10 @@ test('the spellbook hides mixes until they are found, and remembers them', async
   await expect(book.getByText('Not found yet')).toHaveCount(10);
   for (const name of Object.values(MIX_NAMES)) await expect(book).not.toContainText(name);
   expect((await world(page)).paused).toBe(true);
+  await expect(page.getByTestId('voice')).toBeHidden(); // it would cover the book
   await page.keyboard.press('Escape');
   await expect(book).toBeHidden();
+  await expect(page.getByTestId('voice')).toBeVisible();
   await chant(page, 'rise bright flame and freeze');
   await expect(result(page)).toContainText(/Steam cloud|Fizzled/);
   if (!(await world(page)).stats.found.length) { await page.waitForTimeout(1200); await fixLuck(page, 0); await chant(page, 'rise bright flame and freeze'); }

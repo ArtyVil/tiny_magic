@@ -146,6 +146,7 @@ function frame(now: number) {
     if ((w.phase === 'won' || w.phase === 'lost') && (game.over += dt) >= RESULT_DELAY) stopFor(() => screens.result(w, game.isNew));
   } else if (screens.open === 'title') controls.aim = Math.sin(now / 9000) * 0.5 + 0.35;
   hud.root.hidden = screens.open === 'title';
+  voice.root.hidden = screens.open !== null && screens.open !== 'title' && screens.open !== 'pause';
   hud.update(w, controls.strokeSoFar(), dt);
   view.draw(w, controls.aim, controls.pitch, dt);
   requestAnimationFrame(frame);
