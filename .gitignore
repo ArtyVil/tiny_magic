@@ -1,0 +1,10 @@
+node_modules
+dist
+dist-test
+public/voice
+report
+casting-test
+.claude
+.superpowers
+test-results
+playwright-report
