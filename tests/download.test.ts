@@ -41,10 +41,12 @@ const problem = async (p: Promise<unknown>) => {
   return (e as DownloadError).problem;
 };
 
-test('joins the parts in order and reports real progress', async () => {
+const text = async (blobs: Blob[]) => (await Promise.all(blobs.map(b => b.text()))).join('|');
+
+test('returns the parts in order and reports real progress', async () => {
   const seen: [number, number][] = [];
-  const blob = await get(server().fetchFn, null, (a, b) => seen.push([a, b]));
-  expect(await blob.text()).toBe('ABCDEFGHIJ');
+  const blobs = await get(server().fetchFn, null, (a, b) => seen.push([a, b]));
+  expect(await text(blobs)).toBe('ABCDEF|GHIJ');
   expect(seen.at(-1)).toEqual([10, 10]);
   expect(seen.map(s => s[0])).toEqual(seen.map(s => s[0]).sort((a, b) => a - b));
   expect(seen.length).toBeGreaterThan(3);
@@ -70,7 +72,7 @@ test('a slow download that keeps moving is not stalled', async () => {
   const { fetchFn } = server(file => file !== 'a.bin' ? undefined : new Response(new ReadableStream({
     async start(c) { for (const ch of 'ABCDEF') { await new Promise(r => setTimeout(r, 40)); c.enqueue(new TextEncoder().encode(ch)); } c.close(); },
   })));
-  expect(await (await get(fetchFn, null, undefined, 150)).text()).toBe('ABCDEFGHIJ');
+  expect(await text(await get(fetchFn, null, undefined, 150))).toBe('ABCDEF|GHIJ');
 });
 
 test('missing files, lost connections and web pages sent in their place all count as failed', async () => {
@@ -86,7 +88,7 @@ test('a short part is reported as incomplete', async () => {
 test('a second visit uses the kept files', async () => {
   const { cache } = memoryCache(), first = server(), second = server();
   await get(first.fetchFn, cache);
-  expect(await (await get(second.fetchFn, cache)).text()).toBe('ABCDEFGHIJ');
+  expect(await text(await get(second.fetchFn, cache))).toBe('ABCDEF|GHIJ');
   expect(second.asked).toEqual(['manifest.json']);
 });
 
@@ -100,12 +102,12 @@ test('finished parts are kept when a later part fails', async () => {
 test('a damaged kept file is fetched again, and old versions are removed', async () => {
   const { cache, map } = memoryCache({ 'http://host/voice/a.bin?v1': 'ABC', 'http://host/voice/a.bin?v0': 'OLD' });
   const s = server();
-  expect(await (await get(s.fetchFn, cache)).text()).toBe('ABCDEFGHIJ');
+  expect(await text(await get(s.fetchFn, cache))).toBe('ABCDEF|GHIJ');
   expect(s.asked).toContain('a.bin');
   expect([...map.keys()].sort()).toEqual(['http://host/voice/a.bin?v1', 'http://host/voice/b.bin?v1']);
 });
 
 test('full or blocked storage does not stop the voice from loading', async () => {
   const broken = { match: async () => { throw new Error('x'); }, put: async () => { throw new Error('full'); }, delete: async () => false, keys: async () => [] };
-  expect(await (await get(server().fetchFn, broken as unknown as Cache)).text()).toBe('ABCDEFGHIJ');
+  expect(await text(await get(server().fetchFn, broken as unknown as Cache))).toBe('ABCDEF|GHIJ');
 });

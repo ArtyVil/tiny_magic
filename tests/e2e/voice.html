@@ -1,0 +1,62 @@
+<!doctype html>
+<base href="/" />
+<title>Voice test</title>
+<script type="module">
+  import { Listener } from '/src/voice/listener.ts';
+  import { scoreChant } from '/src/casting/chant.ts';
+
+  // Stands in for the microphone: plays a recording, mixed with steady noise.
+  const sound = new AudioContext();
+  let out, noise, tracks = [];
+  window.deny = null;
+  window.asked = 0;
+  navigator.mediaDevices.getUserMedia = async () => {
+    window.asked++;
+    if (window.deny) throw new DOMException('no', window.deny);
+    out = sound.createMediaStreamDestination();
+    noise?.connect(out);
+    tracks = out.stream.getTracks();
+    return out.stream;
+  };
+  window.unplug = () => tracks[0].dispatchEvent(new Event('ended'));
+  window.setNoise = level => {
+    noise?.disconnect();
+    noise = null;
+    if (!level) return;
+    const buffer = sound.createBuffer(1, sound.sampleRate * 3, sound.sampleRate), d = buffer.getChannelData(0);
+    let seed = 1, low = 0;
+    for (let i = 0; i < d.length; i++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      low = 0.9 * low + 0.1 * (seed / 2 ** 31 - 1);
+      d[i] = low * level * 4;
+    }
+    noise = sound.createBufferSource();
+    noise.buffer = buffer;
+    noise.loop = true;
+    noise.start();
+    if (out) noise.connect(out);
+  };
+
+  const listener = new Listener();
+  window.listener = listener;
+  window.states = [];
+  window.partials = [];
+  listener.onState = (s, detail) => window.states.push([s, detail]);
+  listener.onPartial = t => window.partials.push(t);
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  window.hear = async file => {
+    await sound.resume();
+    const clip = await sound.decodeAudioData(await (await fetch(`/tests/fixtures/voice/${file}.wav`)).arrayBuffer());
+    await listener.start();
+    await wait(300);
+    const s = sound.createBufferSource();
+    s.buffer = clip;
+    s.connect(out);
+    s.start();
+    await new Promise(r => { s.onended = r; });
+    const from = performance.now();
+    const { heard, clarity } = await listener.stop();
+    return { ms: performance.now() - from, clarity, text: heard.map(h => h.word).join(' '), score: scoreChant(heard, clarity) };
+  };
+  window.loaded = listener.load((got, total) => { window.progress = [got, total]; });
+</script>

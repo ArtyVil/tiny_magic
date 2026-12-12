@@ -37,6 +37,9 @@ function align(words: string[], chant: string[]) {
 
 export function scoreChant(heard: HeardWord[], clarity: number): CastScore {
   const known = heard.filter(h => h.word !== '[unk]');
+  // "break" and "great" rhyme, and noise can turn one into the other. After "and", only a final word makes sense.
+  const last = known.length - 1;
+  if (known[last]?.word === 'great' && known[last - 1]?.word === 'and') known[last] = { ...known[last], word: 'break' };
   const words = known.map(h => h.word).filter(w => w !== 'great');
   if (!words.length) return { kind: 'retry', reason: 'no-words' };
   const confidence = known.reduce((sum, h) => sum + h.conf, 0) / known.length;

@@ -76,3 +76,9 @@ test('clarity compares speech with the background', () => {
   expect(clarityOf([])).toBe(Infinity);
   expect(clarityOf([0, 0])).toBe(Infinity);
 });
+
+test('"great" heard in the final place is taken as "break", which sounds the same in noise', () => {
+  expect(judged(say('strike swift storm and great'))).toMatchObject({ spell: 'storm', quality: 1, great: false });
+  expect(judged(say('great strike swift storm and great'))).toMatchObject({ spell: 'storm', quality: 1, great: true });
+  expect(judged(say('rise bright flame and burn great'))).toMatchObject({ spell: 'fire', quality: 1, great: true });
+});

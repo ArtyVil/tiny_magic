@@ -17,8 +17,8 @@ interface Options {
   stallMs?: number;
 }
 
-/** Fetches the voice files, keeping finished parts so a retry or a later visit doesn't repeat them. */
-export async function downloadVoice({ base, onProgress, fetchFn = fetch, cache = null, stallMs = 20_000 }: Options): Promise<Blob> {
+/** Fetches the voice files, one blob per part, keeping finished parts so a retry or a later visit doesn't repeat them. */
+export async function downloadVoice({ base, onProgress, fetchFn = fetch, cache = null, stallMs = 20_000 }: Options): Promise<Blob[]> {
   const stop = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stalled = (_: DownloadError) => {};
@@ -39,7 +39,9 @@ export async function downloadVoice({ base, onProgress, fetchFn = fetch, cache =
   };
 
   const run = async () => {
-    const manifest = (await (await ask(`${base}manifest.json`)).json()) as VoiceManifest;
+    const manifest = await (await ask(`${base}manifest.json`)).json().catch(() => {
+      throw new DownloadError('failed', 'The voice files are missing from this site.');
+    }) as VoiceManifest;
     const blobs: Blob[] = [];
     let done = 0;
     onProgress(0, manifest.size);
@@ -68,7 +70,7 @@ export async function downloadVoice({ base, onProgress, fetchFn = fetch, cache =
       onProgress(done, manifest.size);
     }
     await removeOld(cache, manifest.version);
-    return new Blob(blobs);
+    return blobs;
   };
 
   moving();
