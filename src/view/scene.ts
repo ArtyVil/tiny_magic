@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import type { GameEvent, World } from '../game/world';
 import { GOLEM_BODY, SLAM_RADIUS, WARNING } from '../game/golem';
 import { COLORS, boulder, flat, makeDummy, makeGolem, makeIsland, makeSky, makeWizard } from './models';
+import type { Quality } from './quality';
 import { colorOf } from './spell-colors';
+import { SpellView } from './spell-view';
 
-const CAMERA_BACK = 5.6, CAMERA_UP = 3.3;
+/** Behind the player and a little to the right, turned so that the middle of the screen is where spells go. */
+const CAMERA_BACK = 5.6, CAMERA_UP = 3.3, CAMERA_RIGHT = 1.1, CAMERA_TURN = Math.atan(CAMERA_RIGHT / 15);
 const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 
 /** How the golem holds itself: torso lean and twist, arm angles and leg angles. */
@@ -16,6 +19,7 @@ export class SceneView {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(60, 1, 0.1, 400);
   readonly renderer: THREE.WebGLRenderer;
+  readonly spells = new SpellView();
   /** How much the screen shakes, from 0 to 1. */
   shake = 1;
 
@@ -61,7 +65,7 @@ export class SceneView {
     const fill = new THREE.DirectionalLight(0xc9b8ff, 1.1); // lights the side facing the player, away from the sunset
     fill.position.set(-6, 9, 14);
     this.scene.add(makeSky(), makeIsland(), this.sun, fill, new THREE.HemisphereLight(0xb9a5e8, 0x6b5a66, 1.9),
-      this.wizard.body, this.golem.body, this.dummy, this.rocks, this.slamMark, this.chargeMark);
+      this.wizard.body, this.golem.body, this.dummy, this.rocks, this.slamMark, this.chargeMark, this.spells.root);
     this.resize();
   }
 
@@ -73,7 +77,8 @@ export class SceneView {
     this.camera.updateProjectionMatrix();
   }
 
-  setQuality(level: 0 | 1 | 2 | 3): void {
+  setQuality(level: Quality): void {
+    this.spells.density = [0.35, 0.6, 1, 1][level];
     this.renderer.setPixelRatio([0.6, 0.75, 1, Math.min(1.5, window.devicePixelRatio)][level]);
     this.sun.castShadow = this.renderer.shadowMap.enabled = level >= 2;
     this.resize();
@@ -95,6 +100,7 @@ export class SceneView {
     this.drawWizard(w, dt);
     this.drawGolem(w, dt);
     this.drawRocks(w);
+    this.spells.draw(w, dt);
     this.moveCamera(w, aim, pitch, dt);
     this.renderer.render(this.scene, this.camera);
   }
@@ -103,11 +109,11 @@ export class SceneView {
     this.trauma = Math.max(0, this.trauma - dt * 2.2);
     const jolt = this.trauma ** 2 * 0.25 * this.shake, t = this.clock * 38;
     this.camera.position.set(
-      p.x - Math.sin(aim) * CAMERA_BACK + Math.sin(t) * jolt,
+      p.x - Math.sin(aim) * CAMERA_BACK + Math.cos(aim) * CAMERA_RIGHT + Math.sin(t) * jolt,
       Math.max(0.6, CAMERA_UP - pitch * 4) + Math.sin(t * 1.3) * jolt,
-      p.z + Math.cos(aim) * CAMERA_BACK + Math.cos(t * 0.9) * jolt,
+      p.z + Math.cos(aim) * CAMERA_BACK + Math.sin(aim) * CAMERA_RIGHT + Math.cos(t * 0.9) * jolt,
     );
-    this.camera.rotation.set(pitch - 0.14, -aim, 0, 'YXZ');
+    this.camera.rotation.set(pitch - 0.14, -aim + CAMERA_TURN, 0, 'YXZ');
   }
 
   private drawWizard(w: World, dt: number) {

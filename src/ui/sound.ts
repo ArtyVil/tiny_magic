@@ -1,0 +1,101 @@
+import type { Outcome } from '../casting/odds';
+import type { SpellKind } from '../spells';
+
+export type SoundName = SpellKind | Outcome | 'retry' | 'warn' | 'hit' | 'win' | 'lose' | 'slam' | 'dodge' | 'blocked' | 'explode' | 'thud';
+
+/** One layer of a sound: a tone or filtered noise that slides from one pitch to another. Times are in seconds. */
+interface Layer { wave: OscillatorType | 'noise'; from: number; to?: number; time: number; at?: number; loud?: number; rise?: number }
+const tone = (wave: OscillatorType, from: number, to: number, time: number, at = 0, loud = 0.3): Layer => ({ wave, from, to, time, at, loud });
+const hiss = (from: number, to: number, time: number, at = 0, loud = 0.5, rise = 0.01): Layer => ({ wave: 'noise', from, to, time, at, loud, rise });
+
+const BOOM = [hiss(900, 70, 0.7, 0, 0.9), tone('sine', 120, 35, 0.6, 0, 0.7)];
+const GUST = hiss(300, 1600, 0.7, 0, 0.6, 0.2);
+const CHIME = [tone('triangle', 1320, 1320, 0.5, 0, 0.14), tone('triangle', 1980, 1980, 0.6, 0.06, 0.1), tone('triangle', 2640, 2640, 0.7, 0.12, 0.07)];
+
+/** Every sound is made here in code, so there is nothing to download and nothing borrowed. */
+const SOUNDS: Record<SoundName, Layer[]> = {
+  fire: [hiss(500, 1800, 0.45, 0, 0.6, 0.05), tone('sawtooth', 110, 220, 0.3, 0, 0.1)],
+  stone: [tone('triangle', 196, 196, 0.6, 0, 0.35), tone('triangle', 294, 294, 0.6, 0.05, 0.25), hiss(200, 120, 0.25, 0, 0.5)],
+  wind: [GUST, hiss(1400, 400, 0.6, 0.25, 0.4, 0.1)],
+  frost: [...CHIME, hiss(5000, 2500, 0.4, 0, 0.2)],
+  storm: [hiss(6000, 300, 0.35, 0, 0.9, 0.002), tone('square', 1800, 60, 0.18, 0, 0.16), hiss(250, 60, 0.9, 0.1, 0.6)],
+  steam: [hiss(3500, 1200, 1.3, 0, 0.35, 0.1)],
+  lavawall: [hiss(180, 420, 0.8, 0, 0.9, 0.1), tone('sawtooth', 60, 95, 0.7, 0, 0.16)],
+  firewhirl: [GUST, tone('sawtooth', 90, 260, 0.8, 0, 0.1)],
+  blast: [...BOOM, hiss(4000, 200, 0.3, 0, 0.6, 0.002)],
+  icewall: [...CHIME, hiss(300, 900, 0.5, 0, 0.5)],
+  blizzard: [hiss(1800, 2600, 1.3, 0, 0.4, 0.4), tone('triangle', 1760, 1480, 1, 0, 0.06)],
+  hail: CHIME,
+  sandstorm: [hiss(700, 2400, 0.9, 0, 0.7, 0.15)],
+  rocks: [hiss(90, 160, 1.3, 0, 0.9, 0.6)],
+  tornado: [hiss(250, 900, 1.6, 0, 0.8, 0.5), tone('sine', 70, 140, 1.5, 0, 0.3)],
+  work: [tone('triangle', 523, 523, 0.14), tone('triangle', 784, 784, 0.35, 0.1)],
+  altered: [tone('triangle', 523, 523, 0.13), tone('triangle', 698, 698, 0.13, 0.1), tone('triangle', 988, 1047, 0.5, 0.2)],
+  weak: [tone('triangle', 523, 494, 0.3, 0, 0.2)],
+  misfire: [...BOOM, tone('square', 240, 90, 0.3, 0, 0.1)],
+  fizzle: [hiss(2200, 300, 0.45, 0, 0.35), tone('sine', 330, 120, 0.4, 0, 0.2)],
+  retry: [tone('sine', 440, 440, 0.1, 0, 0.2), tone('sine', 440, 440, 0.1, 0.16, 0.2)],
+  warn: [tone('sawtooth', 98, 131, 0.55, 0, 0.2), hiss(200, 350, 0.5, 0, 0.4, 0.2)],
+  hit: [tone('square', 180, 55, 0.25, 0, 0.22), hiss(800, 120, 0.2, 0, 0.6)],
+  win: [0, 1, 2, 3].map(i => tone('triangle', [523, 659, 784, 1047][i], [523, 659, 784, 1047][i], i === 3 ? 0.9 : 0.2, i * 0.14)),
+  lose: [0, 1, 2].map(i => tone('triangle', [392, 330, 262][i], [392, 330, 247][i], i === 2 ? 1 : 0.3, i * 0.24)),
+  slam: BOOM, explode: BOOM,
+  dodge: [hiss(900, 2200, 0.2, 0, 0.3, 0.05)],
+  blocked: [tone('triangle', 294, 196, 0.3, 0, 0.4), hiss(1200, 300, 0.12, 0, 0.5)],
+  thud: [tone('sine', 150, 60, 0.18, 0, 0.5), hiss(500, 150, 0.12, 0, 0.4)],
+};
+
+let context: AudioContext | null = null, out: GainNode, noise: AudioBuffer, volume = 0.6, quiet = false;
+
+/** Turns sound on. Browsers allow it only after a click or key press. */
+export function startSound(): void {
+  if (!context) {
+    try { context = new AudioContext(); } catch { return; }
+    out = context.createGain();
+    out.connect(context.createDynamicsCompressor()).connect(context.destination);
+    noise = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
+    const samples = noise.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    level();
+  }
+  void context.resume();
+}
+export function setVolume(v: number): void { volume = v; level(); }
+/** Turns the game down while the player speaks, so the microphone hears them and not the speakers. */
+export function setQuiet(on: boolean): void { if (quiet !== on) { quiet = on; level(); } }
+
+function level() {
+  if (context) out.gain.setTargetAtTime(volume ** 2 * (quiet ? 0.15 : 1), context.currentTime, 0.03);
+}
+
+export function playSound(name: SoundName): void {
+  if (!context || context.state !== 'running' || !volume) return;
+  for (const { wave, from, to = from, time, at = 0, loud = 0.3, rise = 0.01 } of SOUNDS[name]) {
+    const start = context.currentTime + at, end = start + time, gain = context.createGain();
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(loud, start + rise);
+    gain.gain.exponentialRampToValueAtTime(0.0001, end);
+    gain.connect(out);
+    let source: AudioScheduledSourceNode, pitch: AudioParam;
+    if (wave === 'noise') {
+      const s = context.createBufferSource(), filter = context.createBiquadFilter();
+      s.buffer = noise;
+      s.loop = true;
+      filter.type = 'bandpass';
+      filter.Q.value = 0.8;
+      s.connect(filter).connect(gain);
+      source = s;
+      pitch = filter.frequency;
+    } else {
+      const s = context.createOscillator();
+      s.type = wave;
+      s.connect(gain);
+      source = s;
+      pitch = s.frequency;
+    }
+    pitch.setValueAtTime(from, start);
+    pitch.exponentialRampToValueAtTime(to, end);
+    source.start(start);
+    source.stop(end);
+  }
+}

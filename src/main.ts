@@ -3,12 +3,14 @@ import './ui/styles.css';
 import { scoreChant, type CastScore } from './casting/chant';
 import { scoreRune } from './casting/rune';
 import { Controls } from './controls';
-import { cast, createWorld, step } from './game/world';
+import { cast, createWorld, step, type GameEvent } from './game/world';
 import type { MixId } from './spells';
+import { playSound, setQuiet, setVolume, startSound, type SoundName } from './ui/sound';
 import { Hud } from './ui/hud';
 import { Screens } from './ui/screens';
 import { loadStore, saveStore, type Settings } from './ui/store';
 import { VoiceStatus } from './ui/voice-status';
+import { QualityControl, type Quality } from './view/quality';
 import { SceneView } from './view/scene';
 import { Listener } from './voice/listener';
 
@@ -22,6 +24,7 @@ const controls = new Controls(canvas);
 const listener = new Listener();
 const voice = new VoiceStatus(loadVoice);
 let hud = new Hud();
+let quality = new QualityControl(2);
 
 const game = {
   world: createWorld('practice'),
@@ -48,8 +51,15 @@ function applySettings(s: Settings) {
   controls.speed = s.mouse;
   view.shake = s.shake;
   hud.flashes = s.flashes;
-  view.setQuality(s.quality === 'auto' ? 2 : s.quality);
+  setVolume(s.volume);
+  quality = new QualityControl(2);
+  setQuality(s.quality === 'auto' ? 2 : s.quality);
   document.documentElement.classList.toggle('large', s.largeText);
+}
+
+let shown = -1;
+function setQuality(level: Quality) {
+  if (shown !== level) view.setQuality(shown = level);
 }
 
 function begin(phase: 'practice' | 'fight') {
@@ -64,6 +74,7 @@ function begin(phase: 'practice' | 'fight') {
 }
 
 async function resume() {
+  startSound();
   if (await controls.capture()) {
     screens.close();
     game.world.paused = false;
@@ -114,10 +125,15 @@ function judgeWaiting() {
   const w = game.world, score = game.waiting;
   if (!score || (score.kind === 'judged' && w.player.castPause > 0)) return;
   game.waiting = null;
-  const result = cast(w, score, game.random);
+  const result = cast(w, score, game.random), { outcome, kind } = result;
+  if (score.kind === 'retry') playSound('retry');
+  if (outcome) {
+    playSound(outcome);
+    view.spells.puff(w, outcome === 'fizzle' ? null : kind);
+  }
   hud.showCast(result, w.stats.retriesInRow);
-  if (result.outcome !== 'altered') return;
-  const mix = result.kind as MixId;
+  if (outcome !== 'altered') return;
+  const mix = kind as MixId;
   if (saved.found.includes(mix)) return;
   saved.found.push(mix);
   game.isNew.push(mix);
@@ -134,17 +150,32 @@ function loadVoice() {
   listener.load((got, total) => voice.progress(got, total)).catch(() => { /* onState has already explained it */ });
 }
 
+const SOUND_OF: Record<string, SoundName> = {
+  warn: 'warn', slam: 'slam', throw: 'dodge', charge: 'warn', dodge: 'dodge', 'player-hit': 'hit', blocked: 'blocked', deflected: 'blocked',
+  interrupted: 'thud', explode: 'explode', expired: 'fizzle', won: 'win', lost: 'lose',
+};
+function playEvents(events: GameEvent[]) {
+  for (const e of events) {
+    if (e.type === 'release') playSound(e.kind as SoundName);
+    else if (e.type === 'golem-hit' && !e.steady) playSound('thud');
+    else if (SOUND_OF[e.type]) playSound(SOUND_OF[e.type]);
+  }
+}
+
 let last = performance.now();
 function frame(now: number) {
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000)), w = game.world;
-  last = now;
   if (!w.paused) {
+    if (saved.settings.quality === 'auto') setQuality(quality.sample(now - last));
     judgeWaiting();
-    const events = step(w, dt, controls.read(), game.random);
+    const input = controls.read(), events = step(w, dt, input, game.random);
+    setQuiet(input.chanting);
+    playEvents(events);
     view.react(events);
     hud.react(events);
     if ((w.phase === 'won' || w.phase === 'lost') && (game.over += dt) >= RESULT_DELAY) stopFor(() => screens.result(w, game.isNew));
-  } else if (screens.open === 'title') controls.aim = Math.sin(now / 9000) * 0.5 + 0.35;
+  } else if (screens.open === 'title') controls.aim = Math.sin(now / 9000) * 0.12 - 0.3;
+  last = now;
   hud.root.hidden = screens.open === 'title';
   voice.root.hidden = screens.open !== null && screens.open !== 'title' && screens.open !== 'pause';
   hud.update(w, controls.strokeSoFar(), dt);
