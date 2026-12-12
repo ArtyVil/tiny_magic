@@ -1,0 +1,103 @@
+import { SPELLS, mixOf, type RuneId } from '../spells';
+import type { CastScore } from './chant';
+
+export type Point = [number, number];
+
+const COUNT = 64;
+const TILTS = [-20, -15, -10, -5, 0, 5, 10, 15, 20].map(d => (d * Math.PI) / 180);
+const STARTS = 16;
+const MIN_POINTS = 8, MIN_LENGTH = 80;
+/** Below this share of the ideal line's length, part of the rune is missing, so the score drops quickly. */
+const ENOUGH_LINE = 0.75;
+/** Average distance from the ideal line, as a share of the rune's size. */
+const CAREFUL = 0.03, UNREADABLE = 0.25;
+
+const dist = (a: Point, b: Point) => { const x = a[0] - b[0], y = a[1] - b[1]; return Math.sqrt(x * x + y * y); };
+const lengthOf = (p: Point[]) => p.reduce((sum, q, i) => (i ? sum + dist(p[i - 1], q) : 0), 0);
+
+/** A ring of straight sides starting at the top. `skip` 2 draws a star. */
+const ring = (sides: number, skip = 1): Point[] => Array.from({ length: sides + 1 }, (_, i) => {
+  const a = -Math.PI / 2 + (i * skip * 2 * Math.PI) / sides;
+  return [Math.cos(a), Math.sin(a)];
+});
+
+export const RUNE_SHAPES: Record<RuneId, Point[]> = {
+  triangle: ring(3),
+  circle: ring(48),
+  star: ring(5, 2),
+  wave: Array.from({ length: 81 }, (_, i) => [i / 32, -0.5 * Math.sin((i / 40) * 2 * Math.PI)]),
+  zigzag: [[0, 0], [1, 0], [0, 1], [1, 1]],
+};
+const CLOSED: ReadonlySet<RuneId> = new Set(['triangle', 'circle', 'star']);
+
+/** Points spread evenly along a line. */
+function resample(p: Point[], count = COUNT): Point[] {
+  const at = [0];
+  for (let i = 1; i < p.length; i++) at.push(at[i - 1] + dist(p[i - 1], p[i]));
+  const total = at[at.length - 1];
+  let i = 1;
+  return Array.from({ length: count }, (_, k) => {
+    const d = (total * k) / (count - 1);
+    while (i < p.length - 1 && at[i] < d) i++;
+    const gap = at[i] - at[i - 1], t = gap ? Math.min(1, (d - at[i - 1]) / gap) : 0;
+    return [p[i - 1][0] + t * (p[i][0] - p[i - 1][0]), p[i - 1][1] + t * (p[i][1] - p[i - 1][1])];
+  });
+}
+
+function bounds(p: Point[]) {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [x, y] of p) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  return { x0, y0, width: x1 - x0, height: y1 - y0 };
+}
+
+/** Centred, with the longer side equal to 1. */
+function normalise(p: Point[]): Point[] {
+  const { x0, y0, width, height } = bounds(p), size = Math.max(width, height) || 1;
+  return p.map(([x, y]) => [(x - x0 - width / 2) / size, (y - y0 - height / 2) / size]);
+}
+
+const turn = (p: Point[], a: number): Point[] =>
+  p.map(([x, y]) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)]);
+
+/** Evens out a shaky hand, which would otherwise bunch points together. */
+const smooth = (p: Point[]): Point[] => p.map((_, i) => {
+  const near = p.slice(Math.max(0, i - 2), i + 3);
+  return [near.reduce((s, q) => s + q[0], 0) / near.length, near.reduce((s, q) => s + q[1], 0) / near.length];
+});
+
+/** Each shape in both directions and, for closed shapes, from many starting points. */
+const TEMPLATES = SPELLS.map(spell => {
+  const shape = resample(smooth(resample(RUNE_SHAPES[spell.rune], 128)));
+  const ways = [shape, [...shape].reverse()].flatMap(way => {
+    if (!CLOSED.has(spell.rune)) return [normalise(way)];
+    const loop = way.slice(0, COUNT - 1);
+    return Array.from({ length: STARTS }, (_, k) => {
+      const from = Math.round((k * (COUNT - 1)) / STARTS);
+      return normalise(resample([...loop.slice(from), ...loop.slice(0, from), loop[from]]));
+    });
+  });
+  return { spell, ways, length: lengthOf(normalise(shape)) };
+});
+
+export function scoreRune(stroke: Point[], screenHeight: number): CastScore {
+  if (stroke.length < MIN_POINTS || lengthOf(stroke) < MIN_LENGTH) return { kind: 'retry', reason: 'too-short' };
+  const line = resample(smooth(resample(stroke, 128)));
+  const tilted = TILTS.map(a => normalise(turn(line, a)));
+  const length = lengthOf(normalise(line));
+  const ranked = TEMPLATES.map(t => {
+    let off = Infinity;
+    for (const p of tilted) for (const way of t.ways) {
+      let sum = 0;
+      for (let i = 0; i < COUNT; i++) sum += dist(p[i], way[i]);
+      off = Math.min(off, sum / COUNT);
+    }
+    const complete = Math.min(1, length / t.length / ENOUGH_LINE) ** 3;
+    return { spell: t.spell, quality: complete * Math.min(1, Math.max(0, 1 - (off - CAREFUL) / (UNREADABLE - CAREFUL))) };
+  }).sort((a, b) => b.quality - a.quality);
+  const [best, next] = ranked;
+  const between = best.quality < 0.9 && next.quality > 0.3 && best.quality - next.quality < 0.12;
+  return {
+    kind: 'judged', spell: best.spell.id, quality: best.quality, mix: between ? mixOf(best.spell.id, next.spell.id) : null,
+    great: bounds(stroke).height > screenHeight / 2, hits: [], swapped: [],
+  };
+}
