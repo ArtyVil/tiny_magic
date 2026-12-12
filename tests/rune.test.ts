@@ -99,9 +99,9 @@ test('some in-between shape gives the mix of its two spells', () => {
 });
 
 test('a long stroke is scored quickly', () => {
-  scoreRune(draw('star'), SCREEN);
+  const long = draw('star', 300, 2000);
   const start = performance.now();
-  scoreRune(draw('star', 300, 2000), SCREEN);
+  scoreRune(long, SCREEN);
   expect(performance.now() - start).toBeLessThan(50);
 });
 
