@@ -88,7 +88,7 @@ export function scoreRune(stroke: Point[], screenHeight: number): CastScore {
     let off = Infinity;
     for (const p of tilted) for (const way of t.ways) {
       let sum = 0;
-      for (let i = 0; i < COUNT; i++) sum += dist(p[i], way[i]);
+      for (let i = 0; i < COUNT && sum < off * COUNT; i++) sum += dist(p[i], way[i]);
       off = Math.min(off, sum / COUNT);
     }
     const complete = Math.min(1, length / t.length / ENOUGH_LINE) ** 3;
