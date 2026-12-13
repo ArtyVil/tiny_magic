@@ -23,6 +23,7 @@ export class Controls {
   private held = new Set<string>();
   private dodge = false;
   private releasing = false;
+  private releasingAll = false;
   private stroke: Point[] | null = null;
   private chanting = false;
   private finishStroke: (s: Point[]) => void = () => {};
@@ -91,9 +92,9 @@ export class Controls {
     for (const key of this.held) if (MOVES[key]) { moveX += MOVES[key][0]; moveZ += MOVES[key][1]; }
     const input = {
       moveX: Math.sign(moveX), moveZ: Math.sign(moveZ), aim: this.aim,
-      dodge: this.dodge, release: this.releasing, chanting: this.chanting, drawing: this.stroke !== null,
+      dodge: this.dodge, release: this.releasing, releaseAll: this.releasingAll, chanting: this.chanting, drawing: this.stroke !== null,
     };
-    this.dodge = this.releasing = false;
+    this.dodge = this.releasing = this.releasingAll = false;
     return input;
   }
 
@@ -106,7 +107,7 @@ export class Controls {
   letGo(): void {
     this.held.clear();
     this.stroke = null;
-    this.dodge = this.releasing = false;
+    this.dodge = this.releasing = this.releasingAll = false;
     this.endChant(true);
     this.onPause();
   }
@@ -123,6 +124,7 @@ export class Controls {
     if (e.repeat) return;
     this.held.add(e.code);
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.dodge = true;
+    if (e.code === 'Space') this.releasingAll = true;
     if (e.code === 'Tab') this.onBook();
     if (e.code === 'Enter') this.onEnter();
     if (e.code === 'Escape') this.letGo();

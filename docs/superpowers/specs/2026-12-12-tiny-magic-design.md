@@ -48,7 +48,8 @@ Discovered changed spells are written into the spellbook and kept between visits
 | Dodge | Shift |
 | Chant | Hold E, speak, let go |
 | Draw a rune | Hold the right mouse button and draw one stroke |
-| Release the ready spell | Left mouse button |
+| Release the first held spell | Left mouse button |
+| Release both held spells at once (added 2026-12-13) | Space |
 | Spellbook | Tab |
 | Pause | Esc |
 

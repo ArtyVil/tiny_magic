@@ -9,14 +9,14 @@ test('draws, speaks and releases a spell', async ({ page, browserName }, info) =
   const problems = await open(page, { voice: true });
   await practise(page);
   await drawRune(page, 'circle');
-  await expect.poll(async () => (await world(page)).ready?.kind).toBe('stone');
+  await expect.poll(async () => (await world(page)).staff[0]?.kind).toBe('stone');
   await page.mouse.click(640, 360);
   await expect.poll(async () => (await world(page)).effects.map((e: W) => e.kind)).toContain('stone');
 
   await expect(page.getByTestId('voice')).toContainText('Voice is ready', { timeout: 90_000 });
   await allowMicrophone(page);
   await say(page, '0-fire');
-  await expect.poll(async () => (await world(page)).ready?.kind, { timeout: 15_000 }).toBe('fire');
+  await expect.poll(async () => (await world(page)).staff[0]?.kind, { timeout: 15_000 }).toBe('fire');
   await page.screenshot({ path: `test-results/look/smoke-${info.project.name}.png` });
   console.log(`${info.project.name} (${browserName} ${page.context().browser()!.version()}) works`);
   expect(problems).toEqual([]);

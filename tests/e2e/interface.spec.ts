@@ -142,7 +142,7 @@ test('voice progress is shown in megabytes, a failure is explained, and retry wo
   await expect(voice).toContainText('5 of 47 MB');
   await practise(page);
   await drawRune(page, 'zigzag');
-  await expect.poll(async () => (await world(page)).ready?.kind).toBe('storm');
+  await expect.poll(async () => (await world(page)).staff[0]?.kind).toBe('storm');
 });
 
 test('the first chant explains the microphone before asking for it', async ({ page }) => {
@@ -173,7 +173,7 @@ for (const [how, change, title] of [
     await fixLuck(page, 0);
     await page.evaluate(() => { const w = (window as W).__tiny.world; w.player.z = 0; });
     await drawRune(page, 'zigzag');
-    await expect.poll(async () => (await world(page)).ready?.kind).toBe('storm');
+    await expect.poll(async () => (await world(page)).staff[0]?.kind).toBe('storm');
     await page.evaluate(`(${change.toString()})(window.__tiny.world)`);
     if (how === 'won') await page.mouse.click(500, 360);
     const end = page.getByRole('dialog', { name: title });

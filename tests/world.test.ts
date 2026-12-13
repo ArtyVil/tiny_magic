@@ -3,7 +3,7 @@ import type { CastScore } from '../src/casting/chant';
 import { ARENA_RADIUS, cast, createWorld, step, type Input, type World } from '../src/game/world';
 import type { MixId, SpellId } from '../src/spells';
 
-const still: Input = { moveX: 0, moveZ: 0, aim: 0, dodge: false, release: false, chanting: false, drawing: false };
+const still: Input = { moveX: 0, moveZ: 0, aim: 0, dodge: false, release: false, releaseAll: false, chanting: false, drawing: false };
 const score = (quality: number, o: { spell?: SpellId; mix?: MixId; great?: boolean } = {}): CastScore =>
   ({ kind: 'judged', spell: o.spell ?? 'fire', quality, mix: o.mix ?? null, great: o.great ?? false, hits: [], swapped: [] });
 const retry: CastScore = { kind: 'retry', reason: 'no-words' };
@@ -18,11 +18,11 @@ function run(w: World, seconds: number, input: Partial<Input> = {}) {
 test('a good cast waits on the staff for 12 seconds', () => {
   const w = createWorld('practice');
   expect(cast(w, score(1), never)).toMatchObject({ outcome: 'work', kind: 'fire' });
-  expect(w.ready).toMatchObject({ kind: 'fire', power: 1, size: 1, great: false, readyIn: 0, left: 12 });
+  expect(w.staff[0]).toMatchObject({ kind: 'fire', power: 1, size: 1, great: false, readyIn: 0, left: 12 });
   run(w, 11.9);
-  expect(w.ready).not.toBeNull();
+  expect(w.staff).not.toEqual([]);
   expect(run(w, 0.2)).toContain('expired');
-  expect(w.ready).toBeNull();
+  expect(w.staff).toEqual([]);
 });
 
 test('a click releases the ready spell once', () => {
@@ -30,40 +30,39 @@ test('a click releases the ready spell once', () => {
   expect(run(w, 0.02, { release: true })).not.toContain('release');
   cast(w, score(1), never);
   expect(run(w, 0.02, { release: true })).toContain('release');
-  expect(w.ready).toBeNull();
+  expect(w.staff).toEqual([]);
   expect(w.effects.map(e => e.kind)).toEqual(['fire']);
 });
 
 test('a great spell is 50% stronger and larger but needs one more second', () => {
   const w = createWorld('practice');
   cast(w, score(1, { great: true }), never);
-  expect(w.ready).toMatchObject({ power: 1.5, size: 1.5, readyIn: 1, left: 12 });
+  expect(w.staff[0]).toMatchObject({ power: 1.5, size: 1.5, readyIn: 1, left: 12 });
   run(w, 0.9, { release: true });
-  expect(w.ready).not.toBeNull();
+  expect(w.staff).not.toEqual([]);
   run(w, 0.2, { release: true });
-  expect(w.ready).toBeNull();
+  expect(w.staff).toEqual([]);
 });
 
 test('a weak cast has half power', () => {
   const w = createWorld('practice');
   expect(cast(w, score(0.75), () => 0.8).outcome).toBe('weak');
-  expect(w.ready).toMatchObject({ kind: 'fire', power: 0.5, size: 1 });
+  expect(w.staff[0]).toMatchObject({ kind: 'fire', power: 0.5, size: 1 });
 });
 
 test('a changed cast becomes the mixed spell and is discovered once', () => {
   const w = createWorld('practice');
   for (let i = 0; i < 2; i++) expect(cast(w, score(0.95, { mix: 'steam' }), never)).toMatchObject({ outcome: 'altered', kind: 'steam' });
-  expect(w.ready?.kind).toBe('steam');
+  expect(w.staff[0]?.kind).toBe('steam');
   expect(w.stats.found).toEqual(['steam']);
 });
 
-test('a new success replaces the ready spell; a fizzle keeps it and pauses casting', () => {
+test('a fizzle keeps the held spell and pauses casting', () => {
   const w = createWorld('practice');
-  cast(w, score(1), never);
   cast(w, score(1, { spell: 'frost' }), never);
-  expect(w.ready?.kind).toBe('frost');
+  expect(w.staff[0]?.kind).toBe('frost');
   expect(cast(w, score(0.1), never).outcome).toBe('fizzle');
-  expect(w.ready?.kind).toBe('frost');
+  expect(w.staff[0]?.kind).toBe('frost');
   expect(w.player.castPause).toBe(1);
   const before = structuredClone(w);
   expect(cast(w, score(1), never)).toMatchObject({ outcome: null, odds: null });
@@ -76,7 +75,7 @@ test('a free retry costs nothing and only counts retries in a row', () => {
   const w = createWorld('practice');
   cast(w, score(1), never);
   const before = structuredClone(w);
-  expect(cast(w, retry, never)).toEqual({ score: retry, odds: null, outcome: null, kind: null });
+  expect(cast(w, retry, never)).toEqual({ score: retry, odds: null, outcome: null, kind: null, replaced: null });
   cast(w, retry, never);
   expect(w).toEqual({ ...before, stats: { ...before.stats, retriesInRow: 2 } });
   cast(w, score(1), never);
@@ -165,4 +164,75 @@ test('the staff recharges after a release, so quick drawing cannot cast without 
   expect(cast(w, score(1), never).outcome).toBeNull();
   run(w, 2);
   expect(cast(w, score(1), never).outcome).toBe('work');
+});
+
+/** A staff holding fire first, then frost. */
+function two(o: { great?: boolean } = {}) {
+  const w = createWorld('practice');
+  cast(w, score(1, o), never);
+  cast(w, score(1, { spell: 'frost' }), never);
+  return w;
+}
+const held = (w: World) => w.staff.map(s => s.kind);
+
+test('the staff holds two spells, and clicks release them in the order they were cast', () => {
+  const w = two();
+  expect(held(w)).toEqual(['fire', 'frost']);
+  run(w, 0.02, { release: true });
+  expect(held(w)).toEqual(['frost']);
+  run(w, 0.02, { release: true }); // no wait between the two
+  expect(held(w)).toEqual([]);
+  expect(w.effects.map(e => e.kind)).toEqual(['fire', 'frost']);
+});
+
+test('both spells can be released at the same moment', () => {
+  const w = two();
+  expect(run(w, 0.02, { releaseAll: true }).filter(t => t === 'release')).toHaveLength(2);
+  expect(held(w)).toEqual([]);
+  expect(w.effects.map(e => e.kind)).toEqual(['fire', 'frost']);
+});
+
+test('releasing both with one spell held just releases that one', () => {
+  const w = createWorld('practice');
+  cast(w, score(1), never);
+  expect(run(w, 0.02, { releaseAll: true }).filter(t => t === 'release')).toHaveLength(1);
+  expect(run(w, 0.02, { releaseAll: true })).not.toContain('release');
+});
+
+test('each release adds its own recharge, so two at once cost the same as two in a row', () => {
+  const both = two(), inTurn = two();
+  run(both, 0.02, { releaseAll: true });
+  run(inTurn, 0.02, { release: true });
+  run(inTurn, 0.02, { release: true });
+  expect(both.player.castPause).toBeCloseTo(5, 1);
+  expect(inTurn.player.castPause).toBeCloseTo(5, 1);
+});
+
+test('a third cast takes the place of the oldest, and says so', () => {
+  const w = two();
+  expect(cast(w, score(1, { spell: 'stone' }), never).replaced).toBe('fire');
+  expect(held(w)).toEqual(['frost', 'stone']);
+  expect(cast(createWorld('practice'), score(1), never).replaced).toBeNull();
+});
+
+test('a great spell still gathering strength does not hold up the other one', () => {
+  const w = two({ great: true });
+  run(w, 0.02, { release: true });
+  expect(held(w)).toEqual(['fire']);
+  run(w, 0.02, { releaseAll: true });
+  expect(held(w)).toEqual(['fire']);
+  run(w, 1);
+  run(w, 0.02, { releaseAll: true });
+  expect(held(w)).toEqual([]);
+});
+
+test('each held spell fades on its own clock', () => {
+  const w = createWorld('practice');
+  cast(w, score(1), never);
+  run(w, 6);
+  cast(w, score(1, { spell: 'frost' }), never);
+  run(w, 6.1);
+  expect(held(w)).toEqual(['frost']);
+  run(w, 6);
+  expect(held(w)).toEqual([]);
 });

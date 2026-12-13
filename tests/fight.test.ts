@@ -16,7 +16,7 @@ function fight(seed: number) {
     const aim = angleTo(w.player, g), inward = w.player.x * Math.cos(aim) + w.player.z * Math.sin(aim) > 0 ? -1 : 1;
     const input: Input = {
       aim, moveX: inward * (threatened && reacting ? 1 : 0.4), moveZ: far > 8 ? 1 : far < 5 ? -1 : 0,
-      dodge: false, release: w.ready !== null && far < 13, chanting: w.time > nextCast - 2, drawing: false,
+      dodge: false, release: w.staff.length > 0 && far < 13, releaseAll: false, chanting: w.time > nextCast - 2, drawing: false,
     };
     const nearRock = w.rocks.some(r => distance(r, w.player) < 3);
     if (reacting && ((g.attack === 'slam' && g.state === 'warn' && g.timer < 0.12) || (g.attack === 'charge' && g.state === 'attack' && far < 4.5) || nearRock))

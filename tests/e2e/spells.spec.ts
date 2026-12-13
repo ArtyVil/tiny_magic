@@ -15,7 +15,7 @@ test('every spell has its own look, sound and end', async ({ page }) => {
       t.controls.aim = 0;
       Object.assign(w.player, { x: 0, z: 5, hp: 100 });
       Object.assign(w.golem, { x: 0, z: -2.5, hp: 300, state: 'warn', attack: 'slam', timer: 1.4, slowLeft: 0, burnLeft: 0 });
-      w.ready = { kind: k, power: 1, size: 1, great: false, readyIn: 0, left: 9 };
+      w.staff = [{ kind: k, power: 1, size: 1, great: false, readyIn: 0, left: 9 }];
       document.dispatchEvent(new MouseEvent('mousedown', { button: 0 }));
       const from = w.time;
       while (w.time < from + Number(wait)) await new Promise(requestAnimationFrame);

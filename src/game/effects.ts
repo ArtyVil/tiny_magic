@@ -28,11 +28,11 @@ const DUMMY_RECOVERS_AFTER = 2;
 
 type NewEffect = Pick<Effect, 'kind' | 'x' | 'z' | 'angle' | 'power' | 'size'>;
 
-/** Sends the ready spell out along `aim`. */
-export function release(w: World, aim: number): void {
-  if (!w.ready) return;
-  const { kind, power, size } = w.ready;
-  w.ready = null;
+/** Sends a held spell out along `aim`: the oldest one, unless another is given. */
+export function release(w: World, aim: number, spell = w.staff[0]): void {
+  if (!spell) return;
+  const { kind, power, size } = spell;
+  w.staff = w.staff.filter(s => s !== spell);
   const at = AT_A_DISTANCE.has(kind) ? target(w, aim) : kind.endsWith('wall') ? ahead(w.player, aim, WALL_AHEAD) : w.player;
   begin(w, { kind, power, size, angle: aim, x: at.x, z: at.z });
 }

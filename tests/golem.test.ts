@@ -3,7 +3,7 @@ import type { Attack } from '../src/game/golem';
 import { createWorld, step, type Input, type World } from '../src/game/world';
 import type { SpellKind } from '../src/spells';
 
-const still: Input = { moveX: 0, moveZ: 0, aim: 0, dodge: false, release: false, chanting: false, drawing: false };
+const still: Input = { moveX: 0, moveZ: 0, aim: 0, dodge: false, release: false, releaseAll: false, chanting: false, drawing: false };
 /** A golem that has just begun to warn of an attack, at the distance it would choose. */
 function warning(attack: Attack, distance = attack === 'slam' ? 3 : 8): World {
   const w = createWorld('fight');
@@ -26,7 +26,7 @@ function until(w: World, type: string, random: () => number, seconds = 6) {
   for (let t = 0; t < seconds && !types.includes(type); t += 0.02) types.push(...step(w, 0.02, still, random).map(e => e.type));
   return types;
 }
-const ready = (w: World, kind: SpellKind) => { w.ready = { kind, power: 1, size: 1, great: false, readyIn: 0, left: 12 }; };
+const ready = (w: World, kind: SpellKind) => { w.staff = [{ kind, power: 1, size: 1, great: false, readyIn: 0, left: 12 }]; };
 
 test.each(['slam', 'throw', 'charge'] as Attack[])('%s hits a player who stands still, once, for 20', attack => {
   const w = warning(attack);

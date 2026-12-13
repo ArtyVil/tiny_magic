@@ -45,7 +45,7 @@ test('a stalled voice download is explained after 20 seconds, and drawing still 
   await expect(page.getByTestId('voice').getByRole('button', { name: 'Try again' })).toBeVisible();
   await page.getByRole('button', { name: 'Start practice' }).click();
   await drawRune(page, 'circle');
-  await expect.poll(async () => (await world(page)).ready?.kind).toBe('stone');
+  await expect.poll(async () => (await world(page)).staff[0]?.kind).toBe('stone');
 });
 
 test('voice through the whole game: quick repeats and unplugging', async ({ page }) => {
@@ -82,5 +82,5 @@ test('voice through the whole game: quick repeats and unplugging', async ({ page
   await allowMicrophone(page);
   await say(page, '0-frost');
   await expect.poll(casts, { timeout: 10_000 }).toEqual([3, 3]);
-  expect((await world(page)).ready.kind).toBe('frost');
+  expect((await world(page)).staff.at(-1).kind).toBe('frost');
 });

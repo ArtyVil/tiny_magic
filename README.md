@@ -25,7 +25,8 @@ npm run dev
 | Dodge | Shift |
 | Chant | Hold E and speak, then let go |
 | Draw a rune | Hold the right mouse button, draw one line, let go |
-| Release the ready spell | Left click |
+| Release the first held spell | Left click |
+| Release both held spells at once | Space |
 | Spellbook, pause | Tab, Esc |
 
 ## How casting works
@@ -37,7 +38,7 @@ npm run dev
 | Words swapped from another spell | The two spells may mix into a different one |
 | Nothing clear was heard or drawn | Free retry |
 
-After each release the staff recharges for 2.5 seconds. The odds are in `src/casting/odds.ts`, the recharge is `RECHARGE` in `src/game/world.ts`, and the golem is in `src/game/golem.ts`.
+The staff holds two spells for 12 seconds each, and a third cast replaces the oldest. Every spell released adds 2.5 seconds of recharge, so two at once cost 5 seconds. The odds are in `src/casting/odds.ts`, the recharge is `RECHARGE` and the number of held spells is `STAFF_SLOTS` in `src/game/world.ts`, and the golem is in `src/game/golem.ts`.
 
 ## Privacy
 

@@ -13,7 +13,7 @@ function arena(distance = 3, side = 0): World {
   return w;
 }
 function use(w: World, kind: SpellKind, o: { power?: number; size?: number; aim?: number } = {}) {
-  w.ready = { kind, power: o.power ?? 1, size: o.size ?? 1, great: false, readyIn: 0, left: 5 };
+  w.staff = [{ kind, power: o.power ?? 1, size: o.size ?? 1, great: false, readyIn: 0, left: 5 }];
   release(w, o.aim ?? 0);
   return w;
 }

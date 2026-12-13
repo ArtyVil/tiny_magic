@@ -67,7 +67,7 @@ export class Screens {
 
   pause(): void {
     this.show('pause', this.panel('Paused',
-      el('p', {}, 'W A S D to move, Shift to dodge. Hold E and speak a chant, or hold the right mouse button and draw a rune. Click to release the ready spell.'),
+      el('p', {}, 'W A S D to move, Shift to dodge. Hold E and speak a chant, or hold the right mouse button and draw a rune. The staff holds two spells. Click to release the first, or press Space to release both at once.'),
       el('div', { class: 'row' }, button('Resume', this.act.resume, true), button('Spellbook', () => this.book()), button('Settings', () => this.settings())),
       el('div', { class: 'row' }, button('Back to practice', this.act.practise), button('Restart the fight', this.act.fight)),
     ));

@@ -20,8 +20,8 @@ test('frame rate on this computer', async ({ page }) => {
       last = now;
       w.player.hp = 100;
       w.golem.hp = 300;
-      if (now >= next && !w.ready) {
-        w.ready = { kind: kinds[times.length % kinds.length], power: heavy ? 1.5 : 1, size: heavy ? 1.5 : 1, great: false, readyIn: 0, left: 9 };
+      if (now >= next && !w.staff.length) {
+        w.staff = [{ kind: kinds[times.length % kinds.length], power: heavy ? 1.5 : 1, size: heavy ? 1.5 : 1, great: false, readyIn: 0, left: 9 }];
         next = now + (heavy ? 700 : 4000);
       }
     }

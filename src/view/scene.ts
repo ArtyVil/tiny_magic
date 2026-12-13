@@ -116,8 +116,10 @@ export class SceneView {
     this.camera.rotation.set(pitch - 0.14, -aim + CAMERA_TURN, 0, 'YXZ');
   }
 
+  private readonly tint = new THREE.Color();
+
   private drawWizard(w: World, dt: number) {
-    const { body, staff, orb, glow } = this.wizard, p = w.player;
+    const { body, staff, orbs, glow } = this.wizard, p = w.player;
     const speed = Math.hypot(p.x - this.last.x, p.z - this.last.z) / Math.max(dt, 1e-3);
     this.stride += Math.min(speed, 8) * dt * 2.2;
     body.position.set(p.x, Math.abs(Math.sin(this.stride)) * (speed > 0.5 ? 0.09 : 0), p.z);
@@ -127,12 +129,18 @@ export class SceneView {
 
     this.castSwing = Math.max(0, this.castSwing - dt * 3.5);
     staff.rotation.x = -0.15 - Math.sin(this.castSwing * Math.PI) * 0.9;
-    const color = w.ready ? colorOf(w.ready.kind) : 0x9d93b8;
-    const charged = w.ready ? 1 - w.ready.readyIn * 0.6 : 0;
-    orb.material.color.setHex(color);
-    orb.scale.setScalar(w.ready ? (1 + Math.sin(this.clock * 8) * 0.12) * (0.8 + 0.5 * w.ready.power) * (0.6 + 0.4 * charged) : 0.8);
-    glow.color.setHex(color);
-    glow.intensity = charged * 9;
+    let light = 0;
+    glow.color.setHex(0);
+    orbs.forEach((orb, i) => {
+      const spell = w.staff[i], color = spell ? colorOf(spell.kind) : 0x9d93b8, charged = spell ? 1 - spell.readyIn * 0.6 : 0;
+      orb.visible = i === 0 || !!spell; // an empty staff still has its crystal
+      orb.position.y = 1 + (spell ? w.staff.length - 1 - i : 0) * 0.36; // the first to go is on top, as in the list
+      orb.material.color.setHex(color);
+      orb.scale.setScalar(spell ? (1 + Math.sin(this.clock * 8 + i * 2) * 0.12) * (0.8 + 0.5 * spell.power) * (0.6 + 0.4 * charged) : 0.8);
+      if (spell) glow.color.add(this.tint.setHex(color).multiplyScalar(1 / w.staff.length)); // two spells light the wizard in a blend
+      light = Math.max(light, charged);
+    });
+    glow.intensity = light * 9;
   }
 
   private drawGolem(w: World, dt: number) {

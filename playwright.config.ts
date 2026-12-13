@@ -10,7 +10,7 @@ export default defineConfig({
     // The voice tests run without clicks or key presses, so sound must be allowed to start by itself.
     { name: 'voice', testMatch: 'voice.spec.ts', use: { channel: 'chrome', launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'] } } },
     // Takes screenshots for a person to look at: npx playwright test --project=look
-    { name: 'look', testMatch: 'look/{arena,menus,speed}.ts', use: { channel: 'chrome' } },
+    { name: 'look', testMatch: 'look/{arena,menus,speed,staff}.ts', use: { channel: 'chrome' } },
     { name: 'mouse', testMatch: 'look/mouse.ts' },
     { name: 'game', testMatch: ['play.spec.ts', 'interface.spec.ts', 'spells.spec.ts'], use: { channel: 'chrome' } },
     { name: 'release', testMatch: 'release.spec.ts', use: { channel: 'chrome' } },

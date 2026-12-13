@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ARENA_RADIUS } from '../game/world';
+import { ARENA_RADIUS, STAFF_SLOTS } from '../game/world';
 
 /** Every colour in the game. Spells are bright so they stand out against the dusk. */
 export const COLORS = {
@@ -135,7 +135,7 @@ export function makeIsland(): THREE.Group {
   return island;
 }
 
-export interface Wizard { body: THREE.Group; staff: THREE.Group; orb: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; glow: THREE.PointLight }
+export interface Wizard { body: THREE.Group; staff: THREE.Group; orbs: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[]; glow: THREE.PointLight }
 /** The player, about 1.7 units tall, facing -z. */
 export function makeWizard(): Wizard {
   const body = new THREE.Group(), robe = flat(COLORS.robe), trim = flat(COLORS.trim);
@@ -157,13 +157,13 @@ export function makeWizard(): Wizard {
   staff.position.set(0.5, 0.75, -0.15);
   staff.add(mesh(new THREE.CylinderGeometry(0.035, 0.05, 1.6, 5), flat(COLORS.wood), 0, 0.05));
   staff.add(mesh(new THREE.SphereGeometry(0.1, 6, 5), robe, 0, 0));
-  const orb = new THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>(new THREE.IcosahedronGeometry(0.15, 1), new THREE.MeshBasicMaterial({ color: 0x9d93b8 }));
-  orb.position.y = 1;
+  /** One light for each spell the staff can hold. */
+  const orbs = Array.from({ length: STAFF_SLOTS }, () => new THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>(new THREE.IcosahedronGeometry(0.15, 1), new THREE.MeshBasicMaterial({ color: 0x9d93b8 })));
   const glow = new THREE.PointLight(0xffffff, 0, 7, 1.6);
   glow.position.y = 1;
-  staff.add(orb, glow);
+  staff.add(...orbs, glow);
   body.add(staff);
-  return { body, staff, orb, glow };
+  return { body, staff, orbs, glow };
 }
 
 export interface GolemModel {

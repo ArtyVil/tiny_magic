@@ -2,7 +2,7 @@ import type { CastScore, RetryReason } from '../casting/chant';
 import type { Outcome } from '../casting/odds';
 import type { Point } from '../casting/rune';
 import { GOLEM_HEALTH } from '../game/golem';
-import { PLAYER_HEALTH, READY_SECONDS, type CastResult, type GameEvent, type World } from '../game/world';
+import { PLAYER_HEALTH, READY_SECONDS, STAFF_SLOTS, type CastResult, type GameEvent, type World } from '../game/world';
 import { SPELLS, nameOf, type SpellId } from '../spells';
 import { cssColor } from '../view/spell-colors';
 import { el, runeIcon } from './dom';
@@ -18,7 +18,7 @@ const ODDS_TEXT: Record<Outcome, string> = { work: 'Works', altered: 'Changes', 
 /** Things that happen without a cast, said in words so colour and sound are never the only sign. */
 const NOTES: Record<string, string> = {
   blocked: 'Blocked', deflected: 'The rock turns around', interrupted: 'You stopped its attack',
-  expired: 'The waiting spell faded', 'player-hit': 'You were hit',
+  expired: 'A held spell faded', 'player-hit': 'You were hit',
 };
 
 const quoted = (words: string[]) => words.map(w => `“${w}”`).join(', ');
@@ -46,10 +46,13 @@ export class Hud {
   private readonly health = el('i');
   private readonly foeHealth = el('i');
   private readonly foe = el('div', { class: 'hud hud-foe', 'data-hud': 'golem', 'data-testid': 'golem-health' }, 'Stone golem', el('div', { class: 'bar' }, this.foeHealth));
-  private readonly readyName = el('span');
-  private readonly readyHint = el('small');
-  private readonly readyTime = el('i');
-  private readonly ready = el('div', { class: 'hud hud-ready', 'data-hud': 'ready' }, this.readyName, this.readyHint, el('div', { class: 'time' }, this.readyTime));
+  /** One row for each spell the staff can hold. The top one is released first. */
+  private readonly slots = Array.from({ length: STAFF_SLOTS }, () => {
+    const name = el('span'), left = el('small'), time = el('i');
+    return { name, left, time, root: el('div', { class: 'slot', 'data-testid': 'slot' }, name, left, el('div', { class: 'time' }, time)) };
+  });
+  private readonly readyHint = el('p');
+  private readonly ready = el('div', { class: 'hud hud-ready', 'data-hud': 'ready' }, ...this.slots.map(s => s.root), this.readyHint);
   private readonly cast = el('div', { class: 'hud hud-cast', 'data-hud': 'cast', 'data-testid': 'cast', role: 'status' });
   private readonly lessons = el('ul');
   private readonly lessonHint = el('p');
@@ -111,7 +114,7 @@ export class Hud {
   }
 
   showCast(result: CastResult, retriesInRow: number): void {
-    const { score, odds, outcome, kind } = result;
+    const { score, odds, outcome, kind, replaced } = result;
     if (score.kind === 'retry') {
       const lines = [RETRY_TEXT[score.reason], 'That try cost nothing.'];
       if (retriesInRow >= 3) lines.push('Drawing may work better here. Hold the right mouse button and draw a rune.');
@@ -125,6 +128,7 @@ export class Hud {
       missed.length ? `Missed ${quoted(missed)}` : '',
       score.swapped.length ? `Heard ${quoted(score.swapped)} instead` : '',
       !spoken && score.mix ? 'Halfway between two runes' : '',
+      replaced ? `It took the place of ${nameOf(replaced)}` : '',
     ].filter(Boolean);
     const shares = Object.entries(odds) as [Outcome, number][];
     this.cast.replaceChildren(
@@ -145,15 +149,24 @@ export class Hud {
   }
 
   private showReady(w: World, waiting: Extract<CastScore, { kind: 'judged' }> | null) {
-    const r = w.ready;
-    const next = waiting && !r && w.player.castPause > 0 ? `${waiting.mix ? 'Changed spell' : nameOf(waiting.spell)} is next` : '';
-    const name = r ? `${r.power < 1 ? 'Weak ' : r.great ? 'Great ' : ''}${nameOf(r.kind)}` : next ? next : w.player.castPause > 0 ? 'Staff is recharging…' : 'No spell ready';
-    const hint = next ? 'Waiting for the staff to recharge' : !r ? 'Hold E to chant, or the right mouse button to draw'
-      : r.readyIn > 0 ? 'Gathering strength…' : `Click to release. ${Math.ceil(r.left)} s left`;
-    if (this.readyName.textContent !== name) this.readyName.textContent = name;
-    if (this.readyHint.textContent !== hint) this.readyHint.textContent = hint;
-    this.ready.style.setProperty('--spell', r ? cssColor(r.kind) : 'transparent');
-    this.readyTime.style.transform = `scaleX(${r ? (r.readyIn > 0 ? 1 - r.readyIn : r.left / READY_SECONDS) : 0})`;
+    const set = (node: HTMLElement, text: string) => { if (node.textContent !== text) node.textContent = text; };
+    this.slots.forEach(({ root, name, left, time }, i) => {
+      const s = w.staff[i];
+      root.classList.toggle('empty', !s);
+      root.style.setProperty('--spell', s ? cssColor(s.kind) : 'transparent');
+      set(name, s ? `${s.power < 1 ? 'Weak ' : s.great ? 'Great ' : ''}${nameOf(s.kind)}` : 'Empty');
+      set(left, !s ? '' : s.readyIn > 0 ? 'Gathering' : `${Math.ceil(s.left)} s`);
+      time.style.transform = `scaleX(${s ? (s.readyIn > 0 ? 1 - s.readyIn : s.left / READY_SECONDS) : 0})`;
+    });
+    set(this.readyHint, this.hint(w, waiting));
+  }
+
+  private hint(w: World, waiting: Extract<CastScore, { kind: 'judged' }> | null): string {
+    const recharging = w.player.castPause > 0;
+    if (waiting && recharging) return `${waiting.mix ? 'Changed spell' : nameOf(waiting.spell)} is next, when the staff has recharged`;
+    if (w.staff.length > 1) return 'Click to release the top one, Space to release both';
+    if (w.staff.length) return recharging ? 'Click to release. Staff is recharging…' : 'Click to release, or cast another to hold both';
+    return recharging ? 'Staff is recharging…' : 'Hold E to chant, or the right mouse button to draw';
   }
 
   private showLessons() {
@@ -163,7 +176,7 @@ export class Hud {
         runeIcon(s.rune), el('span', {}, `${s.name}${done ? ' ✓ Learned' : ''}`, el('small', {}, s.chant.join(' '))));
     }));
     this.lessonHint.textContent = this.learned.size === SPELLS.length
-      ? 'You know all five. Press Enter to fight the golem.'
+      ? 'You know all five. Try holding two and pressing Space. Press Enter to fight the golem.'
       : 'Say the words or draw the shape. Press Enter to skip to the fight.';
   }
 

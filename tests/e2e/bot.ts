@@ -23,7 +23,7 @@ export const startBot = (page: Page) => page.evaluate(() => {
     const strike = (g.attack === 'slam' && g.state === 'warn' && g.timer < 0.15 && far < 4.6) || (g.attack === 'charge' && g.state === 'attack' && far < 4.8)
       || w.rocks.some((r: W) => !r.friendly && Math.hypot(r.x - p.x, r.z - p.z) < 3);
     key('ShiftLeft', strike);
-    if (w.ready && far < 12 && !drawing) document.dispatchEvent(new MouseEvent('mousedown', { button: 0 }));
+    if (w.staff.length && far < 12 && !drawing) document.dispatchEvent(new MouseEvent('mousedown', { button: 0 }));
   }, 16);
 });
 
@@ -33,7 +33,7 @@ export async function fightWith(page: Page, castOne: (n: number) => Promise<void
   for (let n = 0, end = Date.now() + 240_000; Date.now() < end;) {
     const w = await world(page);
     if (w.phase !== 'fight') break;
-    if (w.ready || w.player.castPause > 0) await page.waitForTimeout(80);
+    if (w.staff.length || w.player.castPause > 0) await page.waitForTimeout(80);
     else {
       await castOne(n++);
       await page.waitForTimeout(80); // lets the game judge it before looking again

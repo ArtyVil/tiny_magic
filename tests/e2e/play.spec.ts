@@ -20,11 +20,11 @@ test('moves, looks and dodges', async ({ page }) => {
 
 test('a drawn triangle makes fire ready, and a click releases it', async ({ page }) => {
   await drawRune(page, 'triangle');
-  await expect.poll(async () => (await world(page)).ready?.kind).toBe('fire');
+  await expect.poll(async () => (await world(page)).staff[0]?.kind).toBe('fire');
   await page.mouse.move(640, 360);
   await page.evaluate(() => { (window as W).__tiny.controls.aim = 0; });
   await page.mouse.click(640, 360);
-  await expect.poll(async () => (await world(page)).ready).toBeNull();
+  await expect.poll(async () => (await world(page)).staff).toEqual([]);
   await expect.poll(async () => (await world(page)).golem.hp).toBeLessThan(300);
 });
 
@@ -47,7 +47,7 @@ test('losing focus cancels a stroke and a held key, without casting or getting s
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   await page.waitForTimeout(100);
   const w = await world(page);
-  expect(w.ready).toBeNull();
+  expect(w.staff).toEqual([]);
   expect(w.stats.casts).toBe(0);
   await page.waitForTimeout(300);
   expect((await world(page)).player.z).toBeCloseTo(w.player.z);
@@ -56,7 +56,7 @@ test('losing focus cancels a stroke and a held key, without casting or getting s
   if ((await world(page)).paused) await page.getByRole('button', { name: 'Resume' }).click();
   await page.mouse.move(640, 360);
   await drawRune(page, 'circle');
-  await expect.poll(async () => (await world(page)).ready?.kind).toBe('stone');
+  await expect.poll(async () => (await world(page)).staff[0]?.kind).toBe('stone');
 });
 
 test('losing focus while chanting lets go of the key', async ({ page }) => {
@@ -74,13 +74,13 @@ test('losing focus while chanting lets go of the key', async ({ page }) => {
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   await expect.poll(calls).toEqual(['start', 'stop']);
   await page.waitForTimeout(200);
-  expect((await world(page)).ready).toBeNull();
+  expect((await world(page)).staff).toEqual([]);
   await page.keyboard.up('KeyE');
   if ((await world(page)).paused) await page.getByRole('button', { name: 'Resume' }).click();
   await page.keyboard.down('KeyE');
   await page.waitForTimeout(100);
   await page.keyboard.up('KeyE');
-  await expect.poll(async () => (await world(page)).ready?.kind).toBe('fire');
+  await expect.poll(async () => (await world(page)).staff[0]?.kind).toBe('fire');
 });
 
 test('hiding the tab pauses, and no time is missed', async ({ page }) => {
@@ -107,7 +107,7 @@ test('a good cast made while the staff recharges is kept, shown and cast', async
   await expect(page.getByText('Fireball is next')).toBeVisible();
   await drawRune(page, 'triangle', 4); // far too small: a free retry
   await expect(page.getByText('That try cost nothing.')).toBeVisible();
-  await expect.poll(async () => (await world(page)).ready?.kind, { timeout: 15_000 }).toBe('fire');
+  await expect.poll(async () => (await world(page)).staff[0]?.kind, { timeout: 15_000 }).toBe('fire');
 });
 
 test('if the browser keeps the mouse, the game stays paused', async ({ page }) => {
@@ -126,4 +126,30 @@ test('without 3D graphics, the page explains what to do', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('alert')).toContainText('3D graphics');
   expect(problems.splice(0)).toEqual(['Error: 3D graphics are not available.']); // stops the game on purpose
+});
+
+test('two spells are held, shown, and released one by one or together', async ({ page }) => {
+  const held = async () => (await world(page)).staff.map((s: W) => s.kind);
+  const slots = page.getByTestId('slot');
+  const castTwo = async () => {
+    await drawRune(page, 'triangle');
+    await expect.poll(held).toEqual(['fire']);
+    await drawRune(page, 'star');
+    await expect.poll(held).toEqual(['fire', 'frost']);
+  };
+  await expect(slots).toHaveText(['Empty', 'Empty']);
+  await castTwo();
+  await expect(slots.nth(0)).toContainText('Fireball');
+  await expect(slots.nth(1)).toContainText('Frost');
+  await expect(page.getByText('Space to release both')).toBeVisible();
+  await page.mouse.click(640, 360);
+  await expect.poll(held).toEqual(['frost']);
+  await expect(slots.nth(0)).toContainText('Frost');
+  await page.mouse.click(640, 360);
+  await expect.poll(held).toEqual([]);
+  await page.evaluate(() => { (window as W).__tiny.world.player.castPause = 0; });
+  await castTwo();
+  await page.keyboard.press('Space');
+  await expect.poll(held).toEqual([]);
+  expect((await world(page)).player.castPause).toBeGreaterThan(3); // two recharges, so two spells went out
 });
