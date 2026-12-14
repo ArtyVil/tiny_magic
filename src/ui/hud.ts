@@ -45,7 +45,14 @@ export class Hud {
 
   private readonly health = el('i');
   private readonly foeHealth = el('i');
-  private readonly foe = el('div', { class: 'hud hud-foe', 'data-hud': 'golem', 'data-testid': 'golem-health' }, 'Stone golem', el('div', { class: 'bar' }, this.foeHealth));
+  private readonly healthText = el('b', { class: 'hp', 'data-testid': 'player-hp' });
+  private readonly foeHealthText = el('b', { class: 'hp', 'data-testid': 'golem-hp' });
+  private readonly foe = el('div', { class: 'hud hud-foe', 'data-hud': 'golem', 'data-testid': 'golem-health' }, 'Stone golem ', this.foeHealthText, el('div', { class: 'bar' }, this.foeHealth));
+  /** Damage not yet shown as a floating number, so a burn or a long spell adds up to one number. */
+  private readonly damage = {
+    you: { last: PLAYER_HEALTH, pending: 0, age: 0, quiet: 0, world: null as World | null },
+    foe: { last: GOLEM_HEALTH, pending: 0, age: 0, quiet: 0, world: null as World | null },
+  };
   /** One row for each spell the staff can hold. The top one is released first. */
   private readonly slots = Array.from({ length: STAFF_SLOTS }, () => {
     const name = el('span'), left = el('small'), time = el('i');
@@ -67,7 +74,7 @@ export class Hud {
   private drewStroke = false;
 
   constructor() {
-    const you = el('div', { class: 'hud hud-you', 'data-hud': 'you' }, 'You', el('div', { class: 'bar five' }, this.health));
+    const you = el('div', { class: 'hud hud-you', 'data-hud': 'you' }, 'You ', this.healthText, el('div', { class: 'bar five' }, this.health));
     this.runes.append(...SPELLS.map(s => el('span', { style: `--spell:${cssColor(s.id)}` }, runeIcon(s.rune), s.name)));
     this.root.append(this.flash, this.stroke, you, this.foe, el('div', { class: 'hud hud-aim' }), this.runes, this.practice, this.ready, this.cast);
     this.cast.hidden = this.runes.hidden = true;
@@ -78,6 +85,10 @@ export class Hud {
   update(w: World, stroke: Point[], dt: number, waiting: CastScore | null = null): void {
     this.health.style.transform = `scaleX(${w.player.hp / PLAYER_HEALTH})`;
     this.foe.hidden = w.phase === 'practice';
+    this.healthText.textContent = `${Math.ceil(w.player.hp)} / ${PLAYER_HEALTH}`;
+    this.foeHealthText.textContent = `${Math.ceil(w.golem!.hp)} / ${GOLEM_HEALTH}`;
+    this.showDamage('you', w, w.player.hp, dt, true);
+    this.showDamage('foe', w, w.golem!.hp, dt, w.phase !== 'practice');
     this.foeHealth.style.transform = `scaleX(${w.golem!.hp / GOLEM_HEALTH})`;
     const practising = w.phase === 'practice';
     this.practice.hidden = w.phase !== 'practice' && w.phase !== 'fight';
@@ -88,6 +99,24 @@ export class Hud {
     if (this.castLeft > 0 && (this.castLeft -= dt) <= 0) this.cast.hidden = true;
     this.flashLeft = Math.max(0, this.flashLeft - dt * 2.5);
     this.flash.style.opacity = String(this.flashes ? this.flashLeft * 0.55 : 0);
+  }
+
+  /** Shows what was lost as a number that floats up from the health bar. */
+  private showDamage(side: 'you' | 'foe', w: World, hp: number, dt: number, visible: boolean) {
+    const d = this.damage[side];
+    if (d.world !== w) Object.assign(d, { world: w, last: hp, pending: 0, age: 0, quiet: 0 }); // a new fight starts again
+    if (hp < d.last) { d.pending += d.last - hp; d.quiet = 0; }
+    d.last = hp;
+    if (d.pending <= 0) return;
+    d.age += dt;
+    d.quiet += dt;
+    if (d.quiet < 0.2 && d.age < 0.7) return;
+    const amount = Math.round(d.pending);
+    d.pending = d.age = d.quiet = 0;
+    if (!visible || amount < 1) return;
+    const pop = el('span', { class: `hud hud-damage ${side}`, 'data-testid': 'damage' }, `-${amount}`);
+    pop.addEventListener('animationend', () => pop.remove());
+    this.root.append(pop);
   }
 
   react(events: GameEvent[]): void {
