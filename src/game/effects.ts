@@ -1,6 +1,6 @@
 import type { SpellKind } from '../spells';
 import { ahead, angleTo, distance, hurtGolem, interrupt, pushGolem, turnBetween } from './combat';
-import { GOLEM_BODY, GOLEM_HEALTH } from './golem';
+import { DUMMY_HEALTH, GOLEM_BODY } from './golem';
 import { ARENA_RADIUS, keepInside, type World } from './world';
 
 export interface Effect {
@@ -207,5 +207,5 @@ function settleGolem(w: World, dt: number) {
   g.speedScale = g.slowLeft > 0 ? 0.5 : 1;
   g.slowLeft = Math.max(0, g.slowLeft - dt);
   if (g.state === 'held' && (g.timer -= dt) <= 0) Object.assign(g, { state: 'rest', timer: 0.5 });
-  if (g.dummy && g.sinceHit >= DUMMY_RECOVERS_AFTER) g.hp = GOLEM_HEALTH;
+  if (g.dummy && g.sinceHit >= DUMMY_RECOVERS_AFTER) g.hp = DUMMY_HEALTH;
 }

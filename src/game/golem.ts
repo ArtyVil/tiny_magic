@@ -3,6 +3,8 @@ import { STEAM_RADIUS } from './effects';
 import { ARENA_RADIUS, keepInside, type World } from './world';
 
 export const GOLEM_HEALTH = 300;
+/** The practice dummy has far more, so it takes a long time to wear down while you try spells. */
+export const DUMMY_HEALTH = 999;
 export const GOLEM_BODY = 1.2;
 export const SLAM_RADIUS = 4;
 /** Seconds of warning before each attack. Never less than 1.5, so a ready spell or a dodge is always a fair answer. */
@@ -31,7 +33,7 @@ export interface Rock { id: number; x: number; z: number; dx: number; dz: number
 
 export function createGolem(dummy: boolean): Golem {
   return {
-    x: 0, z: dummy ? -1 : -8, angle: Math.PI, hp: GOLEM_HEALTH, state: 'rest', attack: null, timer: 2,
+    x: 0, z: dummy ? -1 : -8, angle: Math.PI, hp: dummy ? DUMMY_HEALTH : GOLEM_HEALTH, state: 'rest', attack: null, timer: 2,
     speedScale: 1, slowLeft: 0, burnLeft: 0, burnPower: 0, sinceHit: 99, next: null, misses: false, dummy,
   };
 }

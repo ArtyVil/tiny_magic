@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { blocked, hitPlayer, hurtGolem } from '../src/game/combat';
 import { release, stepEffects } from '../src/game/effects';
+import { DUMMY_HEALTH } from '../src/game/golem';
 import { createWorld, type World } from '../src/game/world';
 import type { SpellKind } from '../src/spells';
 
@@ -191,7 +192,7 @@ test('the practice dummy never moves, never falls and recovers', () => {
   for (let i = 0; i < 20; i++) use(w, 'blast');
   run(use(w, 'wind'), 1);
   run(use(w, 'tornado'), 5);
-  expect(w.golem).toMatchObject({ x, z, hp: HP });
+  expect(w.golem).toMatchObject({ x, z, hp: DUMMY_HEALTH });
   expect(w.phase).toBe('practice');
 });
 

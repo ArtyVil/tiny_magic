@@ -118,13 +118,12 @@ export class Hud {
     d.pending = d.age = d.quiet = 0;
     if (!visible || amount < 1) return;
     const pop = el('span', { class: `hud hud-damage ${side}`, 'data-testid': 'damage' }, `${side === 'you' ? '-' : ''}${amount}`);
-    if (side === 'foe') {
-      // Like in an action game, the number appears over whatever was hit, a little off centre so they do not stack.
-      const g = w.golem!, spot = this.project?.(g.x, g.dummy ? 2.4 : 3.6, g.z);
-      if (!spot) return;
-      pop.style.left = `${spot[0] + (Math.random() - 0.5) * 70}px`;
-      pop.style.top = `${spot[1] - Math.random() * 30}px`;
-    }
+    // Like in an action game, the number appears over the head of whoever was hurt, a little off centre so they do not stack.
+    const who = side === 'foe' ? w.golem! : w.player, high = side === 'you' ? 2.4 : w.golem!.dummy ? 2.4 : 3.6;
+    const spot = this.project?.(who.x, high, who.z);
+    if (!spot) return;
+    pop.style.left = `${spot[0] + (Math.random() - 0.5) * 70}px`;
+    pop.style.top = `${spot[1] - Math.random() * 30}px`;
     pop.addEventListener('animationend', () => pop.remove());
     this.root.append(pop);
   }
