@@ -1,0 +1,4 @@
+{
+  "buildCommand": "npm run voice && npm run build",
+  "outputDirectory": "dist"
+}
