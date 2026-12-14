@@ -26,8 +26,8 @@ body { overflow: hidden; height: 100vh; user-select: none; }
 .hp { font-weight: 700; margin-left: 0.3rem; }
 .hud-damage { top: 3.6rem; font-size: 1.7rem; font-weight: 800; animation: damage-float 1.1s ease-out forwards; }
 .hud-damage.you { left: 1.5rem; color: #ff8a73; }
-.hud-damage.foe { right: 1.5rem; color: #ffd36b; }
-@keyframes damage-float { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(1.6rem); } }
+.hud-damage.foe { translate: -50% -50%; font-size: 2.4rem; color: #ffd36b; -webkit-text-stroke: 2px rgb(43 34 87 / 0.85); paint-order: stroke fill; animation-duration: 1.3s; }
+@keyframes damage-float { from { opacity: 1; transform: translateY(0) scale(1.25); } to { opacity: 0; transform: translateY(1.6rem) scale(1); } }
 @media (prefers-reduced-motion: reduce) { .hud-damage { animation-name: damage-fade; } @keyframes damage-fade { from { opacity: 1; } to { opacity: 0; } } }
 .hud-aim { left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px; border: 2px solid var(--cream); border-radius: 50%; box-shadow: 0 0 0 1.5px rgb(43 34 87 / 0.6); }
 .bar { width: min(17rem, 30vw); height: 1rem; margin-top: 0.25rem; background: rgb(43 34 87 / 0.75); border: 2px solid var(--cream); border-radius: 1rem 0.35rem 1rem 0.35rem; overflow: hidden; }

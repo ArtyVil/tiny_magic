@@ -42,6 +42,8 @@ export class Hud {
   readonly learned = new Set<SpellId>();
   /** Whether the screen may flash red when the player is hit. */
   flashes = true;
+  /** Turns a spot in the arena into a spot on the screen, or null when it is out of sight. */
+  project: ((x: number, y: number, z: number) => [number, number] | null) | null = null;
 
   private readonly health = el('i');
   private readonly foeHealth = el('i');
@@ -85,7 +87,7 @@ export class Hud {
   /** Called every frame. */
   update(w: World, stroke: Point[], dt: number, waiting: CastScore | null = null): void {
     this.health.style.transform = `scaleX(${w.player.hp / PLAYER_HEALTH})`;
-    this.foeName.textContent = w.phase === 'practice' ? 'Practice dummy ' : 'Stone golem ';
+    this.foe.hidden = w.phase === 'practice';
     this.healthText.textContent = `${Math.ceil(w.player.hp)} / ${PLAYER_HEALTH}`;
     this.foeHealthText.textContent = `${Math.ceil(w.golem!.hp)} / ${GOLEM_HEALTH}`;
     this.showDamage('you', w, w.player.hp, dt, true);
@@ -111,11 +113,18 @@ export class Hud {
     if (d.pending <= 0) return;
     d.age += dt;
     d.quiet += dt;
-    if (d.quiet < 0.2 && d.age < 0.7) return;
+    if (d.quiet < 0.15 && d.age < 0.5) return;
     const amount = Math.round(d.pending);
     d.pending = d.age = d.quiet = 0;
     if (!visible || amount < 1) return;
-    const pop = el('span', { class: `hud hud-damage ${side}`, 'data-testid': 'damage' }, `-${amount}`);
+    const pop = el('span', { class: `hud hud-damage ${side}`, 'data-testid': 'damage' }, `${side === 'you' ? '-' : ''}${amount}`);
+    if (side === 'foe') {
+      // Like in an action game, the number appears over whatever was hit, a little off centre so they do not stack.
+      const g = w.golem!, spot = this.project?.(g.x, g.dummy ? 2.4 : 3.6, g.z);
+      if (!spot) return;
+      pop.style.left = `${spot[0] + (Math.random() - 0.5) * 70}px`;
+      pop.style.top = `${spot[1] - Math.random() * 30}px`;
+    }
     pop.addEventListener('animationend', () => pop.remove());
     this.root.append(pop);
   }

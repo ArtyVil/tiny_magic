@@ -105,6 +105,15 @@ export class SceneView {
     this.renderer.render(this.scene, this.camera);
   }
 
+  private readonly spot = new THREE.Vector3();
+
+  /** Where a spot in the arena is on the screen, in pixels, or null when it is behind the camera. */
+  project(x: number, y: number, z: number): [number, number] | null {
+    this.spot.set(x, y, z).project(this.camera);
+    if (this.spot.z > 1) return null;
+    return [(this.spot.x + 1) / 2 * innerWidth, (1 - this.spot.y) / 2 * innerHeight];
+  }
+
   private moveCamera({ player: p }: World, aim: number, pitch: number, dt: number) {
     this.trauma = Math.max(0, this.trauma - dt * 2.2);
     const jolt = this.trauma ** 2 * 0.25 * this.shake, t = this.clock * 38;

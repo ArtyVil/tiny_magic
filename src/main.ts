@@ -80,6 +80,7 @@ function begin(phase: 'practice' | 'fight') {
   const old = hud;
   hud = new Hud();
   hud.flashes = saved.settings.flashes;
+  hud.project = (x, y, z) => view.project(x, y, z);
   old.root.replaceWith(hud.root);
   controls.aim = controls.pitch = 0;
   void resume();
