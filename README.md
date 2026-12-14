@@ -1,4 +1,4 @@
-# Tiny Magic (Ashen)
+# Tiny Magic (Ashen) 
 
 A wizard game for the browser. Speak a chant or draw a rune to cast. The better you cast it, the likelier it is to work, and a chant with changed words can turn into a different spell.
 
