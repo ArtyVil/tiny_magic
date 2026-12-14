@@ -56,7 +56,8 @@ export class Hud {
   private readonly cast = el('div', { class: 'hud hud-cast', 'data-hud': 'cast', 'data-testid': 'cast', role: 'status' });
   private readonly lessons = el('ul');
   private readonly lessonHint = el('p');
-  private readonly practice = el('div', { class: 'hud hud-lessons', 'data-hud': 'lessons' }, 'Cast each spell once', this.lessons, this.lessonHint);
+  private readonly lessonTitle = el('span', {}, 'Cast each spell once');
+  private readonly practice = el('div', { class: 'hud hud-lessons', 'data-hud': 'lessons' }, this.lessonTitle, this.lessons, this.lessonHint);
   private readonly runes = el('div', { class: 'hud hud-runes' });
   private readonly stroke = el('canvas', { id: 'stroke' });
   private readonly flash = el('div', { id: 'flash' });
@@ -78,7 +79,10 @@ export class Hud {
     this.health.style.transform = `scaleX(${w.player.hp / PLAYER_HEALTH})`;
     this.foe.hidden = w.phase === 'practice';
     this.foeHealth.style.transform = `scaleX(${w.golem!.hp / GOLEM_HEALTH})`;
-    this.practice.hidden = w.phase !== 'practice';
+    const practising = w.phase === 'practice';
+    this.practice.hidden = w.phase !== 'practice' && w.phase !== 'fight';
+    this.practice.classList.toggle('reminder', !practising);
+    this.lessonTitle.textContent = practising ? 'Cast each spell once' : 'Spells';
     this.showReady(w, waiting?.kind === 'judged' ? waiting : null);
     this.drawStroke(stroke);
     if (this.castLeft > 0 && (this.castLeft -= dt) <= 0) this.cast.hidden = true;
@@ -173,7 +177,7 @@ export class Hud {
     this.lessons.replaceChildren(...SPELLS.map(s => {
       const done = this.learned.has(s.id);
       return el('li', { class: done ? 'done' : '', 'data-testid': 'lesson', style: `--spell:${cssColor(s.id)}` },
-        runeIcon(s.rune), el('span', {}, `${s.name}${done ? ' ✓ Learned' : ''}`, el('small', {}, s.chant.join(' '))));
+        runeIcon(s.rune), el('span', {}, s.name, done && el('span', { class: 'learned' }, ' ✓ Learned'), el('small', {}, s.chant.join(' '))));
     }));
     this.lessonHint.textContent = this.learned.size === SPELLS.length
       ? 'You know all five. Try holding two and pressing Space. Press Enter to fight the golem.'
