@@ -46,8 +46,9 @@ export class Hud {
   private readonly health = el('i');
   private readonly foeHealth = el('i');
   private readonly healthText = el('b', { class: 'hp', 'data-testid': 'player-hp' });
+  private readonly foeName = el('span', {}, 'Stone golem ');
   private readonly foeHealthText = el('b', { class: 'hp', 'data-testid': 'golem-hp' });
-  private readonly foe = el('div', { class: 'hud hud-foe', 'data-hud': 'golem', 'data-testid': 'golem-health' }, 'Stone golem ', this.foeHealthText, el('div', { class: 'bar' }, this.foeHealth));
+  private readonly foe = el('div', { class: 'hud hud-foe', 'data-hud': 'golem', 'data-testid': 'golem-health' }, this.foeName, this.foeHealthText, el('div', { class: 'bar' }, this.foeHealth));
   /** Damage not yet shown as a floating number, so a burn or a long spell adds up to one number. */
   private readonly damage = {
     you: { last: PLAYER_HEALTH, pending: 0, age: 0, quiet: 0, world: null as World | null },
@@ -84,11 +85,11 @@ export class Hud {
   /** Called every frame. */
   update(w: World, stroke: Point[], dt: number, waiting: CastScore | null = null): void {
     this.health.style.transform = `scaleX(${w.player.hp / PLAYER_HEALTH})`;
-    this.foe.hidden = w.phase === 'practice';
+    this.foeName.textContent = w.phase === 'practice' ? 'Practice dummy ' : 'Stone golem ';
     this.healthText.textContent = `${Math.ceil(w.player.hp)} / ${PLAYER_HEALTH}`;
     this.foeHealthText.textContent = `${Math.ceil(w.golem!.hp)} / ${GOLEM_HEALTH}`;
     this.showDamage('you', w, w.player.hp, dt, true);
-    this.showDamage('foe', w, w.golem!.hp, dt, w.phase !== 'practice');
+    this.showDamage('foe', w, w.golem!.hp, dt, true);
     this.foeHealth.style.transform = `scaleX(${w.golem!.hp / GOLEM_HEALTH})`;
     const practising = w.phase === 'practice';
     this.practice.hidden = w.phase !== 'practice' && w.phase !== 'fight';
