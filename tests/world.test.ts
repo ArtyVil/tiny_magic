@@ -236,3 +236,41 @@ test('each held spell fades on its own clock', () => {
   run(w, 6);
   expect(held(w)).toEqual([]);
 });
+
+test('an online world has a second wizard and starts unstarted', () => {
+  const w = createWorld('fight', { mode: 'duel', host: true });
+  expect(w.other).toMatchObject({ x: 0, z: -7, hp: 100, downed: false });
+  expect(w.golem).toBeNull();
+  expect(w.started).toBe(false);
+  expect(createWorld('fight').other).toBeNull();
+  expect(createWorld('fight').started).toBe(true);
+});
+
+test('a frozen world does not move', () => {
+  const w = createWorld('practice');
+  w.frozen = true;
+  run(w, 1, { moveZ: 1 });
+  expect(w.player.z).toBe(7);
+});
+
+test('online, drawing never slows time', () => {
+  const w = createWorld('fight', { mode: 'coop', host: true });
+  step(w, 0.05, { ...still, drawing: true }, Math.random);
+  expect(w.time).toBeCloseTo(0.05);
+});
+
+test('online, a drawn spell recharges in 1.5 seconds and a spoken one in 2.5', () => {
+  const online = () => Object.assign(createWorld('fight', { mode: 'coop', host: true }), { started: true });
+  const drawn = online();
+  cast(drawn, score(1), never, 'rune');
+  run(drawn, 0.02, { release: true });
+  expect(drawn.player.castPause).toBeCloseTo(1.5, 1);
+  const spoken = online();
+  cast(spoken, score(1), never, 'chant');
+  run(spoken, 0.02, { release: true });
+  expect(spoken.player.castPause).toBeCloseTo(2.5, 1);
+  const solo = createWorld('practice');
+  cast(solo, score(1), never, 'rune');
+  run(solo, 0.02, { release: true });
+  expect(solo.player.castPause).toBeCloseTo(2.5, 1);
+});

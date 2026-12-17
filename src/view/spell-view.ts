@@ -183,7 +183,8 @@ function build(kind: SpellKind, e: Effect, w: World): Look {
 /** Draws every spell in the world: one look per spell, plus shared particles and one shared light. */
 export class SpellView {
   readonly root = new THREE.Group();
-  private readonly looks = new Map<number, Look>();
+  /** Keyed by owner and id: each computer numbers its own spells, so the friend's can share a number with mine. */
+  private readonly looks = new Map<string, Look>();
   private readonly dust = new Particles();
   private readonly light = new THREE.PointLight(0xffffff, 0, 16, 1.4);
 
@@ -197,10 +198,11 @@ export class SpellView {
   draw(w: World, dt: number): void {
     let flare = 0;
     for (const e of w.effects) {
-      let look = this.looks.get(e.id);
+      const key = `${e.owner}:${e.id}`;
+      let look = this.looks.get(key);
       if (!look) {
         look = build(e.kind, e, w);
-        this.looks.set(e.id, look);
+        this.looks.set(key, look);
         this.root.add(look.root);
       }
       look.root.position.set(e.x, 0, e.z);
@@ -216,7 +218,7 @@ export class SpellView {
       }
     }
     this.light.intensity = flare;
-    const alive = new Set(w.effects.map(e => e.id));
+    const alive = new Set(w.effects.map(e => `${e.owner}:${e.id}`));
     for (const [id, look] of this.looks) if (!alive.has(id)) this.remove(id, look);
     if (!w.paused) this.dust.step(dt);
   }
@@ -228,7 +230,7 @@ export class SpellView {
       this.dust.add(at.x, 1.8, at.z, kind ? colorOf(kind) : 0x8d86a0, kind ? 2.6 : 1, kind ? 0.09 : 0.2, kind ? 0.6 : 1, kind ? -2 : 0.8);
   }
 
-  private remove(id: number, { root }: Look) {
+  private remove(id: string, { root }: Look) {
     this.looks.delete(id);
     this.root.remove(root);
     root.traverse(o => {

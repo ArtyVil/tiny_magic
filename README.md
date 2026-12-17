@@ -2,7 +2,7 @@
 
 A wizard game for the browser. Speak a chant or draw a rune to cast. The better you cast it, the likelier it is to work, and a chant with changed words can turn into a different spell.
 
-This first version has a practice area, one golem fight, five spells and ten changed spells.
+This first version has a practice area, one golem fight, five spells and ten changed spells. Two people can play together over the internet: fight the golem side by side, or duel each other.
 
 ## Run it
 
@@ -40,9 +40,30 @@ npm run dev
 
 The staff holds two spells for 12 seconds each, and a third cast replaces the oldest. Every spell released adds 2.5 seconds of recharge, so two at once cost 5 seconds. The odds are in `src/casting/odds.ts`, the recharge is `RECHARGE` and the number of held spells is `STAFF_SLOTS` in `src/game/world.ts`, and the golem is in `src/game/golem.ts`.
 
+## Play together
+
+Choose **Play together** on the title screen.
+
+- **Co-op:** fight the golem together. It is tougher with two of you. A wizard who falls is revived by the other standing next to them for 3 seconds. Spells you both release at the golem within a second can combine into a changed spell.
+- **Duel:** wizard against wizard, first to win two rounds. Each spell marks where it will strike half a second before it hurts.
+
+One player hosts and sends the code, or the link from **Copy link**. The other chooses **Join a friend** and types the code, or opens the link. Then both press **Start**.
+
+- Both players need the game at an `https://` address, or each their own copy on `localhost`. A copy on someone else's `localhost` can't be reached.
+- The two computers are introduced through free public relays, then talk directly. This usually takes a few seconds. If it takes more than 20, the game says it couldn't reach your friend; **Try again** often works.
+- Some strict networks, such as some school and office networks, block direct connections. A phone hotspot usually works.
+- Esc opens the menu without stopping the game, and your friend sees that you're in the menu.
+
 ## Privacy
 
-Speech is recognised on the player's own computer. Audio is never saved or sent, and the game contacts no other site.
+Speech is recognised on the player's own computer. Audio and heard words are never saved and go to no one.
+
+Playing alone, the game contacts no site except to download itself.
+
+Playing together:
+- The free connection services (public Nostr relays, through Trystero) see a random room code and both players' network addresses. The code is also the password that encrypts the introduction.
+- The other player receives your moves, your cast results and spells, and the settings that affect play.
+- Nothing else leaves your computer.
 
 ## Publish it
 
@@ -59,7 +80,9 @@ This builds the game into `dist/` and checks its size. Upload everything in `dis
 
 ```
 npm test                 # rules: casting, spells, golem, saving
-npm run e2e              # the real game in Chrome and Edge, about 10 minutes
+npm run e2e              # the real game in Chrome and Edge, and two tabs playing together, about 15 minutes
+npx playwright test --project=online       # just the two-tab tests
+npx playwright test --project=online-real  # two browsers through the real free service; needs the internet
 npm run e2e:firefox      # first: npx playwright install firefox
 npx playwright test --project=look   # screenshots and frame rate, for a person to judge
 npx playwright test --project=mouse  # real mouse capture, in visible windows

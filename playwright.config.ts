@@ -1,5 +1,8 @@
 import { defineConfig } from '@playwright/test';
 
+/** Keeps Chrome from slowing a tab or window that isn't in front, for tests with two players. */
+const BOTH_AWAKE = ['--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling', '--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling'];
+
 export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 120_000,
@@ -13,6 +16,11 @@ export default defineConfig({
     { name: 'look', testMatch: 'look/{arena,menus,speed,staff}.ts', use: { channel: 'chrome' } },
     { name: 'mouse', testMatch: 'look/mouse.ts' },
     { name: 'game', testMatch: ['play.spec.ts', 'interface.spec.ts', 'spells.spec.ts'], use: { channel: 'chrome' } },
+    // Two tabs playing together through a BroadcastChannel in place of the internet.
+    // Both tabs must keep drawing frames, so Chrome must not slow the one that isn't in front.
+    { name: 'online', testMatch: 'online.spec.ts', use: { channel: 'chrome', launchOptions: { args: BOTH_AWAKE } } },
+    // The real free connection service, over the internet. Run by hand: npx playwright test --project=online-real
+    { name: 'online-real', testMatch: 'online-real.manual.ts', use: { channel: 'chrome', launchOptions: { args: BOTH_AWAKE } } },
     { name: 'release', testMatch: 'release.spec.ts', use: { channel: 'chrome' } },
     { name: 'edge', testMatch: 'smoke.spec.ts', use: { channel: 'msedge' } },
     // Firefox needs a test copy first: npx playwright install firefox

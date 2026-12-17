@@ -1,7 +1,10 @@
 import * as THREE from 'three';
-import type { GameEvent, World } from '../game/world';
+import type { Effect } from '../game/effects';
+import { DUEL_WARNING, INSTANT, isDuel } from '../game/wizard-hits';
+import type { GameEvent, Player, World } from '../game/world';
+import type { SpellKind } from '../spells';
 import { GOLEM_BODY, SLAM_RADIUS, WARNING } from '../game/golem';
-import { COLORS, boulder, flat, makeDummy, makeGolem, makeIsland, makeSky, makeWizard } from './models';
+import { COLORS, boulder, flat, makeDummy, makeGolem, makeIsland, makeSky, makeWizard, type Wizard } from './models';
 import type { Quality } from './quality';
 import { colorOf } from './spell-colors';
 import { SpellView } from './spell-view';
@@ -9,6 +12,9 @@ import { SpellView } from './spell-view';
 /** Behind the player and a little to the right, turned so that the middle of the screen is where spells go. */
 const CAMERA_BACK = 5.6, CAMERA_UP = 3.3, CAMERA_RIGHT = 1.1, CAMERA_TURN = Math.atan(CAMERA_RIGHT / 15);
 const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
+/** Spells that land at a distance, and the size of the circle they mark. */
+const AREA_RADIUS: Partial<Record<SpellKind, number>> = { blizzard: 6, hail: 4, rocks: 3, tornado: 7 };
+const AREA = new Set(Object.keys(AREA_RADIUS));
 
 /** How the golem holds itself: torso lean and twist, arm angles and leg angles. */
 interface Pose { lean: number; twist: number; left: number; right: number; spread: number; legs: [number, number]; drop: number }
@@ -25,6 +31,11 @@ export class SceneView {
 
   private readonly sun = new THREE.DirectionalLight(0xffc08f, 2.4);
   private readonly wizard = makeWizard();
+  /** The friend's wizard, in its own colour. */
+  private readonly friend = makeWizard(COLORS.friendRobe);
+  /** Ground marks showing where a duel spell from the other wizard will strike. */
+  private readonly marks: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
+  private readonly markShapes = new Map<string, THREE.BufferGeometry>();
   private readonly golem = makeGolem();
   private readonly dummy = makeDummy();
   private readonly rocks = new THREE.InstancedMesh(boulder(0.55, 0.35, 21), flat(COLORS.rock), 8);
@@ -38,6 +49,7 @@ export class SceneView {
   private castSwing = 0;
   private stride = 0;
   private last = { x: 0, z: 0, gx: 0, gz: 0 };
+  private friendLast = { x: 0, z: 0, stride: 0 };
   private clock = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -65,7 +77,7 @@ export class SceneView {
     const fill = new THREE.DirectionalLight(0xc9b8ff, 1.1); // lights the side facing the player, away from the sunset
     fill.position.set(-6, 9, 14);
     this.scene.add(makeSky(), makeIsland(), this.sun, fill, new THREE.HemisphereLight(0xb9a5e8, 0x6b5a66, 1.9),
-      this.wizard.body, this.golem.body, this.dummy, this.rocks, this.slamMark, this.chargeMark, this.spells.root);
+      this.wizard.body, this.friend.body, this.golem.body, this.dummy, this.rocks, this.slamMark, this.chargeMark, this.spells.root);
     this.resize();
   }
 
@@ -98,6 +110,8 @@ export class SceneView {
   draw(w: World, aim: number, pitch: number, dt: number): void {
     this.clock += dt;
     this.drawWizard(w, dt);
+    this.drawFriend(w, dt);
+    this.drawMarks(w);
     this.drawGolem(w, dt);
     this.drawRocks(w);
     this.spells.draw(w, dt);
@@ -119,7 +133,7 @@ export class SceneView {
   private readonly tint = new THREE.Color();
 
   private drawWizard(w: World, dt: number) {
-    const { body, staff, orbs, glow } = this.wizard, p = w.player;
+    const { body, staff, orbs, glow } = this.wizard, p: Player = w.player;
     const speed = Math.hypot(p.x - this.last.x, p.z - this.last.z) / Math.max(dt, 1e-3);
     this.stride += Math.min(speed, 8) * dt * 2.2;
     body.position.set(p.x, Math.abs(Math.sin(this.stride)) * (speed > 0.5 ? 0.09 : 0), p.z);
@@ -129,24 +143,86 @@ export class SceneView {
 
     this.castSwing = Math.max(0, this.castSwing - dt * 3.5);
     staff.rotation.x = -0.15 - Math.sin(this.castSwing * Math.PI) * 0.9;
+    body.visible = true;
+    if (p.downed) body.rotation.x = -1.2;
+    this.lightStaff(orbs, glow, w.staff);
+  }
+
+  /** The friend's wizard where it was last reported, with the spells on its staff, so both players can see what is ready. */
+  private drawFriend(w: World, dt: number) {
+    const o = w.other, { body, staff, orbs, glow } = this.friend;
+    body.visible = !!o;
+    if (!o) return;
+    const last = this.friendLast, speed = Math.hypot(o.x - last.x, o.z - last.z) / Math.max(dt, 1e-3);
+    last.stride += Math.min(speed, 8) * dt * 2.2;
+    Object.assign(last, { x: o.x, z: o.z });
+    body.position.set(o.x, o.downed ? -0.5 : Math.abs(Math.sin(last.stride)) * (speed > 0.5 ? 0.09 : 0), o.z);
+    body.rotation.set(o.downed ? -1.2 : o.dodge.left > 0 ? -0.35 : 0, -o.aim, 0);
+    staff.rotation.x = -0.15;
+    this.lightStaff(orbs, glow, w.otherStaff.map(kind => ({ kind, power: 1, readyIn: 0 })));
+  }
+
+  /** Lights the orbs on a staff in the colours of the spells it holds. */
+  private lightStaff(orbs: Wizard['orbs'], glow: THREE.PointLight, held: { kind: SpellKind; power: number; readyIn: number }[]) {
     let light = 0;
     glow.color.setHex(0);
     orbs.forEach((orb, i) => {
-      const spell = w.staff[i], color = spell ? colorOf(spell.kind) : 0x9d93b8, charged = spell ? 1 - spell.readyIn * 0.6 : 0;
-      orb.visible = i === 0 || !!spell; // an empty staff still has its crystal
-      orb.position.y = 1 + (spell ? w.staff.length - 1 - i : 0) * 0.36; // the first to go is on top, as in the list
+      const spell = held[i], color = spell ? colorOf(spell.kind) : 0x9d93b8, charged = spell ? 1 - spell.readyIn * 0.6 : 0;
+      orb.visible = i === 0 || !!spell;
+      orb.position.y = 1 + (spell ? held.length - 1 - i : 0) * 0.36;
       orb.material.color.setHex(color);
       orb.scale.setScalar(spell ? (1 + Math.sin(this.clock * 8 + i * 2) * 0.12) * (0.8 + 0.5 * spell.power) * (0.6 + 0.4 * charged) : 0.8);
-      if (spell) glow.color.add(this.tint.setHex(color).multiplyScalar(1 / w.staff.length)); // two spells light the wizard in a blend
+      if (spell) glow.color.add(this.tint.setHex(color).multiplyScalar(1 / held.length));
       light = Math.max(light, charged);
     });
     glow.intensity = light * 9;
   }
 
+  /** In a duel, the other wizard's spells mark the ground where they will strike, for the half second before they can hurt. */
+  private drawMarks(w: World) {
+    const due = isDuel(w) ? w.effects.filter(e => e.owner === 'other' && e.age < DUEL_WARNING && (INSTANT.has(e.kind) || AREA.has(e.kind))) : [];
+    while (this.marks.length < due.length) {
+      const m = new THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>(new THREE.BufferGeometry(),
+        new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+      this.marks.push(m);
+      this.scene.add(m);
+    }
+    this.marks.forEach((m, i) => {
+      const e = due[i];
+      m.visible = !!e;
+      if (!e) return;
+      m.geometry = this.markShape(e);
+      m.material.color.setHex(colorOf(e.kind));
+      m.material.opacity = 0.25 + (e.age / DUEL_WARNING) * 0.5;
+      m.position.set(e.x, 0.08, e.z);
+      m.rotation.y = -e.angle;
+    });
+  }
+
+  private markShape(e: Effect): THREE.BufferGeometry {
+    const key = `${e.kind}:${e.size.toFixed(2)}`;
+    let shape = this.markShapes.get(key);
+    if (!shape) {
+      const s = e.size, cone = (range: number, degrees: number) => {
+        const half = (degrees / 2) * (Math.PI / 180);
+        return new THREE.CircleGeometry(range, 24, Math.PI / 2 - half, half * 2).rotateX(-Math.PI / 2);
+      };
+      shape = e.kind === 'storm' ? new THREE.PlaneGeometry(1.6 * s, 14 * s).rotateX(-Math.PI / 2).translate(0, 0, -7 * s)
+        : e.kind === 'frost' ? cone(9 * s, 40) : e.kind === 'blast' ? cone(4 * s, 180) : INSTANT.has(e.kind) ? cone(8 * s, 60)
+        : new THREE.RingGeometry(AREA_RADIUS[e.kind]! * s - 0.3, AREA_RADIUS[e.kind]! * s, 40).rotateX(-Math.PI / 2);
+      this.markShapes.set(key, shape);
+    }
+    return shape;
+  }
+
   private drawGolem(w: World, dt: number) {
-    const g = w.golem!, { body, torso, left, right, legs, held, skin, eyes } = this.golem;
-    this.dummy.visible = g.dummy;
-    body.visible = !g.dummy;
+    const g = w.golem, { body, torso, left, right, legs, held, skin, eyes } = this.golem;
+    this.dummy.visible = !!g?.dummy;
+    body.visible = !!g && !g.dummy;
+    if (!g) {
+      this.slamMark.visible = this.chargeMark.visible = false;
+      return;
+    }
     this.flinch = Math.max(0, this.flinch - dt * 4);
     this.wobble = Math.max(0, this.wobble - dt * 1.1);
     if (g.dummy) {

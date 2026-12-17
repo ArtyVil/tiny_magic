@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { blocked, hitPlayer, hurtGolem } from '../src/game/combat';
-import { release, stepEffects } from '../src/game/effects';
+import { place, release, stepEffects } from '../src/game/effects';
 import { createWorld, type World } from '../src/game/world';
 import type { SpellKind } from '../src/spells';
 
@@ -212,4 +212,17 @@ test.each(['lavawall', 'blizzard'] as const)('%s damage follows the power of the
   };
   expect(hurt(1)).toBeGreaterThan(0);
   expect(hurt(0.5)).toBeCloseTo(hurt(1) / 2, 1);
+});
+
+test('a shield follows the wizard who cast it', () => {
+  const w = createWorld('fight', { mode: 'coop', host: true });
+  place(w, 'stone', 1, 1, 0, w.other!, 'other');
+  w.other!.x = 3;
+  run(w, 0.02);
+  expect(w.effects[0]).toMatchObject({ owner: 'other', x: 3 });
+});
+
+test('effects released by the local wizard belong to it', () => {
+  const w = use(arena(8), 'fire');
+  expect(w.effects[0].owner).toBe('me');
 });

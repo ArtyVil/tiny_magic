@@ -8,13 +8,14 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "check": "npm run build && node scripts/check-size.mjs",
-    "e2e": "playwright test --project=voice --project=game --project=release --project=edge",
+    "e2e": "playwright test --project=voice --project=game --project=online --project=release --project=edge",
     "e2e:firefox": "playwright test --project=firefox",
     "voice": "node scripts/prepare-voice.mjs"
   },
   "dependencies": {
     "@fontsource-variable/grandstander": "5.3.1",
     "three": "0.187.0",
+    "trystero": "0.27.0",
     "vosk-browser": "0.0.8"
   },
   "devDependencies": {

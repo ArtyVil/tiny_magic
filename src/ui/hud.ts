@@ -1,9 +1,9 @@
 import type { CastScore, RetryReason } from '../casting/chant';
 import type { Outcome } from '../casting/odds';
 import type { Point } from '../casting/rune';
-import { GOLEM_HEALTH } from '../game/golem';
-import { PLAYER_HEALTH, READY_SECONDS, STAFF_SLOTS, type CastResult, type GameEvent, type World } from '../game/world';
-import { SPELLS, nameOf, type SpellId } from '../spells';
+import { PLAYER_HEALTH, READY_SECONDS, REVIVE_SECONDS, STAFF_SLOTS, type CastResult, type GameEvent, type World } from '../game/world';
+import type { SessionState } from '../net/session';
+import { SPELLS, nameOf, type SpellId, type SpellKind } from '../spells';
 import { cssColor } from '../view/spell-colors';
 import { el, runeIcon } from './dom';
 
@@ -19,7 +19,9 @@ const ODDS_TEXT: Record<Outcome, string> = { work: 'Works', altered: 'Changes', 
 const NOTES: Record<string, string> = {
   blocked: 'Blocked', deflected: 'The rock turns around', interrupted: 'You stopped its attack',
   expired: 'A held spell faded', 'player-hit': 'You were hit',
+  revived: 'Back on your feet', downed: 'You’re down', fell: 'You lost the round',
 };
+const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
 const quoted = (words: string[]) => words.map(w => `“${w}”`).join(', ');
 const percent = (v: number) => `${Math.round(v * 100 + 1e-6)}%`;
@@ -58,6 +60,23 @@ export class Hud {
   private readonly lessonHint = el('p');
   private readonly practice = el('div', { class: 'hud hud-lessons', 'data-hud': 'lessons' }, 'Cast each spell once', this.lessons, this.lessonHint);
   private readonly runes = el('div', { class: 'hud hud-runes' });
+  /** The other player, when playing together: health, what they are doing, and the connection. */
+  private readonly friendName = el('span');
+  private readonly friendHealth = el('i');
+  private readonly friendNote = el('small');
+  private readonly link = el('small', { 'data-testid': 'latency' });
+  private readonly friend = el('div', { class: 'hud hud-friend', 'data-testid': 'friend' },
+    this.friendName, el('div', { class: 'bar five' }, this.friendHealth), this.friendNote, this.link);
+  /** In a duel, the spells the rival is holding, so there is time to answer them. */
+  private readonly rivalSpells = el('div', { class: 'held' });
+  private readonly rival = el('div', { class: 'hud hud-foe', 'data-testid': 'rival' }, 'Your rival holds', this.rivalSpells);
+  /** Large words in the middle: the countdown, the round score, being down, or waiting for the friend. */
+  private readonly bannerHead = el('div', { class: 'headline' });
+  private readonly bannerText = el('div', { class: 'small' });
+  private readonly bannerBar = el('i');
+  private readonly banner = el('div', { class: 'hud hud-banner', role: 'status', 'data-testid': 'banner' },
+    this.bannerHead, this.bannerText, el('div', { class: 'bar' }, this.bannerBar));
+  private shownRival: string | null = null;
   private readonly stroke = el('canvas', { id: 'stroke' });
   private readonly flash = el('div', { id: 'flash' });
   private readonly pen = this.stroke.getContext('2d')!;
@@ -68,16 +87,17 @@ export class Hud {
   constructor() {
     const you = el('div', { class: 'hud hud-you', 'data-hud': 'you' }, 'You', el('div', { class: 'bar five' }, this.health));
     this.runes.append(...SPELLS.map(s => el('span', { style: `--spell:${cssColor(s.id)}` }, runeIcon(s.rune), s.name)));
-    this.root.append(this.flash, this.stroke, you, this.foe, el('div', { class: 'hud hud-aim' }), this.runes, this.practice, this.ready, this.cast);
-    this.cast.hidden = this.runes.hidden = true;
+    this.root.append(this.flash, this.stroke, you, this.friend, this.foe, this.rival, el('div', { class: 'hud hud-aim' }), this.runes, this.practice, this.banner, this.ready, this.cast);
+    this.cast.hidden = this.runes.hidden = this.friend.hidden = this.rival.hidden = this.banner.hidden = true;
     this.showLessons();
   }
 
   /** Called every frame. */
   update(w: World, stroke: Point[], dt: number, waiting: CastScore | null = null): void {
     this.health.style.transform = `scaleX(${w.player.hp / PLAYER_HEALTH})`;
-    this.foe.hidden = w.phase === 'practice';
-    this.foeHealth.style.transform = `scaleX(${w.golem!.hp / GOLEM_HEALTH})`;
+    this.foe.hidden = w.phase === 'practice' || !w.golem;
+    if (w.golem) this.foeHealth.style.transform = `scaleX(${w.golem.hp / w.golem.maxHp})`;
+    this.showFriend(w);
     this.practice.hidden = w.phase !== 'practice';
     this.showReady(w, waiting?.kind === 'judged' ? waiting : null);
     this.drawStroke(stroke);
@@ -92,6 +112,58 @@ export class Hud {
       const said = NOTES[e.type];
       if (said && this.castLeft <= 1) this.note(said); // never cover a cast result that is still being read
     }
+  }
+
+  /** How the connection to the friend is, shown with their health. Called every frame while playing together. */
+  connection(state: SessionState | null): void {
+    const text = state?.s === 'connected' ? `${state.ms} ms${state.slow ? '. Your friend’s connection is slow' : ''}` : '';
+    if (this.link.textContent !== text) this.link.textContent = text;
+    this.lost = state?.s === 'lost' ? state.left : null;
+  }
+  private lost: number | null = null;
+
+  private showFriend(w: World) {
+    const o = w.other, duel = w.duel, set = (node: HTMLElement, text: string) => { if (node.textContent !== text) node.textContent = text; };
+    this.friend.hidden = !o;
+    this.rival.hidden = !o || !duel;
+    if (o) {
+      this.friendHealth.style.transform = `scaleX(${Math.max(0, o.hp) / PLAYER_HEALTH})`;
+      set(this.friendName, duel ? 'Your rival' : 'Your friend');
+      set(this.friendNote, o.away ? 'Your friend is in the menu'
+        : o.downed && !duel ? 'Your friend is down. Stand next to them to revive them.'
+        : duel?.state === 'fight' ? `Round ${duel.round}, ${clock(duel.left)} left` : '');
+      if (duel) this.showRival(w.otherStaff);
+    }
+    const [head, text, bar] = this.bannerFor(w);
+    this.banner.hidden = !head;
+    set(this.bannerHead, head);
+    set(this.bannerText, text);
+    this.bannerBar.parentElement!.hidden = bar === null;
+    if (bar !== null) this.bannerBar.style.transform = `scaleX(${bar})`;
+  }
+
+  private showRival(held: SpellKind[]) {
+    const key = held.join();
+    if (key === this.shownRival) return;
+    this.shownRival = key;
+    this.rivalSpells.replaceChildren(...(held.length ? held.map(kind => {
+      const base = SPELLS.find(s => s.id === kind);
+      return el('span', { style: `--spell:${cssColor(kind)}` }, base ? runeIcon(base.rune) : null, nameOf(kind));
+    }) : [el('span', {}, 'Nothing')]));
+  }
+
+  /** The middle banner: a heading, a line under it, and how full its bar is, or no bar. */
+  private bannerFor(w: World): [string, string, number | null] {
+    const d = w.duel;
+    if (this.lost !== null) return ['Lost your friend', `Waiting for them to come back: ${this.lost} s`, null];
+    if (w.online && !w.started) return ['Waiting for your friend to press Start', '', null];
+    if (w.player.downed && !d) return ['You’re down', 'Your friend can revive you by standing next to you.', w.player.reviving / REVIVE_SECONDS];
+    if (!d) return ['', '', null];
+    const score = `You ${d.wins.me}, your rival ${d.wins.other}`;
+    if (d.state === 'countdown') return [String(Math.max(1, Math.ceil(d.left))), `Round ${d.round}. ${score}`, null];
+    if (d.state === 'between') return [`Round over`, score, null];
+    if (d.state === 'fight') return ['', '', null];
+    return d.state === 'waiting' ? ['Waiting for your rival', '', null] : ['', '', null];
   }
 
   /** The words heard so far, while the chant is still being spoken. */

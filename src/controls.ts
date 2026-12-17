@@ -103,6 +103,12 @@ export class Controls {
   /** The unfinished stroke, in pixels from the middle of the screen. */
   strokeSoFar(): Point[] { return this.stroke ?? []; }
 
+  /** Breaks off a chant or rune in progress, as when Lightning strikes in a duel. Nothing is cast. */
+  cancel(): void {
+    this.stroke = null;
+    this.endChant(true);
+  }
+
   /** Drops everything being held, so nothing stays stuck, and asks for a pause. */
   letGo(): void {
     this.held.clear();
