@@ -1,4 +1,4 @@
-import { SPELLS, mixOf, type MixId, type SpellId } from '../spells';
+import { DEFAULT_LOADOUT, SPELLS, mixOf, type MixId, type SpellId } from '../spells';
 
 /** One word from the recogniser. '[unk]' means it was not a spell word. */
 export interface HeardWord { word: string; conf: number }
@@ -15,8 +15,12 @@ const EXTRA_WORD_COST = 0.05;
 const MIN_CONFIDENCE = 0.55;
 const MIN_CLARITY = 3;
 
-const OWNERS = new Map<string, { spell: SpellId; place: number }>();
-for (const s of SPELLS) s.chant.forEach((word, place) => { if (word !== 'and') OWNERS.set(word, { spell: s.id, place }); });
+/** Which spell each word belongs to, for the spells a wizard has chosen. */
+function ownersOf(active: SpellId[]) {
+  const owners = new Map<string, { spell: SpellId; place: number }>();
+  for (const s of SPELLS) if (active.includes(s.id)) s.chant.forEach((word, place) => { if (word !== 'and') owners.set(word, { spell: s.id, place }); });
+  return owners;
+}
 
 /** The highest-scoring way to match the heard words to a chant without changing their order. */
 function align(words: string[], chant: string[]) {
@@ -35,7 +39,9 @@ function align(words: string[], chant: string[]) {
   return { points: best[n][m], hits, used };
 }
 
-export function scoreChant(heard: HeardWord[], clarity: number): CastScore {
+/** `active` is the five elements this wizard has chosen. Words of any other element are only noise. */
+export function scoreChant(heard: HeardWord[], clarity: number, active: SpellId[] = DEFAULT_LOADOUT): CastScore {
+  const OWNERS = ownersOf(active);
   const known = heard.filter(h => h.word !== '[unk]');
   // "break" and "great" rhyme, and noise can turn one into the other. After "and", only a final word makes sense.
   const last = known.length - 1;
@@ -45,7 +51,7 @@ export function scoreChant(heard: HeardWord[], clarity: number): CastScore {
   const confidence = known.reduce((sum, h) => sum + h.conf, 0) / known.length;
   if (confidence < MIN_CONFIDENCE || known.length < heard.length / 2) return { kind: 'retry', reason: 'unclear' };
 
-  const matches = SPELLS.map(spell => ({ spell, ...align(words, spell.chant) }));
+  const matches = SPELLS.filter(s => active.includes(s.id)).map(spell => ({ spell, ...align(words, spell.chant) }));
   const match = matches.reduce((a, b) => (b.points > a.points ? b : a));
   if (!match.points) return { kind: 'retry', reason: 'no-words' };
 

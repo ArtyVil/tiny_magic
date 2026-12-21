@@ -123,7 +123,7 @@ test('after a reload the same place is taken back, and leaving tells the others'
   await b.getByRole('button', { name: 'Leave the game' }).click();
   await expect(b.getByRole('button', { name: 'Start practice' })).toBeVisible();
   await expect.poll(async () => (await world(a)).players.length).toBe(1);
-  expect((await world(a)).golem.maxHp).toBe(300);
+  expect((await world(a)).golem.maxHp).toBe(460);
   await b.getByRole('button', { name: 'Start practice' }).click();
   await expect.poll(async () => { const w = await world(b); return [w.online, w.paused]; }).toEqual([false, false]);
 });

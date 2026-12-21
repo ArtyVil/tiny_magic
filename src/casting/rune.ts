@@ -1,4 +1,4 @@
-import { SPELLS, mixOf, type RuneId } from '../spells';
+import { DEFAULT_LOADOUT, SPELLS, mixOf, type RuneId, type SpellId } from '../spells';
 import type { CastScore } from './chant';
 
 export type Point = [number, number];
@@ -27,6 +27,11 @@ export const RUNE_SHAPES: Record<RuneId, Point[]> = {
   star: ring(5, 2),
   wave: Array.from({ length: 81 }, (_, i) => [i / 32, -0.5 * Math.sin((i / 40) * 2 * Math.PI)]),
   zigzag: [[0, 0], [1, 0], [0, 1], [1, 1]],
+  // An inward spiral, one and a half turns, so nothing else is easily mistaken for it.
+  spiral: Array.from({ length: 73 }, (_, i) => {
+    const t = i / 72, a = t * 3 * Math.PI, r = 1 - 0.8 * t;
+    return [Math.cos(a) * r, Math.sin(a) * r];
+  }),
 };
 const CLOSED: ReadonlySet<RuneId> = new Set(['triangle', 'circle', 'star']);
 
@@ -79,12 +84,13 @@ const TEMPLATES = SPELLS.map(spell => {
   return { spell, ways, length: lengthOf(normalise(shape)) };
 });
 
-export function scoreRune(stroke: Point[], screenHeight: number): CastScore {
+/** `active` is the five elements this wizard has chosen. Other runes are not looked for. */
+export function scoreRune(stroke: Point[], screenHeight: number, active: SpellId[] = DEFAULT_LOADOUT): CastScore {
   if (stroke.length < MIN_POINTS || lengthOf(stroke) < MIN_LENGTH) return { kind: 'retry', reason: 'too-short' };
   const line = resample(smooth(resample(stroke, 128)));
   const tilted = TILTS.map(a => normalise(turn(line, a)));
   const length = lengthOf(normalise(line));
-  const ranked = TEMPLATES.map(t => {
+  const ranked = TEMPLATES.filter(t => active.includes(t.spell.id)).map(t => {
     let off = Infinity;
     for (const p of tilted) for (const way of t.ways) {
       let sum = 0;

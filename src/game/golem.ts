@@ -1,25 +1,39 @@
-import { ahead, angleTo, distance, hitPlayer, hurtGolem, standing } from './combat';
+import { ahead, angleTo, distance, hitPlayer, hurtGolem, standing, turnBetween } from './combat';
 import { STEAM_RADIUS } from './effects';
+import { type BossId } from './elements';
 import { ARENA_RADIUS, keepInside, type Player, type World } from './world';
 
-export const GOLEM_HEALTH = 300;
+export const GOLEM_HEALTH = 460;
+/** The fire dragon is tougher, but weak to Water and Frost. */
+export const DRAGON_HEALTH = 280;
 /** The practice dummy has far more, so it takes a long time to wear down while you try spells. */
 export const DUMMY_HEALTH = 999;
 /** Extra health for each wizard after the first. */
 const HEALTH_EACH = 0.7;
 /** How much faster it gets over an attack for each wizard after the first. It only ever goes for one at a time. */
 const REST_LESS = 0.8;
-export const healthFor = (wizards: number) => GOLEM_HEALTH * (1 + HEALTH_EACH * (wizards - 1));
+export const healthFor = (wizards: number, boss: BossId = 'golem') => (boss === 'dragon' ? DRAGON_HEALTH : GOLEM_HEALTH) * (1 + HEALTH_EACH * (wizards - 1));
 export const GOLEM_BODY = 1.2;
 export const SLAM_RADIUS = 4;
+export const DRAGON_SLAM_RADIUS = 5.2;
+export const slamRadius = (boss: BossId) => (boss === 'dragon' ? DRAGON_SLAM_RADIUS : SLAM_RADIUS);
+/** The dragon's breath: how far it reaches and how wide it is, as a half angle. */
+export const BREATH_RANGE = 11, BREATH_HALF_ANGLE = 0.42;
 /** Seconds of warning before each attack. Never less than 1.5, so a ready spell or a dodge is always a fair answer. */
-export const WARNING = { slam: 1.5, throw: 1.8, charge: 1.6 } as const;
-const DAMAGE = 20, WALK_SPEED = 2.2, REST_SECONDS = 3.3, HASTE = 1.25;
+export const WARNING = { slam: 1.5, throw: 1.8, charge: 1.6, breath: 1.9 } as const;
+/** What differs between the two bosses. The dragon's slam is a tail sweep, its throw a volley of fireballs and its charge a dive. */
+const PROFILE = {
+  golem: { walk: 2.2, rest: 3.3, haste: 1.25, hurt: { slam: 20, throw: 20, charge: 20, breath: 0 }, chargeSpeed: 10 },
+  dragon: { walk: 2.5, rest: 3.1, haste: 1.3, hurt: { slam: 20, throw: 8, charge: 18, breath: 22 }, chargeSpeed: 11 },
+} as const;
+const DAMAGE = 20;
+/** Fireballs in a volley, and how far apart they fan. */
+const VOLLEY = 3, ENRAGED_VOLLEY = 5, FAN = 0.3;
 const SLAM_FROM = 3.2, CLOSE = 5, APPROACH_SECONDS = 3, RECOVER_SECONDS = 0.4;
-const ROCK_SPEED = 11, ROCK_SECONDS = 3, CHARGE_SPEED = 10, CHARGE_SECONDS = 1.4, CHARGE_REACH = 2;
+const ROCK_SPEED = 11, ROCK_SECONDS = 3, CHARGE_SECONDS = 1.4, CHARGE_REACH = 2;
 const PLAYER_BODY = 0.5, STEAM_MISS_CHANCE = 0.6, MISS_ANGLE = 0.6;
 
-export type Attack = 'slam' | 'throw' | 'charge';
+export type Attack = 'slam' | 'throw' | 'charge' | 'breath';
 export interface Golem {
   x: number; z: number; angle: number; hp: number; maxHp: number;
   /** The wizard it is after, and the one who hurt it last. */
@@ -29,6 +43,10 @@ export interface Golem {
   timer: number;
   /** 1 normally, 0.5 while slowed. */
   speedScale: number; slowLeft: number; burnLeft: number; burnPower: number; sinceHit: number;
+  /** Seconds left of being soaked by Water: Lightning hits harder and fire can't burn. */
+  soakLeft: number;
+  /** Which boss this is, and whether the dragon has been driven into a rage. */
+  boss: BossId; enraged: boolean;
   /** The attack it is walking up to make. */
   next: Attack | null;
   /** This attack goes wide, because steam hid its target. */
@@ -38,13 +56,13 @@ export interface Golem {
   /** The practice target: it never moves, attacks or falls. */
   dummy: boolean;
 }
-export interface Rock { id: number; x: number; z: number; dx: number; dz: number; friendly: boolean; left: number; /** Wizards who have dodged through it. */ passed?: number[]; /** Who turned it around. */ by?: number }
+export interface Rock { /** A fireball, thrown by the dragon. */ fire?: boolean; id: number; x: number; z: number; dx: number; dz: number; friendly: boolean; left: number; /** Wizards who have dodged through it. */ passed?: number[]; /** Who turned it around. */ by?: number }
 
-export function createGolem(dummy: boolean, wizards = 1): Golem {
-  const hp = dummy ? DUMMY_HEALTH : healthFor(wizards);
+export function createGolem(dummy: boolean, wizards = 1, boss: BossId = 'golem'): Golem {
+  const hp = dummy ? DUMMY_HEALTH : healthFor(wizards, boss);
   return {
     x: 0, z: dummy ? -1 : -8, angle: Math.PI, hp, maxHp: hp, target: 1, hurtBy: 0, state: 'rest', attack: null, timer: 2,
-    speedScale: 1, slowLeft: 0, burnLeft: 0, burnPower: 0, sinceHit: 99, next: null, misses: false, passed: [], dummy,
+    speedScale: 1, slowLeft: 0, burnLeft: 0, burnPower: 0, sinceHit: 99, soakLeft: 0, boss, enraged: false, next: null, misses: false, passed: [], dummy,
   };
 }
 
@@ -57,7 +75,8 @@ export function stepGolem(w: World, dt: number, random: () => number): void {
 }
 
 function act(w: World, g: Golem, dt: number, random: () => number) {
-  const p = choosing(w, g), haste = g.hp <= g.maxHp / 2 ? HASTE : 1;
+  const p = choosing(w, g), prof = PROFILE[g.boss], haste = g.hp <= g.maxHp / 2 ? prof.haste : 1;
+  if (haste > 1 && !g.enraged) { g.enraged = true; w.events.push({ type: 'enrage', boss: g.boss }); }
   if (p && g.state !== 'attack') g.angle = angleTo(g, p);
   if (!p && (g.state === 'rest' || g.state === 'walk')) return rest(g); // nobody to fight
   const far = p ? distance(g, p) : Infinity;
@@ -70,11 +89,11 @@ function act(w: World, g: Golem, dt: number, random: () => number) {
       if (g.timer > 0) break;
       g.state = 'walk';
       g.timer = APPROACH_SECONDS;
-      g.next = choose(far, random());
+      g.next = choose(far, random(), g.boss);
       break;
     case 'walk':
       if (g.next === 'slam' && far > SLAM_FROM && g.timer > 0) {
-        move(g, WALK_SPEED * haste * g.speedScale * dt);
+        move(g, prof.walk * haste * g.speedScale * dt);
         break;
       }
       // Too far to slam after all this walking: throw or charge instead.
@@ -102,7 +121,11 @@ function choosing(w: World, g: Golem): Player | undefined {
   return p;
 }
 
-function choose(far: number, r: number): Attack {
+function choose(far: number, r: number, boss: BossId): Attack {
+  if (boss === 'dragon') {
+    if (far < CLOSE) return r < 0.5 ? 'slam' : 'breath'; // the tail sweep, or fire straight in the face
+    return r < 0.35 ? 'breath' : r < 0.7 ? 'throw' : 'charge';
+  }
   if (far < CLOSE) return 'slam'; // a rock or a charge from here would leave no time to dodge
   const slam = 0.3;
   return r < slam ? 'slam' : r < slam + (1 - slam) / 2 ? 'throw' : 'charge';
@@ -116,26 +139,35 @@ function strike(w: World, g: Golem, random: () => number) {
   g.state = 'attack';
   g.timer = g.attack === 'charge' ? CHARGE_SECONDS : RECOVER_SECONDS;
   w.events.push({ type: g.attack!, x: g.x, z: g.z });
-  if (g.attack === 'slam' && !g.misses) for (const q of w.players) if (distance(g, q) <= SLAM_RADIUS) hitPlayer(w, DAMAGE, g, q);
+  const hurt = PROFILE[g.boss].hurt;
+  if (g.attack === 'slam' && !g.misses) for (const q of w.players) if (distance(g, q) <= slamRadius(g.boss)) hitPlayer(w, hurt.slam, g, q);
+  if (g.attack === 'breath' && !g.misses) {
+    for (const q of w.players) {
+      if (distance(g, q) - PLAYER_BODY <= BREATH_RANGE && turnBetween(angleTo(g, q), g.angle) <= BREATH_HALF_ANGLE) hitPlayer(w, hurt.breath, g, q);
+    }
+  }
   if (g.attack === 'throw') {
-    const from = ahead(g, g.angle, GOLEM_BODY);
-    w.rocks.push({ id: w.nextId++, x: from.x, z: from.z, dx: Math.sin(g.angle), dz: -Math.cos(g.angle), friendly: false, left: ROCK_SECONDS });
+    const from = ahead(g, g.angle, GOLEM_BODY), fan = g.boss === 'dragon' ? (g.enraged ? ENRAGED_VOLLEY : VOLLEY) : 1;
+    for (let i = 0; i < fan; i++) {
+      const way = g.angle + (i - (fan - 1) / 2) * FAN;
+      w.rocks.push({ id: w.nextId++, x: from.x, z: from.z, dx: Math.sin(way), dz: -Math.cos(way), friendly: false, left: ROCK_SECONDS, fire: g.boss === 'dragon' });
+    }
   }
 }
 
 function charge(w: World, g: Golem, dt: number) {
-  const atEdge = move(g, CHARGE_SPEED * g.speedScale * dt);
+  const atEdge = move(g, PROFILE[g.boss].chargeSpeed * g.speedScale * dt);
   for (const p of w.players) {
     if (g.misses || !standing(p) || g.passed.includes(p.id) || distance(g, p) > CHARGE_REACH) continue;
     if (p.dodge.left > 0) g.passed.push(p.id);
     else g.timer = 0;
-    hitPlayer(w, DAMAGE, g, p);
+    hitPlayer(w, PROFILE[g.boss].hurt.charge, g, p);
   }
   if (atEdge) g.timer = 0;
 }
 
 function rest(g: Golem) {
-  Object.assign(g, { state: 'rest', attack: null, next: null, misses: false, passed: [], timer: REST_SECONDS });
+  Object.assign(g, { state: 'rest', attack: null, next: null, misses: false, passed: [], timer: PROFILE[g.boss].rest });
 }
 
 /** Walks the way it faces. Returns true at the arena's edge. */
@@ -157,7 +189,7 @@ function stepRocks(w: World, dt: number) {
     } else for (const p of w.players) {
       if (!standing(p) || rock.passed?.includes(p.id) || distance(rock, p) > PLAYER_BODY + 0.4) continue;
       const dodging = p.dodge.left > 0;
-      hitPlayer(w, DAMAGE, { x: rock.x - rock.dx * 3, z: rock.z - rock.dz * 3 }, p); // judged from where it came
+      hitPlayer(w, w.golem ? PROFILE[w.golem.boss].hurt.throw : DAMAGE, { x: rock.x - rock.dx * 3, z: rock.z - rock.dz * 3 }, p); // judged from where it came
       if (!dodging) return false;
       (rock.passed ??= []).push(p.id);
     }

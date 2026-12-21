@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { drawRune, open, practise, world, type W } from './game';
-import { MIX_NAMES, SPELLS } from '../../src/spells';
+import { DEFAULT_LOADOUT, MIX_NAMES, SPELLS } from '../../src/spells';
 
 /** Replaces the microphone with words of our choosing. */
 const fakeVoice = (page: Page) => page.evaluate(() => {
@@ -80,7 +80,7 @@ test('practice ticks off each spell and leads to the fight', async ({ page }) =>
   await practise(page);
   const steps = page.getByTestId('lesson');
   await expect(steps).toHaveCount(5);
-  for (const spell of SPELLS) {
+  for (const spell of SPELLS.filter(s => DEFAULT_LOADOUT.includes(s.id))) {
     await drawRune(page, spell.rune);
     await expect(steps.filter({ hasText: spell.name })).toContainText('Learned');
   }
@@ -102,7 +102,9 @@ test('the spellbook hides mixes until they are found, and remembers them', async
   await page.keyboard.press('Tab');
   const book = page.getByRole('dialog', { name: 'Spellbook' });
   for (const s of SPELLS) await expect(book).toContainText(s.chant.join(' '));
-  await expect(book.getByText('Not found yet')).toHaveCount(10);
+  await book.getByRole('tab', { name: 'Changed spells' }).click();
+  await expect(book.getByText('Not found yet')).toHaveCount(10); // the other five need Water, which is not in the default five
+  await expect(book.getByText('Needs Water')).toHaveCount(5);
   for (const name of Object.values(MIX_NAMES)) await expect(book).not.toContainText(name);
   expect((await world(page)).paused).toBe(true);
   await expect(page.getByTestId('voice')).toBeHidden(); // it would cover the book
@@ -116,6 +118,7 @@ test('the spellbook hides mixes until they are found, and remembers them', async
   await page.reload();
   await page.waitForFunction(() => (window as W).__tiny);
   await page.getByRole('button', { name: 'Spellbook' }).click();
+  await book.getByRole('tab', { name: 'Changed spells' }).click();
   await expect(book).toContainText('Steam cloud');
   await expect(book.getByText('Not found yet')).toHaveCount(9);
 });
@@ -183,7 +186,7 @@ for (const [how, change, title] of [
     await expect(end).toContainText('Time');
     const again = end.getByRole('button', { name: 'Try again' });
     await again.click();
-    await expect.poll(async () => { const w = await world(page); return [w.phase, w.paused, w.golem.hp, w.stats.casts]; }, { timeout: 1000 }).toEqual(['fight', false, 300, 0]);
+    await expect.poll(async () => { const w = await world(page); return [w.phase, w.paused, w.golem.hp, w.stats.casts]; }, { timeout: 1000 }).toEqual(['fight', false, 460, 0]);
   });
 
 test('settings take effect and are remembered, using only the keyboard', async ({ page }) => {

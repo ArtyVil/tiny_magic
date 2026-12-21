@@ -35,13 +35,13 @@ test('a roll lands in each outcome by its share', () => {
   expect(roll(odds, 0.94)).toBe('fizzle');
 });
 
-test('ten distinct mixes, same in either order, all named', () => {
+test('fifteen distinct mixes, same in either order, all named', () => {
   const ids = SPELLS.map(s => s.id), seen = new Set<string>();
   for (const a of ids) for (const b of ids) if (a !== b) {
     expect(mixOf(a, b)).toBe(mixOf(b, a));
     seen.add(mixOf(a, b));
   }
-  expect(seen.size).toBe(10);
+  expect(seen.size).toBe(15);
   expect(Object.keys(MIX_NAMES).sort()).toEqual([...seen].sort());
 });
 

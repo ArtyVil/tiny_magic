@@ -218,3 +218,101 @@ export function makeDummy(): THREE.Group {
   g.add(mesh(new THREE.ConeGeometry(0.42, 0.5, 8), wood, 0, 2.85));
   return g;
 }
+
+export interface DragonModel {
+  body: THREE.Group; torso: THREE.Group; neck: THREE.Group; jaw: THREE.Group; wings: [THREE.Group, THREE.Group];
+  tail: THREE.Group[]; legs: THREE.Group[]; skin: THREE.MeshLambertMaterial; eyes: THREE.MeshLambertMaterial; mouth: THREE.PointLight; throat: THREE.MeshLambertMaterial;
+}
+/** The fire dragon: about 4 units tall at the head and 9 long with its tail, facing -z. It is meant to look frightening. */
+export function makeDragon(): DragonModel {
+  const body = new THREE.Group(), torso = new THREE.Group();
+  const skin = flat(0x6e1620), dark = flat(0x2a0d14), belly = flat(0x9a4a2c), bone = flat(0xf1e6cf);
+  const eyes = flat(0xffd23a, 1), throat = flat(0xff5a14, 0.6);
+  torso.position.y = 1.7;
+
+  const chest = mesh(new THREE.IcosahedronGeometry(1, 1).scale(1.15, 0.95, 1.9), skin, 0, 0.7, 0);
+  torso.add(chest, mesh(new THREE.IcosahedronGeometry(0.8, 1).scale(1.0, 0.55, 1.7), belly, 0, 0.2, -0.1));
+  // Spikes down the back, biggest over the shoulders.
+  for (let i = 0; i < 7; i++) {
+    const z = -1.3 + i * 0.5, size = 0.55 - Math.abs(i - 2) * 0.06;
+    const spike = mesh(new THREE.ConeGeometry(0.16, size + 0.35, 4), dark, 0, 1.55 - Math.abs(i - 3) * 0.06, z);
+    spike.rotation.x = 0.35;
+    torso.add(spike);
+  }
+
+  // The neck rises from the chest and ends in a head with a hinged jaw.
+  const neck = new THREE.Group();
+  neck.position.set(0, 1.0, -1.5);
+  neck.add(mesh(new THREE.CylinderGeometry(0.34, 0.5, 1.5, 7).rotateX(Math.PI / 2 - 0.5).translate(0, 0.4, -0.5), skin));
+  const head = new THREE.Group();
+  head.position.set(0, 0.95, -1.35);
+  head.add(mesh(new THREE.IcosahedronGeometry(0.55, 1).scale(1, 0.85, 1.2), skin));
+  head.add(mesh(new THREE.ConeGeometry(0.4, 1.35, 5).rotateX(-Math.PI / 2).translate(0, -0.05, -0.95), skin)); // upper snout
+  for (const x of [-0.17, 0.17]) head.add(mesh(new THREE.ConeGeometry(0.05, 0.18, 4).rotateX(Math.PI), bone, x, -0.25, -1.3)); // fangs
+  for (const side of [-1, 1]) {
+    const eye = mesh(new THREE.BoxGeometry(0.2, 0.07, 0.22), eyes, side * 0.3, 0.25, -0.38);
+    eye.rotation.z = side * -0.5; // slanted, so it always looks angry
+    const horn = mesh(new THREE.ConeGeometry(0.13, 1.1, 5), bone, side * 0.34, 0.5, 0.35);
+    horn.rotation.set(-1.0, 0, side * 0.35);
+    const spur = mesh(new THREE.ConeGeometry(0.07, 0.5, 4), bone, side * 0.52, 0.0, 0.25);
+    spur.rotation.set(-1.3, 0, side * 1.1);
+    head.add(eye, horn, spur);
+  }
+  const jaw = new THREE.Group();
+  jaw.position.set(0, -0.2, -0.3);
+  jaw.add(mesh(new THREE.ConeGeometry(0.3, 1.1, 5).rotateX(-Math.PI / 2).translate(0, -0.12, -0.6), dark));
+  for (const x of [-0.12, 0.12]) jaw.add(mesh(new THREE.ConeGeometry(0.045, 0.16, 4), bone, x, 0.0, -1.0));
+  jaw.add(mesh(new THREE.BoxGeometry(0.4, 0.06, 0.8), throat, 0, 0.0, -0.55)); // glowing throat
+  head.add(jaw);
+  const mouth = new THREE.PointLight(0xff6a1a, 0, 12, 1.4);
+  mouth.position.set(0, 0, -1.4);
+  head.add(mouth);
+  neck.add(head);
+  torso.add(neck);
+
+  // Wings: a bone and a torn membrane, folded up and out.
+  const wing = (side: number) => {
+    const g = new THREE.Group(), shape = new THREE.Shape();
+    shape.moveTo(0, 0);
+    shape.lineTo(2.6, 1.5); shape.lineTo(3.7, 0.6); shape.lineTo(3.1, -0.1); shape.lineTo(3.4, -1.1);
+    shape.lineTo(2.2, -0.7); shape.lineTo(1.5, -1.5); shape.lineTo(0.7, -0.7); shape.closePath();
+    // Standing upright, so the wings show their full shape from the front and the sides.
+    const membrane = new THREE.Mesh(new THREE.ShapeGeometry(shape).scale(1.1, 1.25, 1), new THREE.MeshLambertMaterial({ color: 0x5a1426, emissive: 0x7a1a20, emissiveIntensity: 0.6, side: THREE.DoubleSide, flatShading: true }));
+    membrane.castShadow = true;
+    const arm = mesh(new THREE.CylinderGeometry(0.08, 0.14, 4.2, 5).rotateZ(Math.PI / 2 - 0.4).translate(1.9, 0.9, 0), skin);
+    g.add(membrane, arm);
+    g.scale.x = side;
+    g.position.set(side * 0.8, 1.35, -0.3);
+    torso.add(g);
+    return g;
+  };
+  const wings: [THREE.Group, THREE.Group] = [wing(-1), wing(1)];
+
+  // A tail of shrinking links that swings when the dragon moves.
+  const tail: THREE.Group[] = [];
+  let parent: THREE.Object3D = torso;
+  for (let i = 0; i < 6; i++) {
+    const link = new THREE.Group();
+    link.position.set(0, i ? 0 : 0.5, i ? 0.95 - i * 0.04 : 1.6);
+    const r = 0.5 - i * 0.07;
+    link.add(mesh(new THREE.IcosahedronGeometry(r, 1).scale(1, 0.9, 1.5), i % 2 ? skin : dark, 0, 0, 0.45));
+    if (i < 5) link.add(mesh(new THREE.ConeGeometry(0.1, 0.4, 4), dark, 0, r * 0.9, 0.4));
+    parent.add(link);
+    tail.push(link);
+    parent = link;
+  }
+  const blade = mesh(new THREE.ConeGeometry(0.3, 0.9, 4).rotateX(Math.PI / 2), bone, 0, 0, 1.4);
+  tail[5].add(blade);
+
+  const leg = (x: number, z: number) => {
+    const g = new THREE.Group();
+    g.position.set(x, 1.6, z);
+    g.add(mesh(boulder(0.36, 0.25, Math.abs(x) + z), skin, 0, -0.4), mesh(boulder(0.3, 0.25, z), dark, 0, -1.0, -0.12));
+    for (const dx of [-0.12, 0, 0.12]) g.add(mesh(new THREE.ConeGeometry(0.05, 0.28, 4).rotateX(-Math.PI / 2), bone, dx, -1.4, -0.4));
+    body.add(g);
+    return g;
+  };
+  const legs = [leg(-0.8, -0.9), leg(0.8, -0.9), leg(-0.8, 0.9), leg(0.8, 0.9)];
+  body.add(torso);
+  return { body, torso, neck, jaw, wings, tail, legs, skin, eyes, mouth, throat };
+}

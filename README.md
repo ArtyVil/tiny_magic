@@ -2,7 +2,20 @@
 
 A wizard game for the browser. Speak a chant or draw a rune to cast. The better you cast it, the likelier it is to work, and a chant with changed words can turn into a different spell.
 
-It has a practice area, one golem fight, five spells and ten changed spells. Play alone, or with up to three friends.
+It has a practice area, two bosses (a stone golem and a fire dragon), six elements and fifteen changed spells. Play alone, or with up to three friends against the golem.
+
+## Elements
+
+There are six elements: Fire, Shield (stone), Wind, Lightning, Frost and Water. You carry exactly five. Open the spellbook and swap one element for another (pick one, then the one to swap it with). You can't carry more or fewer than five, and the five are locked while a fight is on. Only the elements you carry can be chanted or drawn, and a changed spell needs both of its elements.
+
+| Boss | Weak to (×1.5) | Resists (×0.65) |
+|---|---|---|
+| Stone golem | Fire, Lightning | Water, Wind |
+| Fire dragon | Water, Frost | Fire, Shield |
+
+A changed spell takes the average of its two elements. Water leaves a boss **soaked** for 5 seconds: Lightning hits it 1.5 times harder, Frost slows it 1.5 times longer, and fire can't burn it. The numbers are in `src/game/elements.ts`.
+
+The fire dragon breathes a cone of fire (Water or Lightning stops it while it builds, a Shield blocks it), throws fans of fireballs, sweeps its tail, dives across the arena and becomes enraged at half health. It is fought alone for now, from the title screen or the pause menu.
 
 ## Run it
 

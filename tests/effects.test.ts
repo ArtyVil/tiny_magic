@@ -1,11 +1,14 @@
-import { expect, test } from 'vitest';
+import { beforeEach, expect, test } from 'vitest';
+import { AFFINITY } from '../src/game/elements';
 import { blocked, hitPlayer, hurtGolem } from '../src/game/combat';
 import { release, stepEffects } from '../src/game/effects';
-import { DUMMY_HEALTH } from '../src/game/golem';
+import { DUMMY_HEALTH, GOLEM_HEALTH } from '../src/game/golem';
 import { createWorld, type World } from '../src/game/world';
 import type { SpellKind } from '../src/spells';
 
-const HP = 300;
+const HP = GOLEM_HEALTH;
+// These tests measure the spells themselves, so the golem takes ordinary damage from every element. tests/elements.test.ts covers the weaknesses.
+beforeEach(() => { for (const id of Object.keys(AFFINITY.golem) as (keyof typeof AFFINITY.golem)[]) AFFINITY.golem[id] = 1; });
 /** A golem that stands still `distance` ahead of the player. */
 function arena(distance = 3, side = 0): World {
   const w = createWorld('fight');

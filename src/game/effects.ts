@@ -16,15 +16,20 @@ const LIFE: Record<SpellKind, number> = {
   fire: 2.5, stone: 5, wind: 0.6, frost: 0.7, storm: 0.35,
   steam: 6, lavawall: 6, firewhirl: 5, blast: 0.6, icewall: 6,
   blizzard: 5, hail: 2.4, sandstorm: 0.8, rocks: 2.2, tornado: 4,
+  water: 0.6, geyser: 1.4, glacier: 1.1, mudpit: 6, waterspout: 4, thunderstorm: 3.4,
 };
 /** Spells whose length depends on how well they were cast. */
-const LASTING: ReadonlySet<SpellKind> = new Set(['stone', 'steam', 'lavawall', 'firewhirl', 'icewall', 'blizzard']);
-const AT_A_DISTANCE: ReadonlySet<SpellKind> = new Set(['blizzard', 'hail', 'rocks', 'tornado']);
+const LASTING: ReadonlySet<SpellKind> = new Set(['stone', 'steam', 'lavawall', 'firewhirl', 'icewall', 'blizzard', 'mudpit']);
+const AT_A_DISTANCE: ReadonlySet<SpellKind> = new Set(['blizzard', 'hail', 'rocks', 'tornado', 'geyser', 'glacier', 'mudpit', 'thunderstorm']);
 
 export const EXPLOSION = 2.5, STEAM_RADIUS = 5, WHIRL_RADIUS = 2, BLIZZARD_RADIUS = 6, HAIL_RADIUS = 4, ROCKS_RADIUS = 3;
+export const GEYSER_RADIUS = 3, GLACIER_RADIUS = 4, MUD_RADIUS = 4, SPOUT_RADIUS = 2, STORM_RADIUS = 4, GEYSER_DELAY = 1, GLACIER_DELAY = 0.5;
 export const WALL_WIDTH = 6, WALL_AHEAD = 4, TORNADO_RADIUS = 7, ROCKS_DELAY = 1.5, TORNADO_PULL_SECONDS = 3;
 const FIRE_SPEED = 16, EXPLOSION_SECONDS = 0.6, BURN_SECONDS = 3, BURN_DAMAGE = 2;
+/** A soaked boss is slowed this much longer. */
+const SOAKED_FROST = 1.5;
 const SLOW_SECONDS = 4, CASTING_RANGE = 14, DEFAULT_REACH = 8, AIM_HELP = Math.PI / 9;
+const STRIKES = 4, STRIKE_GAP = 0.8, SOAK_SECONDS = 5, SPOUT_SPEED = 3.5;
 const HAILSTONES = 6, HAIL_SECONDS = 2, WHIRL_SPEED = 4, TORNADO_SPEED = 4, HOLD_SECONDS = 1;
 const DUMMY_RECOVERS_AFTER = 2;
 
@@ -66,8 +71,15 @@ function begin(w: World, e: NewEffect): Effect {
     case 'frost':
       if (inCone(w, effect, 9 * size, 40)) {
         hurtGolem(w, 4 * power, 'frost', false, e.by);
-        slow(w, SLOW_SECONDS * power);
+        slow(w, SLOW_SECONDS * power * (w.golem!.soakLeft > 0 ? SOAKED_FROST : 1));
         if (w.golem!.attack === 'charge') interrupt(w);
+      }
+      break;
+    case 'water':
+      if (inCone(w, effect, 9 * size, 30)) {
+        hurtGolem(w, 10 * power, 'water', false, e.by);
+        soak(w, SOAK_SECONDS * power);
+        if (w.golem!.attack === 'breath' && w.golem!.state === 'warn') interrupt(w); // water puts out the fire in its throat
       }
       break;
     case 'wind':
@@ -105,6 +117,14 @@ function touchesWall(e: Effect, p: { x: number; z: number }, radius: number): bo
   return Math.abs(dx * cos + dz * sin) <= (WALL_WIDTH * e.size) / 2 + radius && Math.abs(dx * sin - dz * cos) <= 0.5 + radius;
 }
 
+/** Wets the boss, which puts out any fire on it. */
+function soak(w: World, seconds: number) {
+  const g = w.golem;
+  if (!g) return;
+  g.soakLeft = Math.max(g.soakLeft, seconds);
+  g.burnLeft = 0;
+}
+
 function slow(w: World, seconds: number) {
   if (w.golem) w.golem.slowLeft = Math.max(w.golem.slowLeft, seconds);
 }
@@ -116,6 +136,7 @@ function explode(w: World, e: Effect) {
   w.events.push({ type: 'explode', kind: 'fire', x: e.x, z: e.z });
   if (toGolem(w, e) > EXPLOSION * e.size) return;
   hurtGolem(w, 14 * e.power, 'fire', false, e.by);
+  if (w.golem!.soakLeft > 0) return; // too wet to catch fire
   w.golem!.burnLeft = BURN_SECONDS * e.power;
   w.golem!.burnPower = BURN_DAMAGE;
 }
@@ -186,6 +207,43 @@ function move(w: World, e: Effect, before: number, dt: number) {
       w.events.push({ type: 'explode', kind: 'rocks', x: e.x, z: e.z });
       if (toGolem(w, e) <= ROCKS_RADIUS * e.size) hurtGolem(w, 28 * e.power, 'rocks', false, e.by);
       break;
+    case 'geyser':
+      if (e.stage || e.age < GEYSER_DELAY) break;
+      e.stage = 1;
+      w.events.push({ type: 'explode', kind: 'geyser', x: e.x, z: e.z });
+      if (toGolem(w, e) <= GEYSER_RADIUS * e.size) { hurtGolem(w, 18 * e.power, 'geyser', false, e.by); soak(w, SOAK_SECONDS * e.power); }
+      break;
+    case 'glacier':
+      if (e.stage || e.age < GLACIER_DELAY) break;
+      e.stage = 1;
+      w.events.push({ type: 'explode', kind: 'glacier', x: e.x, z: e.z });
+      if (g && toGolem(w, e) <= GLACIER_RADIUS * e.size) {
+        hurtGolem(w, 6 * e.power, 'glacier', false, e.by);
+        if (!g.dummy) { interrupt(w); Object.assign(g, { state: 'held', attack: null, timer: HOLD_SECONDS * 1.5 * e.power }); }
+      }
+      break;
+    case 'mudpit':
+      if (toGolem(w, e) > MUD_RADIUS * e.size) break;
+      slow(w, 0.2);
+      soak(w, 1);
+      break;
+    case 'waterspout':
+      Object.assign(e, ahead(e, e.angle, SPOUT_SPEED * dt));
+      keepInside(e, 1);
+      if (toGolem(w, e) <= SPOUT_RADIUS * e.size) {
+        hurtGolem(w, 4 * e.power * dt, 'waterspout', true, e.by);
+        soak(w, 1);
+        pushGolem(w, e, 1.5 * dt);
+      }
+      break;
+    case 'thunderstorm':
+      if (toGolem(w, e) <= STORM_RADIUS * e.size) soak(w, 1); // the rain comes first
+      while (e.stage < STRIKES && e.age >= (e.stage + 1) * STRIKE_GAP) {
+        e.stage++;
+        w.events.push({ type: 'explode', kind: 'thunderstorm', x: e.x, z: e.z });
+        if (toGolem(w, e) <= STORM_RADIUS * e.size) hurtGolem(w, 9 * e.power, 'thunderstorm', false, e.by);
+      }
+      break;
     case 'tornado': {
       if (!g || toGolem(w, e) > TORNADO_RADIUS * e.size) break;
       const from = distance(e, g);
@@ -209,6 +267,7 @@ function settleGolem(w: World, dt: number) {
     hurtGolem(w, g.burnPower * Math.min(dt, g.burnLeft), 'fire', true);
     g.burnLeft -= dt;
   }
+  g.soakLeft = Math.max(0, g.soakLeft - dt);
   g.speedScale = g.slowLeft > 0 ? 0.5 : 1;
   g.slowLeft = Math.max(0, g.slowLeft - dt);
   if (g.state === 'held' && (g.timer -= dt) <= 0) Object.assign(g, { state: 'rest', timer: 0.5 });

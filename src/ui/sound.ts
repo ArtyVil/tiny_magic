@@ -1,7 +1,7 @@
 import type { Outcome } from '../casting/odds';
 import type { SpellKind } from '../spells';
 
-export type SoundName = SpellKind | Outcome | 'retry' | 'warn' | 'hit' | 'win' | 'lose' | 'slam' | 'dodge' | 'blocked' | 'explode' | 'thud';
+export type SoundName = SpellKind | Outcome | 'retry' | 'warn' | 'hit' | 'win' | 'lose' | 'slam' | 'dodge' | 'blocked' | 'explode' | 'thud' | 'roar' | 'breath';
 
 /** One layer of a sound: a tone or filtered noise that slides from one pitch to another. Times are in seconds. */
 interface Layer { wave: OscillatorType | 'noise'; from: number; to?: number; time: number; at?: number; loud?: number; rise?: number }
@@ -29,6 +29,14 @@ const SOUNDS: Record<SoundName, Layer[]> = {
   sandstorm: [hiss(700, 2400, 0.9, 0, 0.7, 0.15)],
   rocks: [hiss(90, 160, 1.3, 0, 0.9, 0.6)],
   tornado: [hiss(250, 900, 1.6, 0, 0.8, 0.5), tone('sine', 70, 140, 1.5, 0, 0.3)],
+  water: [hiss(1200, 3200, 0.5, 0, 0.5, 0.05), tone('sine', 500, 950, 0.3, 0, 0.12), tone('sine', 700, 1200, 0.25, 0.1, 0.08)],
+  geyser: [hiss(300, 1800, 0.9, 0, 0.8, 0.15), tone('sine', 90, 40, 0.7, 0, 0.5)],
+  glacier: [...CHIME, tone('sine', 220, 70, 0.6, 0, 0.35), hiss(2500, 400, 0.4, 0, 0.3)],
+  mudpit: [hiss(200, 110, 1, 0, 0.7, 0.2), tone('sine', 80, 55, 0.8, 0, 0.3)],
+  waterspout: [hiss(500, 1800, 1.4, 0, 0.7, 0.4), tone('sine', 300, 600, 1.2, 0, 0.12)],
+  thunderstorm: [hiss(2200, 250, 1.2, 0, 0.7, 0.1), tone('square', 1600, 50, 0.2, 0.1, 0.15), hiss(250, 60, 1, 0.3, 0.8), hiss(250, 60, 0.9, 0.8, 0.6)],
+  roar: [tone('sawtooth', 75, 40, 1.5, 0, 0.55), hiss(350, 110, 1.4, 0, 0.9, 0.2), tone('square', 120, 55, 1.3, 0.1, 0.18), tone('sawtooth', 160, 70, 1.0, 0.25, 0.15)],
+  breath: [hiss(400, 1500, 1.2, 0, 0.9, 0.15), tone('sawtooth', 90, 190, 1.1, 0, 0.2), hiss(2500, 500, 0.9, 0.1, 0.4)],
   work: [tone('triangle', 523, 523, 0.14), tone('triangle', 784, 784, 0.35, 0.1)],
   altered: [tone('triangle', 523, 523, 0.13), tone('triangle', 698, 698, 0.13, 0.1), tone('triangle', 988, 1047, 0.5, 0.2)],
   weak: [tone('triangle', 523, 494, 0.3, 0, 0.2)],

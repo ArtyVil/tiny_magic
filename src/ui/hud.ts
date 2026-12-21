@@ -4,7 +4,7 @@ import type { Point } from '../casting/rune';
 import { distance, standing } from '../game/combat';
 import { GOLEM_HEALTH } from '../game/golem';
 import { HELP_RANGE, PLAYER_HEALTH, READY_SECONDS, STAFF_SLOTS, type CastResult, type GameEvent, type World } from '../game/world';
-import { SPELLS, nameOf, type SpellId } from '../spells';
+import { DEFAULT_LOADOUT, SPELLS, nameOf, type SpellId } from '../spells';
 import { cssColor } from '../view/spell-colors';
 import { el, runeIcon } from './dom';
 import { TeamHud, type Team } from './team-hud';
@@ -75,6 +75,8 @@ export class Hud {
   private readonly stroke = el('canvas', { id: 'stroke' });
   private readonly flash = el('div', { id: 'flash' });
   private readonly pen = this.stroke.getContext('2d')!;
+  /** The five elements this wizard carries. */
+  private loadout: SpellId[] = [...DEFAULT_LOADOUT];
   private castLeft = 0;
   private flashLeft = 0;
   private drewStroke = false;
@@ -82,11 +84,22 @@ export class Hud {
   /** `online` is for playing with friends. */
   constructor(private readonly online = false) {
     const you = el('div', { class: 'hud hud-you', 'data-hud': 'you' }, 'You ', this.healthText, el('div', { class: 'bar five' }, this.health));
-    this.runes.append(...SPELLS.map(s => el('span', { style: `--spell:${cssColor(s.id)}` }, runeIcon(s.rune), s.name)));
+    this.showRunes();
     this.root.append(this.flash, this.stroke, you, this.foe, el('div', { class: 'hud hud-aim' }), this.runes, this.practice, this.ready, this.cast);
     if (online) this.root.append(this.friends.root);
     this.cast.hidden = this.runes.hidden = true;
     this.showLessons();
+  }
+
+  /** Shows only the runes and chants of the elements this wizard carries. */
+  setLoadout(loadout: SpellId[]): void {
+    this.loadout = [...loadout];
+    this.showRunes();
+    this.showLessons();
+  }
+
+  private showRunes() {
+    this.runes.replaceChildren(...SPELLS.filter(s => this.loadout.includes(s.id)).map(s => el('span', { style: `--spell:${cssColor(s.id)}` }, runeIcon(s.rune), s.name)));
   }
 
   /** Called every frame. */
@@ -95,6 +108,7 @@ export class Hud {
     this.foe.hidden = w.phase === 'practice';
     const g = w.golem!;
     this.healthText.textContent = `${Math.ceil(w.player.hp)} / ${PLAYER_HEALTH}`;
+    this.foeName.textContent = g.dummy ? 'Practice target ' : g.boss === 'dragon' ? 'Fire dragon ' : 'Stone golem ';
     this.foeHealthText.textContent = `${Math.ceil(g.hp)} / ${Math.round(g.maxHp)}`;
     this.showDamage('you', w, w.player.hp, dt, true);
     this.showDamage('foe', w, g.hp, dt, true);
@@ -126,7 +140,7 @@ export class Hud {
     if (!visible || amount < 1) return;
     const pop = el('span', { class: `hud hud-damage ${side}`, 'data-testid': 'damage' }, `${side === 'you' ? '-' : ''}${amount}`);
     // Like in an action game, the number appears over the head of whoever was hurt, a little off centre so they do not stack.
-    const who = side === 'foe' ? w.golem! : w.player, high = side === 'you' ? 2.4 : w.golem!.dummy ? 2.4 : 3.6;
+    const who = side === 'foe' ? w.golem! : w.player, high = side === 'you' ? 2.4 : w.golem!.dummy ? 2.4 : w.golem!.boss === 'dragon' ? 5 : 3.6;
     const spot = this.project?.(who.x, high, who.z);
     if (!spot) return;
     pop.style.left = `${spot[0] + (Math.random() - 0.5) * 70}px`;
@@ -140,6 +154,8 @@ export class Hud {
       if (e.type === 'down' || e.type === 'revived') this.news(e, w);
       if (e.who !== undefined && e.who !== w.me) continue; // it happened to a friend
       if (e.type === 'player-hit') this.flashLeft = 1;
+      if (e.type === 'golem-hit' && !e.steady && this.castLeft <= 1 && (e.scale as number) !== 1) this.note((e.scale as number) > 1 ? 'Weak to that! Extra damage' : 'It resists that element');
+      if (e.type === 'enrage') this.note(e.boss === 'dragon' ? 'The dragon roars with rage!' : 'The golem is furious!');
       const said = NOTES[e.type];
       if (said && this.castLeft <= 1) this.note(said); // never cover a cast result that is still being read
     }
@@ -231,12 +247,13 @@ export class Hud {
   }
 
   private showLessons() {
-    this.lessons.replaceChildren(...SPELLS.map(s => {
+    const mine = SPELLS.filter(s => this.loadout.includes(s.id));
+    this.lessons.replaceChildren(...mine.map(s => {
       const done = this.learned.has(s.id);
       return el('li', { class: done ? 'done' : '', 'data-testid': 'lesson', style: `--spell:${cssColor(s.id)}` },
         runeIcon(s.rune), el('span', {}, s.name, done && el('span', { class: 'learned' }, ' ✓ Learned'), el('small', {}, s.chant.join(' '))));
     }));
-    const all = this.learned.size === SPELLS.length;
+    const all = mine.every(s => this.learned.has(s.id));
     this.lessonHint.textContent = this.online
       ? `${all ? 'You know all five.' : 'Say the words or draw the shape.'} Press Enter when you are ready to fight.`
       : all ? 'You know all five. Try holding two and pressing Space. Press Enter to fight the golem.'

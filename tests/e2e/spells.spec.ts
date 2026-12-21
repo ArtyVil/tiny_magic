@@ -4,7 +4,7 @@ import { MIX_IDS, SPELLS } from '../../src/spells';
 
 const KINDS = [...SPELLS.map(s => s.id), ...MIX_IDS];
 /** When each spell looks most like itself, in seconds after release. */
-const BEST: Record<string, number> = { fire: 0.25, wind: 0.25, frost: 0.3, storm: 0.08, blast: 0.15, sandstorm: 0.3, rocks: 1.35, hail: 1, tornado: 1.5, firewhirl: 0.8 };
+const BEST: Record<string, number> = { fire: 0.25, wind: 0.25, frost: 0.3, storm: 0.08, blast: 0.15, sandstorm: 0.3, rocks: 1.35, hail: 1, tornado: 1.5, firewhirl: 0.8, water: 0.25, geyser: 1.2, glacier: 0.8 };
 
 test('every spell has its own look, sound and end', async ({ page }) => {
   const problems = await open(page);

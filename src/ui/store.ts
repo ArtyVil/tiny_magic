@@ -1,7 +1,8 @@
-import { MIX_IDS, type MixId } from '../spells';
+import { DEFAULT_LOADOUT, MIX_IDS, isLoadout, type MixId, type SpellId } from '../spells';
 
 export interface Settings { volume: number; mouse: number; shake: number; flashes: boolean; quality: 'auto' | 0 | 1 | 2 | 3; largeText: boolean }
-export interface Saved { settings: Settings; found: MixId[] }
+/** `loadout` is the five elements the wizard has chosen to carry. */
+export interface Saved { settings: Settings; found: MixId[]; loadout: SpellId[] }
 
 const KEY = 'tiny-magic', NAME_KEY = 'tiny-magic-name', PLACE_KEY = 'tiny-magic-place';
 export const DEFAULTS: Settings = { volume: 0.6, mouse: 1, shake: 1, flashes: true, quality: 'auto', largeText: false };
@@ -14,7 +15,7 @@ function browserStorage(): Storage | undefined {
 
 /** Reads what was saved. Anything missing or damaged falls back to its default. */
 export function loadStore(storage = browserStorage()): Saved {
-  let data: { settings?: Partial<Record<keyof Settings, unknown>>; found?: unknown } | null = null;
+  let data: { settings?: Partial<Record<keyof Settings, unknown>>; found?: unknown; loadout?: unknown } | null = null;
   try { data = JSON.parse(storage?.getItem(KEY) ?? 'null'); } catch { /* start fresh */ }
   const s = data?.settings ?? {}, d = DEFAULTS;
   const number = (v: unknown, low: number, high: number, normal: number) =>
@@ -28,6 +29,7 @@ export function loadStore(storage = browserStorage()): Saved {
       quality: ([0, 1, 2, 3] as unknown[]).includes(s.quality) ? (s.quality as Settings['quality']) : 'auto',
     },
     found: MIX_IDS.filter(m => found.includes(m)),
+    loadout: isLoadout(data?.loadout) ? data.loadout : [...DEFAULT_LOADOUT],
   };
 }
 

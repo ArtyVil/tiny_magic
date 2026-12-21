@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import { ahead } from '../game/combat';
 import type { GameEvent, World } from '../game/world';
-import { GOLEM_BODY, SLAM_RADIUS, WARNING } from '../game/golem';
-import { COLORS, boulder, flat, makeDummy, makeGolem, makeIsland, makeSky } from './models';
+import type { BossId } from '../game/elements';
+import { BREATH_HALF_ANGLE, BREATH_RANGE, GOLEM_BODY, WARNING, slamRadius } from '../game/golem';
+import { COLORS, boulder, flat, makeDragon, makeDummy, makeGolem, makeIsland, makeSky } from './models';
 import type { Quality } from './quality';
 import { SpellView } from './spell-view';
 import { WizardView } from './wizard-view';
@@ -28,7 +30,15 @@ export class SceneView {
   private readonly spot = new THREE.Vector3();
   private readonly golem = makeGolem();
   private readonly dummy = makeDummy();
+  private readonly dragon = makeDragon();
+  private readonly sky = makeSky();
+  private readonly hellglow = new THREE.PointLight(0xff4a1a, 0, 26, 1.2);
+  private readonly breathMark: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private mood: BossId | null = null;
+  private markBoss: BossId = 'golem';
+  private dragonPose = { neck: 0.1, jaw: 0.05, wing: 0.35, lean: 0, drop: 0, twist: 0, roll: 0 };
   private readonly rocks = new THREE.InstancedMesh(boulder(0.55, 0.35, 21), flat(COLORS.rock), 8);
+  private readonly fireballs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.6, 1), new THREE.MeshBasicMaterial({ color: 0xff7a1a }), 12);
   private readonly slamMark: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly chargeMark: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly place = new THREE.Object3D();
@@ -55,16 +65,20 @@ export class SceneView {
       return m;
     };
     this.slamMark = mark();
-    this.slamMark.geometry = new THREE.RingGeometry(SLAM_RADIUS - 0.25, SLAM_RADIUS, 48).rotateX(-Math.PI / 2);
+    this.slamMark.geometry = new THREE.RingGeometry(slamRadius('golem') - 0.25, slamRadius('golem'), 48).rotateX(-Math.PI / 2);
+    this.breathMark = mark();
+    this.breathMark.geometry = new THREE.CircleGeometry(BREATH_RANGE, 24, Math.PI / 2 - BREATH_HALF_ANGLE, BREATH_HALF_ANGLE * 2).rotateX(-Math.PI / 2);
+    this.dragon.body.scale.setScalar(1.45);
+    this.dragon.body.visible = false;
     this.chargeMark = mark();
     this.chargeMark.geometry = new THREE.PlaneGeometry(GOLEM_BODY * 2, 14).rotateX(-Math.PI / 2).translate(0, 0, -7);
 
-    this.rocks.frustumCulled = false;
+    this.rocks.frustumCulled = this.fireballs.frustumCulled = false;
     this.rocks.castShadow = true;
     const fill = new THREE.DirectionalLight(0xc9b8ff, 1.1); // lights the side facing the player, away from the sunset
     fill.position.set(-6, 9, 14);
-    this.scene.add(makeSky(), makeIsland(), this.sun, fill, new THREE.HemisphereLight(0xb9a5e8, 0x6b5a66, 1.9),
-      this.golem.body, this.dummy, this.rocks, this.slamMark, this.chargeMark, this.spells.root);
+    this.scene.add(this.sky, makeIsland(), this.sun, fill, new THREE.HemisphereLight(0xb9a5e8, 0x6b5a66, 1.9),
+      this.golem.body, this.dragon.body, this.dummy, this.rocks, this.fireballs, this.slamMark, this.chargeMark, this.breathMark, this.hellglow, this.spells.root);
     this.resize();
   }
 
@@ -88,6 +102,9 @@ export class SceneView {
     for (const e of events) {
       if (e.type === 'player-hit' && e.who === me) this.trauma = 1;
       if (e.type === 'slam' || (e.type === 'blocked' && e.who === me)) this.trauma = Math.max(this.trauma, 0.5);
+      if (e.type === 'enrage') this.trauma = 1;
+      if (e.type === 'breath') this.trauma = Math.max(this.trauma, 0.7);
+      if (e.type === 'warn' && e.attack === 'breath') this.trauma = Math.max(this.trauma, 0.4); // the roar shakes the screen
       if (e.type === 'explode') this.trauma = Math.max(this.trauma, e.kind === 'rocks' ? 0.6 : 0.3);
       if (e.type === 'golem-hit' && !e.steady) this.flinch = this.wobble = 1;
       if (e.type === 'release') this.wizards.get(e.who as number)?.swing();
@@ -142,8 +159,20 @@ export class SceneView {
 
   private drawGolem(w: World, dt: number) {
     const g = w.golem!, { body, torso, left, right, legs, held, skin, eyes } = this.golem;
+    this.setMood(g.boss);
+    const dragon = g.boss === 'dragon' && !g.dummy;
     this.dummy.visible = g.dummy;
-    body.visible = !g.dummy;
+    body.visible = !g.dummy && !dragon;
+    this.dragon.body.visible = dragon;
+    this.hellglow.intensity = dragon ? 9 + Math.sin(this.clock * 9) * 2 + Math.sin(this.clock * 23) * 1.5 : 0;
+    this.hellglow.position.set(g.x, 1.2, g.z);
+    if (this.markBoss !== g.boss) {
+      this.markBoss = g.boss;
+      this.slamMark.geometry.dispose();
+      this.slamMark.geometry = new THREE.RingGeometry(slamRadius(g.boss) - 0.25, slamRadius(g.boss), 48).rotateX(-Math.PI / 2);
+    }
+    this.breathMark.visible = false;
+    if (dragon) { this.drawDragon(w, dt); return; }
     this.flinch = Math.max(0, this.flinch - dt * 4);
     this.wobble = Math.max(0, this.wobble - dt * 1.1);
     if (g.dummy) {
@@ -199,14 +228,90 @@ export class SceneView {
     this.chargeMark.material.opacity = 0.12 + warned * 0.3;
   }
 
+  /** Reddens the sky and the light for the dragon, and puts them back for the golem. */
+  private setMood(boss: BossId) {
+    if (this.mood === boss) return;
+    this.mood = boss;
+    const dragon = boss === 'dragon', u = (this.sky.material as THREE.ShaderMaterial).uniforms;
+    u.top.value.setHex(dragon ? 0x1c0610 : COLORS.skyTop);
+    u.middle.value.setHex(dragon ? 0x6a1c24 : COLORS.skyMiddle);
+    u.horizon.value.setHex(dragon ? 0xff4a1a : COLORS.horizon);
+    u.sun.value.setHex(dragon ? 0xff7a3a : COLORS.sun);
+    (this.scene.fog as THREE.Fog).color.setHex(dragon ? 0x5a1a22 : 0xb0718f);
+    this.sun.color.setHex(dragon ? 0xff5a2a : 0xffc08f);
+  }
+
+  private drawDragon(w: World, dt: number) {
+    const g = w.golem!, d = this.dragon, p = this.dragonPose, warned = g.attack && g.state === 'warn' ? 1 - Math.max(0, g.timer) / WARNING[g.attack] : 0;
+    const speed = Math.hypot(g.x - this.last.gx, g.z - this.last.gz) / Math.max(dt, 1e-3);
+    this.last.gx = g.x;
+    this.last.gz = g.z;
+    const stride = Math.min(1, speed / 3) * Math.sin(this.clock * (speed > 6 ? 14 : 5)), flap = Math.sin(this.clock * 1.7) * 0.12;
+    const to = { neck: 0.12 + Math.sin(this.clock * 1.1) * 0.05, jaw: 0.06, wing: 0.35 + flap, lean: 0, drop: 0, twist: 0, roll: 0 };
+    const striking = g.state === 'attack', warning = g.state === 'warn';
+    if (w.phase === 'won') Object.assign(to, { neck: -0.5, jaw: 0.5, wing: -0.2, lean: 0.25, drop: 1.1, roll: 1.25 });
+    else if (g.state === 'held') Object.assign(to, { neck: 0.3 + Math.sin(this.clock * 12) * 0.2, jaw: 0.6, wing: 1 + Math.sin(this.clock * 14) * 0.3, lean: Math.sin(this.clock * 9) * 0.2 });
+    else if (g.attack === 'breath') Object.assign(to, warning
+      ? { neck: 0.45, jaw: 0.35 + warned * 0.5, wing: 1.1 + Math.sin(this.clock * 30) * 0.06, lean: 0.22, drop: -0.1 } // rears up with its wings spread and its throat glowing
+      : { neck: -0.08, jaw: 0.95, wing: 0.9, lean: -0.12 });
+    else if (g.attack === 'slam') Object.assign(to, warning
+      ? { neck: 0.3, jaw: 0.4, wing: 1.05, lean: 0.25, twist: -0.8 * warned }
+      : { neck: 0.1, jaw: 0.5, wing: 0.4, lean: -0.1, twist: 1.1 });
+    else if (g.attack === 'throw') Object.assign(to, warning ? { neck: 0.45, jaw: 0.3 + warned * 0.45, wing: 0.9, lean: 0.2 } : { neck: -0.2, jaw: 0.8, wing: 0.6, lean: -0.15 });
+    else if (g.attack === 'charge') Object.assign(to, warning ? { neck: -0.3, jaw: 0.2, wing: 0.85, lean: -0.45, drop: 0.5 } : { neck: -0.35, jaw: 0.7, wing: 0.1, lean: -0.7, drop: 0.2 });
+
+    const k = ease(striking ? 20 : 8, dt);
+    for (const key of Object.keys(p) as (keyof typeof p)[]) p[key] += (to[key] - p[key]) * k;
+    d.body.position.set(g.x, 0, g.z);
+    d.body.rotation.set(0, -g.angle, p.roll * 0.0);
+    d.body.rotation.z = p.roll;
+    d.torso.position.y = 1.7 - p.drop + Math.sin(this.clock * 2.2) * 0.04;
+    d.torso.rotation.set(p.lean + this.flinch * 0.2, p.twist, 0);
+    d.neck.rotation.x = p.neck;
+    d.jaw.rotation.x = -p.jaw;
+    d.wings.forEach((wing, i) => { wing.rotation.z = (i ? 1 : -1) * p.wing; });
+    d.tail.forEach((link, i) => { link.rotation.y = Math.sin(this.clock * 2 - i * 0.6) * (0.1 + Math.abs(stride) * 0.2 + Math.abs(p.twist) * 0.25) * (striking && g.attack === 'slam' ? 2 : 1); });
+    d.legs.forEach((leg, i) => { leg.rotation.x = stride * 0.6 * (i % 2 ? -1 : 1) * (i > 1 ? -1 : 1); });
+
+    const angry = g.enraged ? 0.5 + Math.sin(this.clock * 12) * 0.25 : 0;
+    d.skin.emissive.setHex(g.soakLeft > 0 ? 0x2a7fc0 : g.slowLeft > 0 ? 0x3f7fd0 : g.enraged ? 0xa01010 : 0xffffff);
+    d.skin.emissiveIntensity = Math.max(this.flinch * 0.6, g.soakLeft > 0 || g.slowLeft > 0 ? 0.4 : angry);
+    d.eyes.emissiveIntensity = w.phase === 'won' ? 0 : 1.2 + warned * 2 + angry * 2;
+    d.throat.emissiveIntensity = 0.5 + (g.attack === 'breath' ? (striking ? 3 : warned * 2.5) : 0);
+    d.mouth.intensity = g.attack === 'breath' ? (striking ? 14 : warned * 8) : 0;
+
+    // A cone of red on the ground shows where the breath will land, and the fire pours out when it does.
+    this.breathMark.visible = g.attack === 'breath' && warning;
+    this.breathMark.position.set(g.x, 0.06, g.z);
+    this.breathMark.rotation.y = -g.angle;
+    this.breathMark.material.opacity = 0.14 + warned * 0.32;
+    this.slamMark.visible = g.attack === 'slam' && warning;
+    this.slamMark.position.set(g.x, 0.07, g.z);
+    this.slamMark.material.opacity = 0.35 + warned * 0.6;
+    this.chargeMark.visible = g.attack === 'charge' && warning;
+    this.chargeMark.position.set(g.x, 0.06, g.z);
+    this.chargeMark.rotation.y = -g.angle;
+    this.chargeMark.material.opacity = 0.12 + warned * 0.3;
+    if (!w.paused && w.phase !== 'won') {
+      if (g.attack === 'breath' && striking) { const mouth = ahead(g, g.angle, 3.6); this.spells.flame(mouth.x, mouth.z, g.angle, dt); }
+      this.spells.embers(g.x, g.z, dt);
+    }
+  }
+
   private drawRocks(w: World) {
-    this.rocks.count = Math.min(8, w.rocks.length);
-    w.rocks.slice(0, 8).forEach((rock, i) => {
-      this.place.position.set(rock.x, 1.1, rock.z);
-      this.place.rotation.set(this.clock * 7, this.clock * 5, 0);
-      this.place.updateMatrix();
-      this.rocks.setMatrixAt(i, this.place.matrix);
-    });
-    this.rocks.instanceMatrix.needsUpdate = true;
+    const stones = w.rocks.filter(r => !r.fire).slice(0, 8), balls = w.rocks.filter(r => r.fire).slice(0, 12);
+    for (const [mesh, list] of [[this.rocks, stones], [this.fireballs, balls]] as const) {
+      mesh.count = list.length;
+      list.forEach((rock, i) => {
+        this.place.position.set(rock.x, 1.1, rock.z);
+        this.place.rotation.set(this.clock * 7, this.clock * 5, 0);
+        this.place.scale.setScalar(rock.fire ? 1 + Math.sin(this.clock * 30 + i) * 0.15 : 1);
+        this.place.updateMatrix();
+        mesh.setMatrixAt(i, this.place.matrix);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+    this.place.scale.setScalar(1);
+    for (const ball of balls) this.spells.embers(ball.x, ball.z, 0.03);
   }
 }

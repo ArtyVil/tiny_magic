@@ -1,6 +1,7 @@
 import type { Player, World } from '../game/world';
 import { CODE_LENGTH, NAME_LENGTH, readCode } from '../online/messages';
-import { MIX_IDS, MIX_NAMES, MIX_PAIRS, SPELLS, nameOf, type MixId, type SpellId } from '../spells';
+import { AFFINITY, type BossId } from '../game/elements';
+import { LOADOUT_SIZE, MIX_IDS, MIX_NAMES, MIX_PAIRS, SPELLS, nameOf, type MixId, type SpellId } from '../spells';
 import { cssColor } from '../view/spell-colors';
 import { el, runeIcon } from './dom';
 import { MOUSE_RANGE, loadName, type Saved, type Settings } from './store';
@@ -10,17 +11,38 @@ const SPELL_TEXT: Record<SpellId, string> = {
   fire: 'Explodes on impact, then burns.', stone: 'Blocks what comes from the front for 5 seconds.',
   wind: 'Pushes the golem back and turns rocks around.', frost: 'Slows the golem for 4 seconds and stops a charge.',
   storm: 'Hits at once and stops an attack being prepared.',
+  water: 'Soaks the boss for 5 seconds. Lightning hits a soaked boss harder, Frost lasts longer on it, and fire cannot burn it.',
 };
 const MIX_TEXT: Record<MixId, string> = {
   steam: 'Hides you, so attacks miss more.', lavawall: 'A wall that burns what touches it.', firewhirl: 'A column of fire that moves forward.',
   blast: 'A large explosion right in front of you.', icewall: 'A wall that slows the golem and stops rocks.', blizzard: 'Slows and hurts everything in an area.',
   hail: 'Six small hits from above.', sandstorm: 'Pushes back and stops an attack.', rocks: 'Heavy damage in a marked circle, after a moment.',
   tornado: 'Pulls the golem in and holds it.',
+  geyser: 'Scalding water bursts under the target after a moment. Soaks.', glacier: 'Freezes the boss in place for a moment.',
+  mudpit: 'A patch of mud that slows and soaks whatever stands in it.', waterspout: 'A moving column of water that hurts, soaks and pushes.',
+  thunderstorm: 'Rain, then four lightning strikes. A soaked boss takes much more.',
+};
+const BOSS_NAME: Record<BossId, string> = { golem: 'Stone golem', dragon: 'Fire dragon' };
+const BOSS_TEXT: Record<BossId, { story: string; attacks: [string, string][] }> = {
+  golem: {
+    story: 'A slow giant of rock. It is weak to fire and lightning, and water and wind slide off it.',
+    attacks: [['Slam', 'Dodge it, or hold a Shield. Lightning breaks it off.'], ['Rock throw', 'Wind turns the rock around. A Shield stops it.'], ['Charge', 'Frost stops it. Dodge through it.']],
+  },
+  dragon: {
+    story: 'A huge, angry dragon. Water and frost hurt it. Fire, which it breathes, barely scratches it.',
+    attacks: [['Fire breath', 'A cone of fire. Water or lightning stops it while it builds. A Shield blocks it.'], ['Fireballs', 'Three fan out, five when it is enraged. Wind turns them back.'],
+      ['Tail sweep', 'A wide circle all around it. Dodge or Shield.'], ['Dive', 'It rushes across the arena. Frost stops it.'], ['Rage', 'Below half health it moves and attacks much faster.']],
+  },
 };
 
 export interface Actions {
   practise(): void;
   fight(): void;
+  /** The same, against the fire dragon. */
+  practiseDragon(): void;
+  fightDragon(): void;
+  /** The wizard chose another five elements. */
+  loadout(): void;
   /** Goes back to the game that is running. */
   resume(): void;
   allowMicrophone(): Promise<boolean>;
@@ -40,6 +62,10 @@ const button = (label: string, act: () => void, main = false) => el('button', { 
 export class Screens {
   readonly root = el('div');
   open: Name | null = null;
+  /** Whether the five elements can't be changed now, because a fight is on. */
+  loadoutLocked = false;
+  private bookTab: 'elements' | 'bosses' | 'mixes' = 'elements';
+  private picked: SpellId | null = null;
   /** The menu that Close and Esc lead back to, if this one was opened from another. */
   private from: { name: Name; screen: HTMLElement } | null = null;
   private screen: HTMLElement | null = null;
@@ -69,7 +95,8 @@ export class Screens {
     const screen = el('div', { class: 'screen title', role: 'dialog', 'aria-label': 'Tiny Magic', tabindex: -1 }, el('div', {},
       el('h1', {}, 'Tiny', el('br'), 'Magic'),
       el('p', {}, 'Speak a chant or draw a rune. The better you cast it, the likelier it is to work.'),
-      el('div', { class: 'row' }, button('Start practice', this.act.practise, true), button('Skip to the fight', this.act.fight), this.online && button('Play with friends', () => this.friends())),
+      el('div', { class: 'row' }, button('Start practice', () => this.act.practise(), true), button('Skip to the fight', () => this.act.fight()), this.online && button('Play with friends', () => this.friends())),
+      el('div', { class: 'row' }, button('Fight the fire dragon', () => this.act.fightDragon(), false), button('Dragon practice', () => this.act.practiseDragon())),
       el('div', { class: 'row' }, button('Spellbook', () => this.book()), button('Settings', () => this.settings()), button('Credits', () => this.credits())),
     ));
     this.show('title', screen);
@@ -140,7 +167,8 @@ export class Screens {
     this.show('pause', this.panel('Paused',
       el('p', {}, 'W A S D to move, Shift to dodge. Hold E and speak a chant, or hold the right mouse button and draw a rune. The staff holds two spells. Click to release the first, or press Space to release both at once.'),
       el('div', { class: 'row' }, button('Resume', this.act.resume, true), button('Spellbook', () => this.book()), button('Settings', () => this.settings())),
-      el('div', { class: 'row' }, button('Back to practice', this.act.practise), button('Restart the fight', this.act.fight)),
+      el('div', { class: 'row' }, button('Back to practice', () => this.act.practise()), button('Restart the fight', () => this.act.fight())),
+      el('div', { class: 'row' }, button('Dragon practice', () => this.act.practiseDragon()), button('Fight the fire dragon', () => this.act.fightDragon())),
     ));
   }
 
@@ -165,20 +193,83 @@ export class Screens {
   }
 
   book(): void {
-    const { found } = this.saved;
+    const body = el('div', { class: 'book-body' });
+    const tab = (id: 'elements' | 'bosses' | 'mixes', label: string) => {
+      const b = el('button', { type: 'button', role: 'tab', class: this.bookTab === id ? 'main' : '', 'aria-selected': this.bookTab === id, onclick: () => { this.bookTab = id; this.book(); } }, label);
+      return b;
+    };
     const panel = this.panel('Spellbook',
       el('p', {}, 'Say the chant, or draw the rune in one stroke. Start with “great”, or draw taller than half the screen, for a stronger spell that takes a second longer.'),
-      el('h3', {}, 'Spells'),
-      el('ul', { class: 'book' }, ...SPELLS.map(s => el('li', { style: `--spell:${cssColor(s.id)}` }, runeIcon(s.rune),
-        el('span', {}, el('b', {}, s.name), ` ${s.chant.join(' ')}`, el('small', {}, SPELL_TEXT[s.id]))))),
-      el('h3', {}, `Changed spells, ${found.length} of ${MIX_IDS.length} found`),
-      el('p', {}, 'Swap a word for one from another spell, and the two may mix.'),
-      el('ul', { class: 'book' }, ...MIX_IDS.map(m => found.includes(m)
-        ? el('li', { class: 'mix', style: `--spell:${cssColor(m)}` }, el('span', {}, el('b', {}, MIX_NAMES[m]), ` ${MIX_PAIRS[m].map(nameOf).join(' and ')}`, el('small', {}, MIX_TEXT[m])))
-        : el('li', { class: 'mix unknown' }, 'Not found yet'))),
-      el('div', { class: 'row' }, button('Close', () => this.back(), true)));
+      el('div', { class: 'row tabs', role: 'tablist' }, tab('elements', 'Your five elements'), tab('bosses', 'Bosses'), tab('mixes', 'Changed spells')),
+      body, el('div', { class: 'row' }, button('Close', () => this.back(), true)));
     panel.firstElementChild!.classList.add('wide');
-    this.sub('book', panel);
+    if (this.bookTab === 'elements') this.bookElements(body);
+    else if (this.bookTab === 'bosses') this.bookBosses(body);
+    else this.bookMixes(body);
+    if (this.open === 'book') { const from = this.from; this.show('book', panel); this.from = from; } // redrawn in place
+    else this.sub('book', panel);
+  }
+
+  /** Six elements, five carried. Pick one to leave behind and one to take, so there are always exactly five. */
+  private bookElements(body: HTMLElement) {
+    const mine = this.saved.loadout, locked = this.loadoutLocked;
+    const chip = (id: SpellId) => {
+      const s = SPELLS.find(x => x.id === id)!, on = mine.includes(id), picked = this.picked === id;
+      return el('button', {
+        type: 'button', class: `chip ${on ? 'on' : 'off'}${picked ? ' picked' : ''}`, style: `--spell:${cssColor(id)}`, 'aria-pressed': on, disabled: locked,
+        'data-testid': `element-${id}`, onclick: () => this.pick(id),
+      }, runeIcon(s.rune), el('b', {}, s.name), el('small', {}, on ? 'In your five' : 'Left behind'));
+    };
+    const pending = this.picked ? `Now pick ${mine.includes(this.picked) ? 'the element to take instead of' : 'the element to leave behind for'} ${nameOf(this.picked)}.` : 'Pick an element, then pick the one to swap it with.';
+    body.append(
+      el('h3', {}, `Carrying ${mine.length} of ${SPELLS.length} elements`),
+      el('p', { role: 'status' }, locked ? 'The fight has started, so your five are locked. Change them between fights.' : `You always carry exactly ${LOADOUT_SIZE}. ${pending}`),
+      el('div', { class: 'chips' }, ...SPELLS.map(s => chip(s.id))),
+      el('h3', {}, 'What each one does'),
+      el('ul', { class: 'book' }, ...SPELLS.map(s => el('li', { style: `--spell:${cssColor(s.id)}`, class: mine.includes(s.id) ? '' : 'dim' }, runeIcon(s.rune),
+        el('span', {}, el('b', {}, s.name), ` ${s.chant.join(' ')}`, el('small', {}, SPELL_TEXT[s.id]),
+          el('small', { class: 'odds-note' }, (['golem', 'dragon'] as const).map(b => `${BOSS_NAME[b]} ×${AFFINITY[b][s.id]}`).join('  ·  ')))))));
+  }
+
+  /** Swaps one element out and one in. A tap on two elements of the same kind only changes which is picked. */
+  private pick(id: SpellId) {
+    if (this.loadoutLocked) return;
+    const mine = this.saved.loadout, was = this.picked;
+    if (was === null || was === id) this.picked = was === id ? null : id;
+    else if (mine.includes(was) === mine.includes(id)) this.picked = id;
+    else {
+      const out = mine.includes(was) ? was : id, into = mine.includes(was) ? id : was;
+      this.saved.loadout = SPELLS.map(s => s.id).filter(x => (x === into ? true : x === out ? false : mine.includes(x)));
+      this.picked = null;
+      this.act.loadout();
+    }
+    this.book();
+  }
+
+  private bookBosses(body: HTMLElement) {
+    const mine = this.saved.loadout;
+    for (const boss of ['golem', 'dragon'] as const) {
+      const table = AFFINITY[boss], rows = SPELLS.map(s => s.id).sort((a, b) => table[b] - table[a]);
+      body.append(
+        el('h3', {}, BOSS_NAME[boss]), el('p', {}, BOSS_TEXT[boss].story),
+        el('ul', { class: 'affinity' }, ...rows.map(id => el('li', { class: `${table[id] > 1 ? 'weak' : table[id] < 1 ? 'strong' : ''}${mine.includes(id) ? '' : ' dim'}`, style: `--spell:${cssColor(id)}` },
+          el('b', {}, nameOf(id)), el('span', {}, table[id] > 1 ? `Weak, ×${table[id]}` : table[id] < 1 ? `Resists, ×${table[id]}` : 'Normal, ×1')))),
+        el('ul', { class: 'book' }, ...BOSS_TEXT[boss].attacks.map(([name, answer]) => el('li', { class: 'mix' }, el('span', {}, el('b', {}, name), el('small', {}, answer))))));
+    }
+    body.append(el('h3', {}, 'Soaked'), el('p', {}, 'Water leaves a boss soaked for 5 seconds. Lightning does 1.5 times as much to it, Frost slows it for 1.5 times as long, and fire cannot burn it. A changed spell takes the average of its two elements.'));
+  }
+
+  private bookMixes(body: HTMLElement) {
+    const { found, loadout } = this.saved;
+    body.append(
+      el('h3', {}, `Changed spells, ${found.length} of ${MIX_IDS.length} found`),
+      el('p', {}, 'Swap a word for one from another spell, and the two may mix. You can only mix two elements you are carrying.'),
+      el('ul', { class: 'book' }, ...MIX_IDS.map(m => {
+        const can = MIX_PAIRS[m].every(id => loadout.includes(id));
+        return found.includes(m)
+          ? el('li', { class: `mix${can ? '' : ' dim'}`, style: `--spell:${cssColor(m)}` }, el('span', {}, el('b', {}, MIX_NAMES[m]), ` ${MIX_PAIRS[m].map(nameOf).join(' and ')}`, el('small', {}, MIX_TEXT[m]), !can && el('small', {}, 'Not in your five right now.')))
+          : el('li', { class: `mix unknown${can ? '' : ' dim'}` }, can ? 'Not found yet' : `Needs ${MIX_PAIRS[m].filter(id => !loadout.includes(id)).map(nameOf).join(' and ')}`);
+      })));
   }
 
   settings(): void {
@@ -218,10 +309,11 @@ export class Screens {
   }
 
   /** `lobby` leads back to the friends you played with. */
-  result(w: Pick<World, 'phase' | 'time' | 'stats'>, isNew: MixId[], lobby?: () => void): void {
+  result(w: Pick<World, 'phase' | 'time' | 'stats'> & { golem?: { boss: BossId } | null }, isNew: MixId[], lobby?: () => void): void {
+    const boss = w.golem?.boss ?? 'golem', dragon = boss === 'dragon';
     const won = w.phase === 'won', seconds = Math.round(w.time), { casts, qualitySum, found } = w.stats;
     const stat = (name: string, value: string) => [el('dt', {}, name), el('dd', {}, value)];
-    this.show('result', this.panel(won ? 'The golem falls' : 'The golem wins',
+    this.show('result', this.panel(won ? `The ${dragon ? 'dragon' : 'golem'} falls` : `The ${dragon ? 'dragon' : 'golem'} wins`,
       el('dl', { class: 'stats' },
         ...stat('Time', `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`),
         ...stat('Casts', String(casts)),
@@ -229,9 +321,9 @@ export class Screens {
       el('p', {}, found.length
         ? `Changed spells you made: ${found.map(m => MIX_NAMES[m] + (isNew.includes(m) ? ' (new)' : '')).join(', ')}.`
         : 'You made no changed spells. Try swapping one word of a chant for a word from another spell.'),
-      !won && el('p', {}, lobby ? 'Help fallen friends between attacks, and draw the golem away from them.' : 'Every attack has a warning. Keep a Shield ready, or dodge as it strikes.'),
+      !won && el('p', {}, lobby ? 'Help fallen friends between attacks, and draw the golem away from them.' : dragon ? 'Swap Water or Frost into your five in the spellbook. Fire barely hurts it.' : 'Every attack has a warning. Keep a Shield ready, or dodge as it strikes.'),
       lobby ? el('div', { class: 'row' }, button('Back to the lobby', lobby, true), button('Spellbook', () => this.book()), button('Leave the game', this.act.leave))
-        : el('div', { class: 'row' }, button('Try again', this.act.fight, true), button('Practice', this.act.practise), button('Spellbook', () => this.book()))));
+        : el('div', { class: 'row' }, button('Try again', () => (dragon ? this.act.fightDragon() : this.act.fight()), true), button('Practice', () => (dragon ? this.act.practiseDragon() : this.act.practise())), button('Spellbook', () => this.book()))));
   }
 
   private panel(heading: string, ...children: (Node | string | null | false)[]): HTMLElement {

@@ -1,4 +1,5 @@
 import type { SpellKind } from '../spells';
+import { multiplier } from './elements';
 import { GOLEM_BODY } from './golem';
 import { keepInside, type Player, type World } from './world';
 
@@ -6,6 +7,8 @@ interface Spot { x: number; z: number }
 
 const SHIELD_HALF_ANGLE = Math.PI / 3;
 const STAGGER_SECONDS = 1.2;
+/** Lightning hits a soaked boss this much harder. */
+export const SOAKED_LIGHTNING = 1.5;
 /** How long a blow waits online, to make up for the time messages take. */
 const HIT_GRACE = 0.2;
 
@@ -72,10 +75,13 @@ export function checkLost(w: World): boolean {
 export function hurtGolem(w: World, amount: number, kind: SpellKind | 'rock', steady = false, by?: number): void {
   const g = w.golem;
   if (!g || w.phase === 'won' || w.phase === 'lost') return;
+  const wet = g.soakLeft > 0 && (kind === 'storm' || kind === 'thunderstorm');
+  const scale = multiplier(g.boss, kind) * (wet ? SOAKED_LIGHTNING : 1);
+  amount *= scale;
   g.hp = Math.max(g.dummy ? 1 : 0, g.hp - amount);
   g.sinceHit = 0;
   if (by !== undefined && !steady) g.hurtBy = by; // a lasting spell doesn't hold its attention
-  w.events.push({ type: 'golem-hit', amount, kind, steady });
+  w.events.push({ type: 'golem-hit', amount, kind, steady, scale });
   if (g.hp === 0) {
     w.phase = 'won';
     w.events.push({ type: 'won' });

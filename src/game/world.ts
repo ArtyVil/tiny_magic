@@ -3,6 +3,7 @@ import { oddsFor, roll, type Odds, type Outcome } from '../casting/odds';
 import type { MixId, SpellKind } from '../spells';
 import { misfire, release, stepEffects, type Effect } from './effects';
 import { checkLost, distance, standing, stepBlows } from './combat';
+import type { BossId } from './elements';
 import { createGolem, healthFor, stepGolem, type Golem, type Rock } from './golem';
 
 export const ARENA_RADIUS = 14;
@@ -56,18 +57,18 @@ export interface World {
 }
 export type GameEvent = { type: string; [k: string]: unknown };
 
-export function createWorld(phase: 'practice' | 'fight'): World {
-  return newWorld(phase, [newPlayer({ id: 1, slot: 0, name: 'You' })], false);
+export function createWorld(phase: 'practice' | 'fight', boss: BossId = 'golem'): World {
+  return newWorld(phase, [newPlayer({ id: 1, slot: 0, name: 'You' })], false, boss);
 }
 
 export function createTeamWorld(phase: 'practice' | 'fight', team: Who[]): World {
   return newWorld(phase, team.map(newPlayer), true);
 }
 
-function newWorld(phase: 'practice' | 'fight', players: Player[], online: boolean): World {
+function newWorld(phase: 'practice' | 'fight', players: Player[], online: boolean, boss: BossId = 'golem'): World {
   return {
     time: 0, phase, paused: false, effects: [], rocks: [], nextId: 1, events: [], online, blows: [],
-    golem: createGolem(phase === 'practice', players.length),
+    golem: createGolem(phase === 'practice', players.length, boss),
     players, me: 1,
     get player() { return this.players.find(p => p.id === this.me)!; },
     get staff() { return this.player.staff; },
@@ -90,7 +91,7 @@ export function removePlayer(w: World, id: number): void {
   if (!w.players.length) return;
   const g = w.golem;
   if (g && !g.dummy) {
-    const most = healthFor(w.players.length);
+    const most = healthFor(w.players.length, g.boss);
     g.hp *= most / g.maxHp;
     g.maxHp = most;
   }

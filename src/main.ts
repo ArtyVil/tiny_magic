@@ -4,6 +4,7 @@ import { scoreChant, type CastScore } from './casting/chant';
 import { nextToCast } from './casting/waiting';
 import { scoreRune } from './casting/rune';
 import { Controls } from './controls';
+import type { BossId } from './game/elements';
 import { cast, createWorld, step, type CastResult, type GameEvent, type Input, type World } from './game/world';
 import { Match, type Trouble } from './online/match';
 import type { MixId, SpellKind } from './spells';
@@ -57,6 +58,9 @@ game.world.paused = true;
 const screens = new Screens({
   practise: () => begin('practice'),
   fight: () => begin('fight'),
+  practiseDragon: () => begin('practice', 'dragon'),
+  fightDragon: () => begin('fight', 'dragon'),
+  loadout: () => { saveStore(saved); hud.setLoadout(saved.loadout); },
   resume: () => void resume(),
   allowMicrophone: () => listener.prepare(),
   change: settings => { applySettings(settings); saveStore(saved); },
@@ -91,8 +95,8 @@ function setQuality(level: Quality) {
   if (shown !== level) view.setQuality(shown = level);
 }
 
-function begin(phase: 'practice' | 'fight') {
-  fresh(createWorld(phase));
+function begin(phase: 'practice' | 'fight', boss: BossId = 'golem') {
+  fresh(createWorld(phase, boss));
   void resume();
 }
 
@@ -103,6 +107,7 @@ function fresh(world: World, match: Match | null = null) {
   const old = hud;
   hud = new Hud(match !== null);
   hud.flashes = saved.settings.flashes;
+  hud.setLoadout(saved.loadout);
   hud.project = (x, y, z) => { const s = view.project(x, y, z); return s.seen ? [s.x, s.y] : null; };
   old.root.replaceWith(hud.root);
   controls.aim = controls.pitch = 0;
@@ -181,7 +186,7 @@ controls.onEnter = () => {
   if (match) match.setReady(!match.ready.includes(world.me));
   else begin('fight');
 };
-controls.onStroke(stroke => submit(scoreRune(stroke, window.innerHeight)));
+controls.onStroke(stroke => submit(scoreRune(stroke, window.innerHeight, saved.loadout)));
 
 // Starting and stopping the microphone takes a moment, so they run strictly one after another.
 let microphone: Promise<unknown> = Promise.resolve();
@@ -201,7 +206,7 @@ controls.onChant(() => {
   microphone = microphone.then(async () => {
     const { heard, clarity } = await listener.stop();
     if (cancelled) hud.clearCast();
-    else if (listener.microphone && game.world === world) submit(scoreChant(heard, clarity));
+    else if (listener.microphone && game.world === world) submit(scoreChant(heard, clarity, saved.loadout));
   });
 });
 
@@ -265,19 +270,20 @@ function loadVoice() {
 
 const SOUND_OF: Record<string, SoundName> = {
   warn: 'warn', slam: 'slam', throw: 'dodge', charge: 'warn', dodge: 'dodge', 'player-hit': 'hit', blocked: 'blocked', deflected: 'blocked',
-  interrupted: 'thud', explode: 'explode', expired: 'fizzle', won: 'win', lost: 'lose', down: 'lose', revived: 'work',
+  interrupted: 'thud', explode: 'explode', breath: 'breath', enrage: 'roar', expired: 'fizzle', won: 'win', lost: 'lose', down: 'lose', revived: 'work',
 };
 /** Things that friends hear too. The rest is only for the wizard it happens to. */
 const SHARED = new Set(['release', 'down', 'revived', 'deflected']);
 function playEvents(events: GameEvent[]) {
-  const { me, players } = game.world;
+  const { me, players } = game.world, world = game.world;
   for (const e of events) {
     if (e.type === 'cast' && e.who !== me) {
       const friend = players.find(p => p.id === e.who);
       if (friend) view.spells.puff(friend, e.outcome === 'fizzle' ? null : e.kind as SpellKind);
     }
     if (e.who !== undefined && e.who !== me && !SHARED.has(e.type)) continue;
-    if (e.type === 'release') playSound(e.kind as SoundName);
+    if (e.type === 'warn' && world.golem?.boss === 'dragon') playSound('roar');
+    else if (e.type === 'release') playSound(e.kind as SoundName);
     else if (e.type === 'golem-hit' && !e.steady) playSound('thud');
     else if (SOUND_OF[e.type]) playSound(SOUND_OF[e.type]);
   }
@@ -287,6 +293,7 @@ let last = performance.now();
 function frame(now: number) {
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000)), w = game.world;
   const { match } = game;
+  screens.loadoutLocked = w.phase === 'fight'; // no swapping the right counter in mid-fight
   if (!w.paused) {
     if (saved.settings.quality === 'auto') setQuality(quality.sample(now - last));
     judgeWaiting();

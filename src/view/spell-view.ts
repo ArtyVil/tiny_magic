@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ahead, angleTo, distance, turnBetween } from '../game/combat';
-import { BLIZZARD_RADIUS, EXPLOSION, HAIL_RADIUS, ROCKS_DELAY, ROCKS_RADIUS, STEAM_RADIUS, TORNADO_RADIUS, WALL_WIDTH, WHIRL_RADIUS, type Effect } from '../game/effects';
+import { BLIZZARD_RADIUS, EXPLOSION, GEYSER_DELAY, GEYSER_RADIUS, GLACIER_DELAY, GLACIER_RADIUS, HAIL_RADIUS, MUD_RADIUS, ROCKS_DELAY, ROCKS_RADIUS, STEAM_RADIUS, STORM_RADIUS, TORNADO_RADIUS, WALL_WIDTH, WHIRL_RADIUS, type Effect } from '../game/effects';
 import type { Player, World } from '../game/world';
 import type { SpellKind } from '../spells';
 import { boulder } from './models';
@@ -115,8 +115,8 @@ function build(kind: SpellKind, e: Effect, w: World): Look {
       });
       return { root, update(_, t) { root.scale.y = Math.max(0.01, burst(t * 14) * Math.min(1, (1 - t) * 10)); for (const b of blocks) b.visible = t < 1; } };
     }
-    case 'firewhirl': case 'tornado': {
-      const tall = kind === 'tornado' ? 6.5 : 3.8, wide = kind === 'tornado' ? 2.4 : WHIRL_RADIUS * 0.8;
+    case 'firewhirl': case 'tornado': case 'waterspout': {
+      const tall = kind === 'tornado' ? 6.5 : kind === 'waterspout' ? 4.6 : 3.8, wide = kind === 'tornado' ? 2.4 : kind === 'waterspout' ? 1.5 : WHIRL_RADIUS * 0.8;
       const rings = spread(10).map(i => {
         const up = i / 9, r = add(part(new THREE.TorusGeometry(0.3 + up ** 1.3 * wide, 0.1 + up * 0.09, 5, 16, Math.PI * 1.55).rotateX(Math.PI / 2), i % 3 ? color : 0xfff1d0, 0.7, 0, 0.15 + up * tall));
         return r;
@@ -161,6 +161,66 @@ function build(kind: SpellKind, e: Effect, w: World): Look {
           s.position.y = Math.max(0.2, wait * 22);
           s.rotation.set(f.age * 9, f.age * 7, 0);
         });
+      } };
+    }
+    case 'water': {
+      const drops = spread(16).map(i => {
+        const far = 1.2 + i * 0.55, a = ((i * 0.618) % 1 - 0.5) * 0.55;
+        return { d: add(part(new THREE.SphereGeometry(0.2 + (i % 3) * 0.07, 7, 5), i % 4 ? color : 0xe8f6ff, 0.85)), far, a };
+      });
+      return { root, update(_, t) {
+        for (const { d, far, a } of drops) {
+          const k = burst(t * 2.6);
+          d.position.set(Math.sin(a) * far * k, UP * 0.7 + Math.sin(far) * 0.25 - t * t * 0.8, -Math.cos(a) * far * k);
+          d.material.opacity = 0.9 * (1 - t);
+        }
+      } };
+    }
+    case 'geyser': {
+      add(circle(GEYSER_RADIUS, color));
+      const column = add(part(new THREE.CylinderGeometry(0.9, 1.4, 6, 12, 1, true), color, 0.6, 0, 3));
+      const core = add(part(new THREE.CylinderGeometry(0.4, 0.7, 6.5, 8, 1, true), 0xf0fbff, 0.8, 0, 3.2));
+      return { root, update(f, t) {
+        const up = f.stage ? burst((f.age - GEYSER_DELAY) * 5) : 0.01;
+        column.scale.set(1, Math.max(0.01, up), 1);
+        core.scale.set(1, Math.max(0.01, up), 1);
+        column.position.y = 3 * up;
+        core.position.y = 3.2 * up;
+        column.material.opacity = f.stage ? 0.6 * (1 - t) : 0;
+        core.material.opacity = f.stage ? 0.8 * (1 - t) : 0;
+        root.children[0].scale.setScalar(f.stage ? 1 : 0.85 + 0.15 * Math.sin(f.age * 18));
+      } };
+    }
+    case 'glacier': {
+      add(circle(GLACIER_RADIUS, color));
+      const shards = spread(14).map(i => {
+        const a = i * 2.4, far = (i % 4) * 0.9 + (i ? 0.4 : 0), tall = 1.6 + ((i * 0.618) % 1) * 2.2;
+        const shard = add(solid(new THREE.ConeGeometry(0.4 + (i % 3) * 0.1, tall, 5), i % 3 ? color : 0xeaffff, 0.5));
+        shard.position.set(Math.sin(a) * far, tall / 2, Math.cos(a) * far);
+        shard.rotation.set(Math.sin(i) * 0.25, 0, Math.cos(i) * 0.25);
+        return shard;
+      });
+      return { root, update(f, t) {
+        const up = f.stage ? burst((f.age - GLACIER_DELAY) * 7) : 0.01;
+        shards.forEach((s, i) => s.scale.setScalar(Math.max(0.01, up * Math.min(1, (1 - t) * 4 + (i % 2) * 0.1))));
+      } };
+    }
+    case 'mudpit': {
+      const pit = add(part(new THREE.CircleGeometry(MUD_RADIUS, 32).rotateX(-Math.PI / 2), 0x5b4128, 0.8, 0, 0.05));
+      const wet = add(part(new THREE.CircleGeometry(MUD_RADIUS * 0.8, 32).rotateX(-Math.PI / 2), color, 0.35, 0, 0.07));
+      add(circle(MUD_RADIUS, color));
+      return { root, update(f, t) { pit.material.opacity = 0.8 * fadeEnds(t); wet.material.opacity = (0.3 + Math.sin(f.age * 3) * 0.08) * fadeEnds(t); } };
+    }
+    case 'thunderstorm': {
+      add(circle(STORM_RADIUS, color));
+      const cloud = add(part(new THREE.SphereGeometry(1, 10, 7).scale(STORM_RADIUS * 0.95, 0.8, STORM_RADIUS * 0.95), 0x3a3f6b, 0.85, 0, 6.5));
+      const bolt = add(part(new THREE.CylinderGeometry(0.06, 0.2, 6.2, 5), 0xffffff, 1, 0, 3.2));
+      return { root, update(f, t) {
+        cloud.material.opacity = 0.85 * fadeEnds(t);
+        const since = f.age - f.stage * 0.8; // a flash for a moment after each strike
+        bolt.visible = f.stage > 0 && since < 0.18;
+        bolt.position.x = Math.sin(f.stage * 4.1) * 1.8;
+        bolt.position.z = Math.cos(f.stage * 2.7) * 1.8;
       } };
     }
     case 'rocks': {
@@ -221,6 +281,20 @@ export class SpellView {
     if (!w.paused) this.dust.step(dt);
   }
 
+  /** A jet of dragon fire along `angle` from a spot, for as long as it is called. */
+  flame(x: number, z: number, angle: number, dt: number): void {
+    for (let i = this.dust.howMany(520 * dt); i > 0; i--) {
+      const a = angle + (Math.random() - 0.5) * 0.7, v = 15 * (0.5 + Math.random() * 0.7);
+      this.dust.add(x, 2.6 + (Math.random() - 0.6) * 1.4, z, i % 3 ? 0xff7a1a : 0xffd36a, 0.8, 0.4, 0.75, -1.2, Math.sin(a) * v, 0, -Math.cos(a) * v);
+    }
+  }
+
+  /** Embers drifting up around somewhere hot. */
+  embers(x: number, z: number, dt: number): void {
+    for (let i = this.dust.howMany(34 * dt); i > 0; i--)
+      this.dust.add(x + (Math.random() - 0.5) * 6, 0.5 + Math.random() * 2, z + (Math.random() - 0.5) * 6, i % 2 ? 0xff8a2a : 0xffc060, 0.5, 0.1, 1.6, 1.6);
+  }
+
   /** Sparks from the staff when a spell becomes ready, or grey smoke when it fizzles. */
   puff(p: Player, kind: SpellKind | null): void {
     const at = ahead(p, p.aim + 0.9, 0.6);
@@ -263,6 +337,15 @@ export class SpellView {
       case 'wind': if (fresh) spray(80, 17, 1, 0.1, 0); break;
       case 'sandstorm': if (e.age < 0.4) spray(700 * dt, 15, 1.1, 0.16, -1); break;
       case 'frost': if (fresh) spray(110, 15, 0.75, 0.13, -3); break;
+      case 'water': if (fresh) spray(150, 14, 0.6, 0.14, -9); break;
+      case 'geyser':
+        if (e.stage) around(220 * dt, GEYSER_RADIUS * 0.4, 6, 3, 0.18, 0.7, -3);
+        else around(40 * dt, GEYSER_RADIUS, 0.3, 0.8, 0.1, 0.6, 1);
+        break;
+      case 'glacier': if (e.stage && e.age - GLACIER_DELAY <= dt * 1.5) around(100, GLACIER_RADIUS, 2, 5, 0.14, 0.9, -2); break;
+      case 'mudpit': around(24 * dt, MUD_RADIUS, 0.4, 0.4, 0.14, 0.9, 1.2, 0x7a5a3a); break;
+      case 'waterspout': around(160 * dt, 1.1, 3.5, 2, 0.14, 0.6, 3); break;
+      case 'thunderstorm': around(120 * dt, STORM_RADIUS, 6, 0.5, 0.07, 0.5, -12); if (e.stage && e.age - e.stage * 0.8 <= dt * 1.5) around(60, 1.2, 4, 7, 0.16, 0.5, -1, 0xfff6a8); break;
       case 'storm': if (fresh) spray(50, 24, 0.12, 0.1, -2); break;
       case 'blast': if (fresh) spray(160, 12, 2.6, 0.22, -7); break;
       case 'steam': around(26 * dt, 4.6, 0.6, 0.3, 0.4, 1.8, 0.8); break;

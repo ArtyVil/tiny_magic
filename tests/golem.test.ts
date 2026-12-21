@@ -63,7 +63,7 @@ test('a rock turned around by wind hurts the golem', () => {
   const w = warning('throw');
   ready(w, 'wind');
   for (let t = 0; t < 4; t += 0.02) step(w, 0.02, { ...still, release: t >= 2 }, () => 0.99);
-  expect(w.golem!.hp).toBeLessThan(300);
+  expect(w.golem!.hp).toBeLessThan(460);
 });
 
 test('warnings last at least 1.5 seconds, even at half health', () => {
