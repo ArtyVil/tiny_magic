@@ -305,28 +305,45 @@ export function makeDragon(): DragonModel {
     neckLinks.push(next);
     link = next;
   }
+  // The head: a heavy skull with a long, wide muzzle, nostrils that glow, a brow that glares, cheek spikes, swept-back horns, and a
+  // mouth full of teeth with a glowing throat. It is tipped down a little, so the face looks at whoever it fights.
   const head = new THREE.Group();
   head.position.set(0, 0.55, 0);
-  head.rotation.x = 0.2;
-  head.scale.setScalar(1.25);
+  head.rotation.x = -0.05;
+  head.scale.setScalar(1.55);
   link.add(head);
-  head.add(mesh(new THREE.IcosahedronGeometry(0.5, 1).scale(0.95, 0.8, 1.3), skin, 0, 0, 0));
-  head.add(mesh(new THREE.ConeGeometry(0.34, 1.4, 5).rotateX(-Math.PI / 2).translate(0, -0.03, -1.0), skin));
+  head.add(mesh(new THREE.IcosahedronGeometry(0.5, 1).scale(1.0, 0.85, 1.05), skin, 0, 0, 0)); // the skull
+  head.add(mesh(new THREE.IcosahedronGeometry(0.5, 1).scale(0.62, 0.42, 1.25), skin, 0, -0.06, -0.8)); // the muzzle, long and wide
+  head.add(mesh(new THREE.IcosahedronGeometry(0.2, 0).scale(1.4, 0.9, 1), deep, 0, -0.06, -1.5)); // the nose tip
   for (const side of [-1, 1]) {
-    head.add(mesh(new THREE.BoxGeometry(0.28, 0.1, 0.45), deep, side * 0.26, 0.3, -0.3).rotateZ(side * -0.4)); // brow
-    const eye = mesh(new THREE.BoxGeometry(0.16, 0.06, 0.2), eyes, side * 0.3, 0.22, -0.32);
-    eye.rotation.z = side * -0.45;
+    const nostril = mesh(new THREE.BoxGeometry(0.09, 0.06, 0.12), throat, side * 0.12, 0.12, -1.42); // a glowing nostril
+    head.add(nostril);
+    const brow = mesh(new THREE.BoxGeometry(0.4, 0.12, 0.34), deep, side * 0.26, 0.3, -0.34); // a heavy brow, slanting down to the middle
+    brow.rotation.z = side * -0.5;
+    head.add(brow);
+    const eye = mesh(new THREE.BoxGeometry(0.22, 0.07, 0.1), eyes, side * 0.27, 0.19, -0.5); // a slit eye
+    eye.rotation.z = side * -0.42;
     head.add(eye);
-    const horn = mesh(new THREE.ConeGeometry(0.12, 1.1, 5), hornMat, side * 0.34, 0.4, 0.3);
-    horn.rotation.set(-1.15, 0, side * 0.35);
-    head.add(horn);
-    head.add(mesh(new THREE.ConeGeometry(0.045, 0.2, 4).rotateX(Math.PI), claw, side * 0.17, -0.17, -1.3)); // fangs
+    for (let k = 0; k < 3; k++) { // spikes along the cheek, swept back
+      const spike = mesh(new THREE.ConeGeometry(0.07 - k * 0.012, 0.5 - k * 0.1, 4), glowTip, side * 0.46, -0.02 - k * 0.12, 0.05 + k * 0.1);
+      spike.rotation.set(-0.3, 0, side * (1.2 + k * 0.15));
+      head.add(spike);
+    }
+    for (const [len, up, out, bend] of [[1.2, 0.5, 0.26, 0.35], [0.7, 0.3, 0.4, 0.7]] as const) { // two horns, a big pair and a small
+      const horn = mesh(new THREE.ConeGeometry(0.11, len, 5), hornMat, side * out, up, 0.3);
+      horn.rotation.set(-1.2, 0, side * bend);
+      head.add(horn);
+    }
+    for (let k = 0; k < 4; k++) head.add(mesh(new THREE.ConeGeometry(0.035, 0.2, 4).rotateX(Math.PI), claw, side * 0.19, -0.2, -0.7 - k * 0.2)); // upper teeth
+    head.add(mesh(new THREE.ConeGeometry(0.05, 0.26, 4).rotateX(Math.PI), claw, side * 0.17, -0.2, -1.38)); // the big front fang
   }
-  const jaw = new THREE.Group();
-  jaw.position.set(0, -0.12, -0.15);
-  jaw.add(mesh(new THREE.ConeGeometry(0.27, 1.15, 5).rotateX(-Math.PI / 2).translate(0, -0.1, -0.65), deep));
-  jaw.add(mesh(new THREE.BoxGeometry(0.28, 0.05, 1.2), throat, 0, 0, -0.7));
-  jaw.add(mesh(new THREE.IcosahedronGeometry(0.2, 0).scale(1, 0.7, 1.8), throat, 0, 0.12, -0.8)); // the ember in its mouth
+  const jaw = new THREE.Group(); // the lower jaw opens on its own hinge
+  jaw.position.set(0, -0.14, -0.2);
+  jaw.add(mesh(new THREE.IcosahedronGeometry(0.5, 1).scale(0.5, 0.2, 1.15), deep, 0, -0.1, -0.7));
+  jaw.add(mesh(new THREE.BoxGeometry(0.3, 0.04, 1.0), throat, 0, 0.02, -0.7)); // the glowing mouth
+  jaw.add(mesh(new THREE.IcosahedronGeometry(0.17, 0).scale(1, 0.7, 1.8), throat, 0, 0.1, -0.75)); // the ember in it
+  for (let k = 0; k < 4; k++) for (const side of [-1, 1]) jaw.add(mesh(new THREE.ConeGeometry(0.03, 0.17, 4), claw, side * 0.14, 0.06, -0.6 - k * 0.18)); // lower teeth
+  jaw.add(mesh(new THREE.ConeGeometry(0.06, 0.3, 4), deep, 0, -0.3, -1.05).rotateX(0.5)); // a chin spike
   head.add(jaw);
   const mouth = new THREE.PointLight(0xff6a1a, 0, 14, 1.4);
   mouth.position.set(0, 0, -1.6);
@@ -436,7 +453,7 @@ export interface RocModel {
  */
 export function makeRoc(): RocModel {
   const body = new THREE.Group(), torso = new THREE.Group();
-  const skin = scaled(0x7a7466), rib = flat(0xaa9f82), deep = flat(0x3a383c), beakMat = flat(0xc9a24a), claw = flat(0xf2e8c8), horn = flat(0x2a2520);
+  const skin = scaled(0x5c5850), rib = flat(0x8a806a), deep = flat(0x302e32), beakMat = flat(0xc9a24a), claw = flat(0xf2e8c8), horn = flat(0x2a2520);
   const eyes = flat(0xff5a2a, 1), bolt = flat(0xfff27a, 1), tooth = flat(0xf4ecd0);
   torso.position.y = 4.2;
 
@@ -514,7 +531,7 @@ export function makeRoc(): RocModel {
     shape.lineTo(3.2, 3.8); shape.lineTo(2.5, 5.2);
     shape.lineTo(0.9, 4.2); shape.lineTo(0.3, 4.8);
     shape.closePath();
-    const membrane = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshLambertMaterial({ color: 0x625f6c, emissive: 0x24243a, emissiveIntensity: 0.25, side: THREE.DoubleSide, flatShading: true }));
+    const membrane = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshLambertMaterial({ color: 0x514f5c, emissive: 0x24243a, emissiveIntensity: 0.22, side: THREE.DoubleSide, flatShading: true }));
     membrane.castShadow = true;
     flat2d.add(membrane);
     const arm = (a: [number, number], b: [number, number], r: number, m: THREE.Material) => {

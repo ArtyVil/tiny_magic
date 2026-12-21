@@ -8,11 +8,18 @@ import { GOLEM_BODY, WARNING, breathOf, slamRadius, type Rock } from '../game/go
 import { COLORS, boulder, flat, makeDragon, makeDummy, makeGolem, makeIsland, makeRoc, makeSky, makeTitan, DRAGON_HEIGHT, DRAGON_NECK } from './models';
 import type { Quality } from './quality';
 import { SpellView } from './spell-view';
+import { colorOf } from './spell-colors';
+import type { SpellKind } from '../spells';
 import { WizardView } from './wizard-view';
 
 /** Behind the player and a little to the right, turned so that the middle of the screen is where spells go. */
 const CAMERA_BACK = 5.6, CAMERA_UP = 3.3, CAMERA_RIGHT = 1.1, CAMERA_TURN = Math.atan(CAMERA_RIGHT / 15);
 const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
+
+/** The colour each boss's skin turns toward as it loses health. */
+const HURT_TONE: Record<BossId, THREE.Color> = {
+  golem: new THREE.Color(0xe0805a), dragon: new THREE.Color(0xff7a2a), titan: new THREE.Color(0x3f7ae0), roc: new THREE.Color(0xe8c24a),
+};
 
 /** How far the roc's wings are held above flat, before they beat. */
 const ROC_WINGS_UP = 0.45;
@@ -82,6 +89,9 @@ export class SceneView {
   private pose: Pose = structuredClone(STANDING);
   private trauma = 0;
   private flinch = 0;
+  /** The colour a boss flashes when hit, which is the element that hit it. */
+  private hitColor = 0xffffff;
+  private readonly firstColor = new Map<THREE.MeshLambertMaterial, THREE.Color>();
   private wobble = 0;
   private last = { gx: 0, gz: 0 };
   private clock = 0;
@@ -145,7 +155,10 @@ export class SceneView {
       if (e.type === 'breath') this.trauma = Math.max(this.trauma, 0.7);
       if (e.type === 'warn' && e.attack === 'breath') this.trauma = Math.max(this.trauma, 0.4); // the roar shakes the screen
       if (e.type === 'explode') this.trauma = Math.max(this.trauma, e.kind === 'rocks' ? 0.6 : 0.3);
-      if (e.type === 'golem-hit' && !e.steady) this.flinch = this.wobble = 1;
+      if (e.type === 'golem-hit' && !e.steady) {
+        this.flinch = this.wobble = 1;
+        this.hitColor = e.kind === 'rock' ? 0xffffff : colorOf(e.kind as SpellKind); // it flashes in the colour of what hit it
+      }
       if (e.type === 'release') this.wizards.get(e.who as number)?.swing();
     }
   }
@@ -269,7 +282,8 @@ export class SceneView {
 
     // White when hit, blue while slowed, orange while burning.
     const cracked = g.boss === 'golem' && g.crackedLeft > 0; // the golem's stoneskin cracked open, glowing from inside
-    skin.emissive.setHex(cracked ? 0xff7a2a : g.slowLeft > 0 ? 0x3f7fd0 : g.burnLeft > 0 ? 0xb04010 : 0xffffff);
+    skin.emissive.setHex(cracked ? 0xff7a2a : g.slowLeft > 0 ? 0x3f7fd0 : g.burnLeft > 0 ? 0xb04010 : this.hitColor);
+    this.tone(skin, g);
     skin.emissiveIntensity = Math.max(this.flinch * 0.7, cracked ? 0.6 + Math.sin(this.clock * 8) * 0.2 : g.slowLeft > 0 || g.burnLeft > 0 ? 0.45 : 0);
     eyes.emissiveIntensity = w.phase === 'won' ? 0 : 1 + warned * 2;
 
@@ -304,6 +318,13 @@ export class SceneView {
       v.beam.visible = struck;
       v.beam.material.opacity = struck ? Math.max(0, 1 + m.t * 3) : 0;
     });
+  }
+
+  /** As a boss is hurt its skin shifts from its own colour toward a hotter, angrier one, so how the fight is going shows on it. */
+  private tone(skin: THREE.MeshLambertMaterial, g: { boss: BossId; hp: number; maxHp: number }) {
+    let first = this.firstColor.get(skin);
+    if (!first) this.firstColor.set(skin, (first = skin.color.clone()));
+    skin.color.copy(first).lerp(HURT_TONE[g.boss], Math.min(1, Math.max(0, 1 - g.hp / g.maxHp)) * 0.8);
   }
 
   /** A flat fan on the ground, as wide and long as a boss's breath. */
@@ -362,7 +383,8 @@ export class SceneView {
     d.legs.forEach((leg, i) => { leg.rotation.x = stride * 0.6 * (i % 2 ? -1 : 1) * (i > 1 ? -1 : 1); });
 
     const angry = g.enraged ? 0.5 + Math.sin(this.clock * 12) * 0.25 : 0;
-    d.skin.emissive.setHex(g.soakLeft > 0 ? 0x2a7fc0 : g.slowLeft > 0 ? 0x3f7fd0 : g.enraged ? 0xa01010 : 0xffffff);
+    d.skin.emissive.setHex(g.soakLeft > 0 ? 0x2a7fc0 : g.slowLeft > 0 ? 0x3f7fd0 : g.enraged ? 0xa01010 : this.hitColor);
+    this.tone(d.skin, g);
     d.skin.emissiveIntensity = Math.max(this.flinch * 0.6, g.soakLeft > 0 || g.slowLeft > 0 ? 0.4 : angry);
     d.eyes.emissiveIntensity = w.phase === 'won' ? 0 : 1.2 + warned * 2 + angry * 2;
     d.throat.emissiveIntensity = 0.5 + (g.attack === 'breath' ? (striking ? 3 : warned * 2.5) : 0);
@@ -435,7 +457,8 @@ export class SceneView {
     r.beak.rotation.x = -p.beak;
     r.tail.rotation.x = -p.lean * 0.4;
     const angry = g.enraged ? 0.5 + Math.sin(this.clock * 14) * 0.25 : 0;
-    r.skin.emissive.setHex(g.soakLeft > 0 ? 0x2a7fc0 : g.slowLeft > 0 ? 0x3f7fd0 : g.enraged ? 0x6a6a10 : 0xffffff);
+    r.skin.emissive.setHex(g.soakLeft > 0 ? 0x2a7fc0 : g.slowLeft > 0 ? 0x3f7fd0 : g.enraged ? 0x6a6a10 : this.hitColor);
+    this.tone(r.skin, g);
     r.skin.emissiveIntensity = Math.max(this.flinch * 0.6, g.soakLeft > 0 || g.slowLeft > 0 ? 0.4 : angry);
     r.eyes.emissiveIntensity = w.phase === 'won' ? 0 : 1.2 + warned * 2 + angry * 2;
     r.bolt.emissiveIntensity = 0.6 + Math.max(0, Math.sin(this.clock * 27)) * (1 + warned * 2);
