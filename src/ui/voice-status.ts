@@ -1,3 +1,4 @@
+import { mode } from './touch';
 import type { VoiceState } from '../voice/listener';
 import { el } from './dom';
 
@@ -24,7 +25,7 @@ export class VoiceStatus {
     this.bar.hidden = state !== 'loading';
     this.retry.hidden = state !== 'failed';
     this.text.textContent = state === 'failed' ? `Voice couldn’t load. ${detail} You can still draw your spells.`
-      : state === 'ready' ? 'Voice is ready. Hold E to chant.'
+      : state === 'ready' ? (mode.touch ? 'Voice is ready. Hold Chant.' : 'Voice is ready. Hold E to chant.')
       : state === 'loading' ? `${detail || 'Loading voice'}… You can draw spells now.` : detail;
   }
 }

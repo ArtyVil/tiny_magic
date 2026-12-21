@@ -1,3 +1,4 @@
+import { mode } from './touch';
 import { BOSSES } from '../game/bosses';
 import type { BossId } from '../game/elements';
 import type { CastScore, RetryReason } from '../casting/chant';
@@ -203,7 +204,7 @@ export class Hud {
     const { score, odds, outcome, kind, replaced } = result;
     if (score.kind === 'retry') {
       const lines = [RETRY_TEXT[score.reason], 'That try cost nothing.'];
-      if (retriesInRow >= 3) lines.push('Drawing may work better here. Hold the right mouse button and draw a rune.');
+      if (retriesInRow >= 3) lines.push('Drawing may work better here. '+(mode.touch?'Switch on Rune and draw with a finger.':'Hold the right mouse button and draw a rune.')+'');
       return this.note(...lines);
     }
     if (!odds || !outcome) return;
@@ -252,9 +253,10 @@ export class Hud {
     if (w.player.down) return 'You can’t cast while you are down';
     if (near && standing(w.player)) return `Stay close to ${near.name}`;
     if (waiting && recharging) return `${waiting.mix ? 'Changed spell' : nameOf(waiting.spell)} is next, when the staff has recharged`;
-    if (w.staff.length > 1) return 'Click to release the top one, Space to release both';
-    if (w.staff.length) return recharging ? 'Click to release. Staff is recharging…' : 'Click to release, or cast another to hold both';
-    return recharging ? 'Staff is recharging…' : 'Hold E to chant, or the right mouse button to draw';
+    const tap = mode.touch;
+    if (w.staff.length > 1) return tap ? 'Tap Cast to release the top one, Both to release both' : 'Click to release the top one, Space to release both';
+    if (w.staff.length) return recharging ? (tap ? 'Tap Cast to release. Staff is recharging…' : 'Click to release. Staff is recharging…') : tap ? 'Tap Cast to release, or cast another to hold both' : 'Click to release, or cast another to hold both';
+    return recharging ? 'Staff is recharging…' : tap ? 'Hold Chant to speak, or tap Rune and draw' : 'Hold E to chant, or the right mouse button to draw';
   }
 
   private showLessons() {

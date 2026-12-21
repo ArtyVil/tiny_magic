@@ -5,6 +5,7 @@ import { AFFINITY, BOSS_LIST, type BossId } from '../game/elements';
 import { LOADOUT_SIZE, MIX_IDS, MIX_NAMES, MIX_PAIRS, SPELLS, nameOf, type MixId, type SpellId } from '../spells';
 import { cssColor } from '../view/spell-colors';
 import { el, runeIcon } from './dom';
+import { mode } from './touch';
 import { MOUSE_RANGE, loadName, type Saved, type Settings } from './store';
 import { robeColor, waitingFor } from './team-hud';
 
@@ -178,7 +179,7 @@ export class Screens {
     const bar = (label: string, value: number, max: number, cls: string) => el('div', { class: `meter ${cls}` },
       el('span', {}, label), el('progress', { max, value: Math.max(0, Math.round(value)), 'aria-label': label }), el('b', {}, `${Math.max(0, Math.round(value))} / ${Math.round(max)}`));
     const time = `${Math.floor(s.seconds / 60)}:${String(Math.floor(s.seconds % 60)).padStart(2, '0')}`;
-    const keys: [string, string][] = [['W A S D', 'Move'], ['Shift', 'Dodge'], ['Hold E', 'Chant'], ['Hold right mouse', 'Draw a rune'], ['Click', 'Release one spell'], ['Space', 'Release both']];
+    const keys: [string, string][] = mode.touch ? [['Left stick', 'Move'], ['Drag right side', 'Look around'], ['Dodge', 'Dodge'], ['Hold Chant', 'Chant'], ['Rune, then drag', 'Draw a rune'], ['Cast', 'Release one spell'], ['Both', 'Release both']] : [['W A S D', 'Move'], ['Shift', 'Dodge'], ['Hold E', 'Chant'], ['Hold right mouse', 'Draw a rune'], ['Click', 'Release one spell'], ['Space', 'Release both']];
     this.show('pause', this.panel('Paused',
       el('div', { class: 'status', 'data-testid': 'pause-status' },
         el('div', { class: 'foe', style: `--spell:#${boss.glow.toString(16).padStart(6, '0')}` }, el('b', {}, boss.name), el('small', {}, `${s.practice ? 'Practice' : 'Fight'} · ${time}`)),
@@ -334,11 +335,14 @@ export class Screens {
     };
     const quality = el('select', {}, ...([['auto', 'Automatic'], [0, 'Lowest'], [1, 'Low'], [2, 'Medium'], [3, 'High']] as const)
       .map(([value, label]) => el('option', { value, selected: s.quality === value }, label)));
+    const touch = el('select', {}, ...([['auto', 'Automatic (phones)'], ['on', 'On'], ['off', 'Off']] as const)
+      .map(([value, label]) => el('option', { value, selected: s.touch === value }, label)));
+    touch.onchange = () => { s.touch = touch.value as Settings['touch']; changed(); };
     quality.onchange = () => { s.quality = quality.value === 'auto' ? 'auto' : (Number(quality.value) as Settings['quality']); changed(); };
     this.sub('settings', this.panel('Settings',
       row('Volume', 'volume', slider('volume', 0, 1)), row('Mouse speed', 'mouse', slider('mouse', ...MOUSE_RANGE)),
       row('Screen shake', 'shake', slider('shake', 0, 1)), row('Full-screen flashes', 'flashes', tick('flashes')),
-      row('Larger text', 'large', tick('largeText')), row('Graphics quality', 'quality', quality),
+      row('Larger text', 'large', tick('largeText')), row('Graphics quality', 'quality', quality), row('Touch controls', 'touch', touch),
       el('div', { class: 'row' }, button('Close', () => this.back(), true))));
   }
 

@@ -4,6 +4,7 @@ import { scoreChant, type CastScore } from './casting/chant';
 import { nextToCast } from './casting/waiting';
 import { scoreRune } from './casting/rune';
 import { Controls } from './controls';
+import { TouchPad, isTouchDevice, mode } from './ui/touch';
 import type { BossId } from './game/elements';
 import { cast, createWorld, step, type CastResult, type GameEvent, type Input, type World } from './game/world';
 import { Match, type Trouble } from './online/match';
@@ -55,6 +56,7 @@ const game = {
 };
 game.world.paused = true;
 
+const pad = new TouchPad(controls, { pause: () => controls.letGo(), book: () => controls.onBook() });
 const screens = new Screens({
   practise: () => begin('practice', game.world.golem?.boss),
   fight: () => begin('fight', game.world.golem?.boss),
@@ -70,7 +72,7 @@ const screens = new Screens({
   join, leave,
   ready: () => { game.match?.setReady(true); void resume(); },
 }, saved, SERVER !== '');
-document.querySelector('#ui')!.append(hud.root, screens.root, voice.root);
+document.querySelector('#ui')!.append(hud.root, pad.root, screens.root, voice.root);
 
 /** Opens the 3D view, or explains why the game can't run. */
 function openView() {
@@ -91,6 +93,7 @@ function applySettings(s: Settings) {
   quality = new QualityControl(2);
   setQuality(s.quality === 'auto' ? 2 : s.quality);
   document.documentElement.classList.toggle('large', s.largeText);
+  pad.enabled = s.touch === 'on' || (s.touch === 'auto' && isTouchDevice());
 }
 
 let shown = -1;
@@ -156,7 +159,7 @@ function backToTitle() {
   savePlace(null);
   fresh(createWorld('practice'));
   screens.title();
-  document.exitPointerLock();
+  controls.release();
 }
 
 async function resume() {
@@ -173,7 +176,7 @@ function stopFor(menu: () => void) {
   if (game.match) game.match.setReady(false); // a game with friends never stops
   else game.world.paused = true;
   menu();
-  document.exitPointerLock();
+  controls.release();
 }
 
 controls.onPause = () => {
@@ -194,7 +197,7 @@ controls.onStroke(stroke => submit(scoreRune(stroke, window.innerHeight, saved.l
 // Starting and stopping the microphone takes a moment, so they run strictly one after another.
 let microphone: Promise<unknown> = Promise.resolve();
 controls.onChant(() => {
-  const draw = 'Hold the right mouse button and draw a rune instead.';
+  const draw = mode.touch ? 'Switch on Rune and draw with a finger instead.' : 'Hold the right mouse button and draw a rune instead.';
   if (listener.state === 'loading') hud.note('Voice is still loading.', draw);
   else if (listener.state === 'failed') hud.note('Voice isn’t available.', draw);
   else if (!listener.microphone) stopFor(() => screens.microphone());
@@ -311,6 +314,7 @@ function frame(now: number) {
   last = now;
   const atTitle = !match && (screens.open === 'title' || screens.open === 'friends');
   hud.root.hidden = atTitle;
+  pad.root.hidden = !pad.enabled || screens.open !== null;
   voice.root.hidden = screens.open !== null && screens.open !== 'title' && screens.open !== 'pause' && screens.open !== 'lobby';
   view.draw(w, controls.aim, controls.pitch, dt);
   hud.update(w, controls.strokeSoFar(), dt, game.waiting, match && { code: match.code, ready: match.ready, starting: match.starting, lost: match.lost, project: (x, y, z) => view.project(x, y, z) });
