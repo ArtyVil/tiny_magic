@@ -13,6 +13,9 @@ import { WizardView } from './wizard-view';
 const CAMERA_BACK = 5.6, CAMERA_UP = 3.3, CAMERA_RIGHT = 1.1, CAMERA_TURN = Math.atan(CAMERA_RIGHT / 15);
 const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 
+/** How far the roc's wings are held above flat, before they beat. */
+const ROC_WINGS_UP = 0.45;
+
 /** How far the dragon tips back to stand on its hind legs. */
 const DRAGON_REAR = 0.5;
 
@@ -52,7 +55,7 @@ export class SceneView {
   private readonly breathMark: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private mood: BossId | null = null;
   private markBoss: BossId = 'golem';
-  private dragonPose = { neck: 0.1, jaw: 0.05, wing: 0.35, lean: 0, drop: 0, twist: 0, roll: 0 };
+  private dragonPose = { neck: 0.1, jaw: 0.35, wing: 0.35, lean: 0, drop: 0, twist: 0, roll: 0 };
   private readonly rocks = new THREE.InstancedMesh(boulder(0.55, 0.35, 21), flat(COLORS.rock), 8);
   /** What each boss throws besides rocks: fireballs, shards of ice and crackling feathers. */
   private readonly shots: Record<'fire' | 'ice' | 'feather', THREE.InstancedMesh> = {
@@ -89,7 +92,8 @@ export class SceneView {
     this.slamMark.geometry = new THREE.RingGeometry(slamRadius('golem') - 0.25, slamRadius('golem'), 48).rotateX(-Math.PI / 2);
     this.breathMark = mark();
     this.breathMark.geometry = this.fan('dragon');
-    this.dragon.body.scale.setScalar(0.95);
+    this.dragon.body.scale.setScalar(0.7);
+    this.roc.body.scale.setScalar(0.75);
     this.dragon.body.visible = this.titan.body.visible = this.roc.body.visible = false;
     this.chargeMark = mark();
     this.chargeMark.geometry = new THREE.PlaneGeometry(GOLEM_BODY * 2, 14).rotateX(-Math.PI / 2).translate(0, 0, -7);
@@ -297,7 +301,7 @@ export class SceneView {
     this.last.gx = g.x;
     this.last.gz = g.z;
     const stride = Math.min(1, speed / 3) * Math.sin(this.clock * (speed > 6 ? 14 : 5)), flap = Math.sin(this.clock * 1.7) * 0.12;
-    const to = { neck: 0.12 + Math.sin(this.clock * 1.1) * 0.05, jaw: 0.06, wing: 0.35 + flap, lean: 0, drop: 0, twist: 0, roll: 0 };
+    const to = { neck: 0.12 + Math.sin(this.clock * 1.1) * 0.05, jaw: 0.35, wing: 0.35 + flap, lean: 0, drop: 0, twist: 0, roll: 0 };
     const striking = g.state === 'attack', warning = g.state === 'warn';
     if (w.phase === 'won') Object.assign(to, { neck: -0.5, jaw: 0.5, wing: -0.2, lean: 0.25, drop: 1.1, roll: 1.25 });
     else if (g.state === 'held') Object.assign(to, { neck: 0.3 + Math.sin(this.clock * 12) * 0.2, jaw: 0.6, wing: 1 + Math.sin(this.clock * 14) * 0.3, lean: Math.sin(this.clock * 9) * 0.2 });
@@ -391,7 +395,7 @@ export class SceneView {
     r.body.rotation.set(0, -g.angle, p.roll);
     r.torso.position.y = 3.2 + p.lift;
     r.torso.rotation.x = p.lean + this.flinch * 0.2;
-    r.wings.forEach((wing, i) => { wing.rotation.z = (i ? 1 : -1) * p.flap; });
+    r.wings.forEach((wing, i) => { wing.rotation.z = (i ? 1 : -1) * (p.flap + ROC_WINGS_UP); }); // held up and swept back, so they show from the ground
     r.beak.rotation.x = -p.beak;
     r.tail.rotation.x = -p.lean * 0.4;
     const angry = g.enraged ? 0.5 + Math.sin(this.clock * 14) * 0.25 : 0;

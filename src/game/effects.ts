@@ -1,5 +1,5 @@
-import type { SpellKind } from '../spells';
-import { ahead, angleTo, distance, hurtGolem, interrupt, pushGolem, turnBetween } from './combat';
+import { SPELLS, mixOf, type SpellId, type SpellKind } from '../spells';
+import { ahead, angleTo, distance, hurtGolem, interrupt, pushGolem, standing, turnBetween } from './combat';
 import { GOLEM_BODY } from './golem';
 import { ARENA_RADIUS, keepInside, type Player, type World } from './world';
 
@@ -31,6 +31,10 @@ const FIRE_SPEED = 16, EXPLOSION_SECONDS = 0.6, BURN_SECONDS = 3, BURN_DAMAGE = 
 /** A soaked boss is slowed this much longer. */
 const SOAKED_FROST = 1.5;
 const SLOW_SECONDS = 4, CASTING_RANGE = 14, DEFAULT_REACH = 8, AIM_HELP = Math.PI / 9;
+/** Wind's chip damage: it mostly shoves, but a boss weak to it feels it. */
+export const WIND_DAMAGE = 4;
+/** Team combos: how long after one release another may join it, how near they must land, and the bonus for working together. */
+export const COMBO_WINDOW = 1.2, COMBO_RADIUS = 4.5, COMBO_BONUS = 1.25, COMBO_MAX_POWER = 1.5, COMBO_AIM = Math.PI / 6;
 const STRIKES = 4, STRIKE_GAP = 0.8, SOAK_SECONDS = 5, SPOUT_SPEED = 3.5;
 const HAILSTONES = 6, HAIL_SECONDS = 2, WHIRL_SPEED = 4, TORNADO_SPEED = 4, HOLD_SECONDS = 1;
 const DUMMY_RECOVERS_AFTER = 2;
@@ -40,10 +44,35 @@ type NewEffect = Pick<Effect, 'kind' | 'x' | 'z' | 'angle' | 'power' | 'size' | 
 /** Sends a held spell out along `aim`: the oldest one, unless another is given. */
 export function release(w: World, aim: number, spell = w.staff[0], p = w.player): void {
   if (!spell) return;
-  const { kind, power, size } = spell;
   p.staff = p.staff.filter(s => s !== spell);
+  w.recent = w.recent.filter(r => w.time - r.time <= COMBO_WINDOW);
+  const mine = ELEMENTS.has(spell.kind) ? landing(w, aim, p) : null;
+  const partner = mine && w.recent.find(r => r.by !== p.id && r.kind !== spell.kind && distance(r, mine) <= COMBO_RADIUS && standing(w.players.find(q => q.id === r.by)!));
+  if (!partner || !mine) {
+    const effect = send(w, spell.kind, spell.power, spell.size, aim, p);
+    if (mine) w.recent.push({ kind: spell.kind, by: p.id, x: mine.x, z: mine.z, time: w.time, power: spell.power, size: spell.size, effect: effect.id });
+    return;
+  }
+  // Two wizards' different elements landing together make a mixed spell, and a stronger one than either alone.
+  w.recent = w.recent.filter(r => r !== partner);
+  w.effects = w.effects.filter(e => e.id !== partner.effect);
+  const kind = mixOf(partner.kind as SpellId, spell.kind as SpellId);
+  send(w, kind, Math.min(COMBO_MAX_POWER, ((partner.power + spell.power) / 2) * COMBO_BONUS), Math.max(partner.size, spell.size), aim, p);
+  w.events.push({ type: 'combo', kind, by: p.id, with: partner.by });
+}
+
+/** Puts a spell where its kind goes: a long way off, in a wall ahead, or where the caster stands. */
+function send(w: World, kind: SpellKind, power: number, size: number, aim: number, p: Player): Effect {
   const at = AT_A_DISTANCE.has(kind) ? target(w, aim, p) : kind.endsWith('wall') ? ahead(p, aim, WALL_AHEAD) : p;
-  begin(w, { kind, power, size, angle: aim, x: at.x, z: at.z, by: p.id });
+  return begin(w, { kind, power, size, angle: aim, x: at.x, z: at.z, by: p.id });
+}
+
+const ELEMENTS: ReadonlySet<SpellKind> = new Set(SPELLS.map(s => s.id));
+/** Where a single element lands: on the boss if it points roughly at it, and otherwise a fixed way ahead. */
+function landing(w: World, aim: number, p: Player): { x: number; z: number } {
+  const g = w.golem;
+  if (g && distance(p, g) <= CASTING_RANGE && turnBetween(angleTo(p, g), aim) <= COMBO_AIM) return { x: g.x, z: g.z };
+  return ahead(p, aim, DEFAULT_REACH);
 }
 
 /** A spell that goes wrong and goes off where its caster stands. */
@@ -80,6 +109,7 @@ function begin(w: World, e: NewEffect): Effect {
     case 'wind':
       if (inCone(w, effect, 8 * size, 60)) {
         if (w.golem!.attack === 'throw' && w.golem!.state === 'warn') interrupt(w);
+        hurtGolem(w, WIND_DAMAGE * power, 'wind', false, e.by);
         pushGolem(w, effect, 5 * power);
       }
       break;
@@ -256,7 +286,7 @@ function move(w: World, e: Effect, before: number, dt: number) {
       while (e.stage < STRIKES && e.age >= (e.stage + 1) * STRIKE_GAP) {
         e.stage++;
         w.events.push({ type: 'explode', kind: 'thunderstorm', x: e.x, z: e.z });
-        if (toGolem(w, e) <= STORM_RADIUS * e.size) hurtGolem(w, 9 * e.power, 'thunderstorm', false, e.by);
+        if (toGolem(w, e) <= STORM_RADIUS * e.size) hurtGolem(w, 6 * e.power, 'thunderstorm', false, e.by);
       }
       break;
     case 'tornado': {

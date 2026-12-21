@@ -286,7 +286,7 @@ function playEvents(events: GameEvent[]) {
     }
     if (e.who !== undefined && e.who !== me && !SHARED.has(e.type)) continue;
     if (e.type === 'warn' && world.golem && world.golem.boss !== 'golem') playSound('roar');
-    else if (e.type === 'release') playSound(e.kind as SoundName);
+    else if (e.type === 'release' || e.type === 'combo') playSound(e.kind as SoundName);
     else if (e.type === 'golem-hit' && !e.steady) playSound('thud');
     else if (SOUND_OF[e.type]) playSound(SOUND_OF[e.type]);
   }

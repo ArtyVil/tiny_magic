@@ -284,6 +284,7 @@ export class Screens {
     body.append(
       el('h3', {}, `Changed spells, ${found.length} of ${MIX_IDS.length} found`),
       el('p', {}, 'Swap a word for one from another spell, and the two may mix. You can only mix two elements you are carrying.'),
+      el('p', {}, 'With friends, two wizards who release different elements at the boss within about a second of each other make the mixed spell together, and it is stronger than either alone. Neither needs to carry both elements.'),
       el('ul', { class: 'book' }, ...MIX_IDS.map(m => {
         const can = MIX_PAIRS[m].every(id => loadout.includes(id));
         return found.includes(m)

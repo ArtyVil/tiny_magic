@@ -54,7 +54,10 @@ export interface World {
   golem: Golem | null; effects: Effect[]; rocks: Rock[]; nextId: number;
   /** What has happened since the last step. step() hands these over and clears them. */
   events: GameEvent[];
+  /** Single-element spells released a moment ago, which another wizard's different element can still join. */
+  recent: Recent[];
 }
+export interface Recent { kind: SpellKind; by: number; x: number; z: number; time: number; power: number; size: number; effect: number }
 export type GameEvent = { type: string; [k: string]: unknown };
 
 export function createWorld(phase: 'practice' | 'fight', boss: BossId = 'golem'): World {
@@ -67,7 +70,7 @@ export function createTeamWorld(phase: 'practice' | 'fight', team: Who[], boss: 
 
 function newWorld(phase: 'practice' | 'fight', players: Player[], online: boolean, boss: BossId = 'golem'): World {
   return {
-    time: 0, phase, paused: false, effects: [], rocks: [], nextId: 1, events: [], online, blows: [],
+    time: 0, phase, paused: false, effects: [], rocks: [], nextId: 1, events: [], recent: [], online, blows: [],
     golem: createGolem(phase === 'practice', players.length, boss),
     players, me: 1,
     get player() { return this.players.find(p => p.id === this.me)!; },

@@ -25,6 +25,10 @@ Each boss has its own sky, look and attacks, and every one has a warning of at l
 
 Lightning, wind or Surf stops any breath while it builds. A boss becomes enraged at half health.
 
+Every element does something to every boss. Wind chips for 4 and a Shield throws 5 back each time it blocks an attack, both scaled by the boss's weakness, so a boss that is weak to wind or stone really is. Changed spells average their two elements.
+
+**Team combos.** With friends, if two wizards release different single elements at the boss within about 1.2 seconds of each other, they merge into the changed spell of those two elements (fire and water make a geyser, storm and water a thunderstorm, and so on, all fifteen pairs) with 25% more power than the two average. Neither wizard needs to carry both elements, and the game says who made it.
+
 ## Run it
 
 You need [Node.js](https://nodejs.org) 22 or newer.

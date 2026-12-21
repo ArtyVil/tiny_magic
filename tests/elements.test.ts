@@ -104,7 +104,7 @@ test('water is the dragon’s answer: it puts out the breath that is building', 
 });
 
 test.each([
-  ['geyser', 18 * 1.075], ['glacier', 6 * 0.825], ['thunderstorm', 9 * 1.075 * 1.5 * 4], // the rain soaks it before each strike ['mudpit', 0], ['waterspout', 0],
+  ['geyser', 18 * 1.075], ['glacier', 6 * 0.825], ['thunderstorm', 6 * 1.075 * 1.5 * 4], // the rain soaks it before each strike ['mudpit', 0], ['waterspout', 0],
 ] as const)('the new mix %s works on a golem in front of it', (kind, damage) => {
   const w = arena('golem', 6);
   use(w, kind);

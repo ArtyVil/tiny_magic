@@ -6,7 +6,7 @@ import type { Point } from '../casting/rune';
 import { distance, standing } from '../game/combat';
 import { GOLEM_HEALTH } from '../game/golem';
 import { HELP_RANGE, PLAYER_HEALTH, READY_SECONDS, STAFF_SLOTS, type CastResult, type GameEvent, type World } from '../game/world';
-import { DEFAULT_LOADOUT, SPELLS, nameOf, type SpellId } from '../spells';
+import { DEFAULT_LOADOUT, SPELLS, nameOf, type SpellId, type SpellKind } from '../spells';
 import { cssColor } from '../view/spell-colors';
 import { el, runeIcon } from './dom';
 import { TeamHud, type Team } from './team-hud';
@@ -154,6 +154,10 @@ export class Hud {
   react(events: GameEvent[], w: World): void {
     for (const e of events) {
       if (e.type === 'down' || e.type === 'revived') this.news(e, w);
+      if (e.type === 'combo') {
+        const name = (id: unknown) => w.players.find(p => p.id === id)?.name || 'A friend';
+        this.note(`Team combo! ${nameOf(e.kind as SpellKind)}, from ${name(e.with)} and ${name(e.by)}`);
+      }
       if (e.who !== undefined && e.who !== w.me) continue; // it happened to a friend
       if (e.type === 'player-hit') this.flashLeft = 1;
       if (e.type === 'golem-hit' && !e.steady && this.castLeft <= 1 && (e.scale as number) !== 1) this.note((e.scale as number) > 1 ? 'Weak to that! Extra damage' : 'It resists that element');

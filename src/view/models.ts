@@ -238,13 +238,13 @@ export interface DragonModel {
  */
 export function makeDragon(): DragonModel {
   const body = new THREE.Group(), torso = new THREE.Group();
-  const skin = flat(0xc02a1c), deep = flat(0x6e1812), cream = flat(0xe6d2a8), claw = flat(0xf0e4c8), hornMat = flat(0x2c1a14);
+  const skin = flat(0xc02a1c), deep = flat(0x6e1812), cream = flat(0xf2d9a2, 0.35), claw = flat(0xf0e4c8), hornMat = flat(0x2c1a14);
   const eyes = flat(0xffc83a, 1), throat = flat(0xff5a14, 0.7), glowTip = flat(0xff8a2a, 0.9);
   torso.position.y = 2.5;
 
   // Chest and belly: a big red barrel with a pale underside that shows in front, banded like the picture.
-  torso.add(mesh(new THREE.IcosahedronGeometry(1, 1).scale(1.15, 1.05, 1.7), skin, 0, 0.6, 0));
-  torso.add(mesh(new THREE.IcosahedronGeometry(1, 1).scale(0.8, 0.95, 1.5), cream, 0, 0.45, -0.5));
+  torso.add(mesh(new THREE.IcosahedronGeometry(1, 1).scale(1.4, 1.3, 1.7), skin, 0, 0.6, 0));
+  torso.add(mesh(new THREE.IcosahedronGeometry(1, 1).scale(1.0, 1.15, 1.5), cream, 0, 0.45, -0.55));
   for (let i = 0; i < 6; i++) torso.add(mesh(new THREE.TorusGeometry(0.62 - i * 0.02, 0.035, 4, 14, Math.PI).rotateY(Math.PI / 2).rotateX(Math.PI / 2).scale(1, 1, 1), deep, 0, 0.1 + i * 0.12, -1.0 + i * 0.1));
   torso.add(mesh(new THREE.IcosahedronGeometry(0.9, 1).scale(1.0, 0.9, 1.3), skin, 0, 0.2, 1.15)); // hips
 
@@ -252,11 +252,11 @@ export function makeDragon(): DragonModel {
   const neck = new THREE.Group();
   neck.position.set(0, 1.3, -1.1);
   let link: THREE.Group = neck;
-  for (let i = 0; i < 5; i++) {
-    const next = new THREE.Group(), r = 0.48 - i * 0.05;
-    next.position.set(0, i ? 0.62 : 0, 0);
-    next.rotation.x = [-0.5, -0.3, -0.2, 0.15, 0.25][i]; // up, leaning toward you, then the head curls back to roar
-    next.add(mesh(new THREE.CylinderGeometry(r * 0.9, r, 0.75, 7).translate(0, 0.3, 0), i % 2 ? deep : skin));
+  for (let i = 0; i < 6; i++) {
+    const next = new THREE.Group(), r = 0.64 - i * 0.06;
+    next.position.set(0, i ? 0.78 : 0, 0);
+    next.rotation.x = [-0.5, -0.35, -0.15, 0.05, 0.2, 0.3][i]; // up, leaning toward you, then the head curls back to roar
+    next.add(mesh(new THREE.CylinderGeometry(r * 0.9, r, 0.9, 8).translate(0, 0.35, 0), i % 2 ? deep : skin));
     next.add(mesh(new THREE.IcosahedronGeometry(r * 0.75, 0).scale(1, 0.55, 1), cream, 0, 0.2, -r * 0.7)); // pale throat plates
     const crest = mesh(new THREE.ConeGeometry(0.1, 0.45, 4), i % 2 ? glowTip : deep, 0, 0.35, r * 0.85);
     crest.rotation.x = 0.5;
@@ -268,7 +268,7 @@ export function makeDragon(): DragonModel {
   const head = new THREE.Group();
   head.position.set(0, 0.7, 0);
   head.rotation.x = -0.05;
-  head.scale.setScalar(1.5);
+  head.scale.setScalar(2.1);
   link.add(head);
   head.add(mesh(new THREE.IcosahedronGeometry(0.5, 1).scale(0.9, 0.8, 1.3), skin, 0, 0, 0));
   head.add(mesh(new THREE.ConeGeometry(0.34, 1.5, 5).rotateX(-Math.PI / 2).translate(0, -0.03, -1.05), skin));
@@ -289,10 +289,11 @@ export function makeDragon(): DragonModel {
     }
     head.add(mesh(new THREE.ConeGeometry(0.045, 0.2, 4).rotateX(Math.PI), claw, side * 0.17, -0.17, -1.35)); // fangs
   }
-  const jaw = new THREE.Group();
+  const jaw = new THREE.Group(); // the glowing ember in its mouth is added below
   jaw.position.set(0, -0.12, -0.15);
   jaw.add(mesh(new THREE.ConeGeometry(0.27, 1.25, 5).rotateX(-Math.PI / 2).translate(0, -0.1, -0.7), deep));
   jaw.add(mesh(new THREE.BoxGeometry(0.28, 0.05, 1.3), throat, 0, 0.0, -0.75)); // the glow of the throat
+  jaw.add(mesh(new THREE.IcosahedronGeometry(0.2, 0).scale(1, 0.7, 1.8), throat, 0, 0.12, -0.8));
   const tongue = mesh(new THREE.BoxGeometry(0.1, 0.03, 0.9), flat(0xe0382a, 0.4), 0, 0.02, -1.5);
   tongue.rotation.x = 0.2;
   jaw.add(tongue);
@@ -345,8 +346,8 @@ export function makeDragon(): DragonModel {
     g.add(membrane, bone([0, 0], [2.2, 2.0], 0.16, skin), bone([2.2, 2.0], tips[0], 0.1, skin));
     for (const tip of tips) g.add(bone([2.2, 2.0], tip, 0.07, deep));
     g.add(mesh(new THREE.ConeGeometry(0.1, 0.5, 4), claw, 2.2, 2.2, 0)); // the claw on the wing's elbow
-    g.scale.x = side;
-    g.position.set(side * 0.7, 1.35, -0.1);
+    g.scale.set(side * 1.35, 1.35, 1.35);
+    g.position.set(side * 0.9, 1.6, -0.1);
     torso.add(g);
     return g;
   };
@@ -422,76 +423,111 @@ export interface RocModel {
   body: THREE.Group; torso: THREE.Group; head: THREE.Group; beak: THREE.Group; wings: [THREE.Group, THREE.Group]; tail: THREE.Group;
   skin: THREE.MeshLambertMaterial; eyes: THREE.MeshLambertMaterial; mouth: THREE.PointLight; bolt: THREE.MeshLambertMaterial;
 }
-/** The storm roc: a huge slate-blue bird with a hooked golden beak, crackling feathers and talons. About 8 units across the wings, facing -z. */
+/**
+ * The storm roc, after a flying pterosaur-like monster: huge, pointed wings that sweep back from the shoulders to tips far behind it,
+ * a ribbed neck and chest, a head with a long beak and a pair of horns swept back, tucked legs and a short tail.
+ * About 16 units across the wings, facing -z. Lightning crackles along the wings.
+ */
 export function makeRoc(): RocModel {
   const body = new THREE.Group(), torso = new THREE.Group();
-  const skin = flat(0x34406a), pale = flat(0x9fb0de), deep = flat(0x1d2547), gold = flat(0xf2c040), claw = flat(0xf4e6b8);
+  const skin = flat(0x4d4a44), rib = flat(0x8a826c), deep = flat(0x2a2a30), beakMat = flat(0xc9a24a), claw = flat(0xe9dfc0), horn = flat(0x3a352e);
   const eyes = flat(0xffe45c, 1), bolt = flat(0xfff27a, 1);
   torso.position.y = 3.2;
-  torso.add(mesh(new THREE.IcosahedronGeometry(1, 1).scale(0.95, 0.95, 1.6), skin, 0, 0, 0));
-  torso.add(mesh(new THREE.IcosahedronGeometry(1, 1).scale(0.7, 0.7, 1.2), pale, 0, -0.2, -0.35)); // pale chest
-  for (let i = 0; i < 4; i++) { // a lightning streak down each side of the back
-    const z = -0.8 + i * 0.5, streak = mesh(new THREE.BoxGeometry(0.06, 0.06, 0.45), bolt, (i % 2 ? 1 : -1) * 0.22, 0.95, z);
-    streak.rotation.y = (i % 2 ? 1 : -1) * 0.5;
-    torso.add(streak);
+
+  // A long body that leans forward, with a ribbed chest: rings stepping down the front, like the bands on the creature it is drawn after.
+  torso.add(mesh(new THREE.IcosahedronGeometry(1, 1).scale(0.95, 0.85, 2.0), skin, 0, 0, 0.3));
+  torso.add(mesh(new THREE.IcosahedronGeometry(1, 1).scale(0.7, 0.6, 1.6), rib, 0, -0.3, -0.1));
+  for (let i = 0; i < 7; i++) {
+    const ring = mesh(new THREE.TorusGeometry(0.78 - Math.abs(i - 3) * 0.07, 0.07, 5, 12, Math.PI).rotateZ(Math.PI).rotateY(Math.PI / 2), i % 2 ? deep : rib, 0, -0.15, -1.1 + i * 0.38);
+    torso.add(ring);
+  }
+  // The neck: ribbed links that rise and curve forward to the head.
+  const neck = new THREE.Group();
+  neck.position.set(0, 0.25, -1.5);
+  let link: THREE.Group = neck;
+  for (let i = 0; i < 4; i++) {
+    const next = new THREE.Group(), r = 0.5 - i * 0.06;
+    next.position.set(0, 0, i ? -0.55 : 0);
+    next.rotation.x = [0.35, 0.3, 0.1, -0.25][i];
+    next.add(mesh(new THREE.CylinderGeometry(r * 0.85, r, 0.7, 8).rotateX(Math.PI / 2).translate(0, 0, -0.25), i % 2 ? rib : skin));
+    next.add(mesh(new THREE.TorusGeometry(r * 0.95, 0.05, 4, 10).translate(0, 0, -0.4), deep));
+    link.add(next);
+    link = next;
   }
   const head = new THREE.Group();
-  head.position.set(0, 0.7, -1.4);
-  head.add(mesh(new THREE.IcosahedronGeometry(0.5, 1).scale(0.9, 0.95, 1.1), skin, 0, 0, 0));
-  const upper = mesh(new THREE.ConeGeometry(0.28, 1.0, 5).rotateX(-Math.PI / 2).translate(0, -0.05, -0.8), gold);
-  const hook = mesh(new THREE.ConeGeometry(0.17, 0.5, 4), gold, 0, -0.28, -1.28);
-  hook.rotation.x = Math.PI + 0.3;
-  head.add(upper, hook);
-  const beak = new THREE.Group();
-  beak.position.set(0, -0.15, -0.3);
-  beak.add(mesh(new THREE.ConeGeometry(0.2, 0.8, 5).rotateX(-Math.PI / 2).translate(0, -0.05, -0.5), gold));
-  head.add(beak);
+  head.position.set(0, 0.1, -0.7);
+  link.add(head);
+  head.add(mesh(new THREE.IcosahedronGeometry(0.5, 1).scale(0.9, 0.9, 1.2), skin, 0, 0, 0));
+  head.add(mesh(new THREE.ConeGeometry(0.3, 1.5, 5).rotateX(-Math.PI / 2).translate(0, -0.05, -1.0), beakMat)); // the long beak
   for (const side of [-1, 1]) {
-    const eye = mesh(new THREE.BoxGeometry(0.15, 0.07, 0.2), eyes, side * 0.3, 0.14, -0.3);
-    eye.rotation.z = side * -0.45;
+    const eye = mesh(new THREE.BoxGeometry(0.14, 0.07, 0.2), eyes, side * 0.32, 0.14, -0.35);
+    eye.rotation.z = side * -0.5;
     head.add(eye);
+    const h = mesh(new THREE.ConeGeometry(0.1, 1.5, 5), horn, side * 0.18, 0.55, 0.5); // a horn swept back from each side of the crown
+    h.rotation.set(1.25, 0, side * 0.35);
+    head.add(h);
+    head.add(mesh(new THREE.ConeGeometry(0.07, 0.8, 4), horn, side * 0.3, 0.3, 0.55).rotateX(1.45));
   }
-  for (let i = 0; i < 4; i++) { // a spiky crest of feathers
-    const f = mesh(new THREE.ConeGeometry(0.08, 0.7 - i * 0.1, 4), i % 2 ? bolt : deep, 0, 0.5 - i * 0.06, 0.15 + i * 0.14);
-    f.rotation.x = 0.7 + i * 0.12;
-    head.add(f);
-  }
+  const beak = new THREE.Group(); // the lower beak, which opens
+  beak.position.set(0, -0.2, -0.35);
+  beak.add(mesh(new THREE.ConeGeometry(0.2, 1.1, 5).rotateX(-Math.PI / 2).translate(0, -0.03, -0.6), beakMat));
+  head.add(beak);
   const mouth = new THREE.PointLight(0xffe45c, 0, 16, 1.3);
-  mouth.position.set(0, 0, -1.3);
+  mouth.position.set(0, 0, -1.7);
   head.add(mouth);
-  torso.add(head);
+  torso.add(neck);
 
+  // Wings: a big arched leading edge sweeps out and back to a long point, and the trailing edge scallops back to the tail.
   const wing = (side: number) => {
-    const g = new THREE.Group(), shape = new THREE.Shape();
-    const pts: [number, number][] = [[0, 0], [1, 0.9], [3, 1.4], [5.6, 1.3], [5.2, 0.7], [6.4, 0.3], [5.0, -0.1], [5.7, -0.9], [4.2, -0.8], [4.4, -1.6], [3, -1.0], [2.5, -1.7], [1.4, -0.9], [0.6, -0.9]];
-    shape.moveTo(...pts[0]);
-    for (const p of pts.slice(1)) shape.lineTo(...p);
+    const g = new THREE.Group(), flat2d = new THREE.Group(), shape = new THREE.Shape();
+    shape.moveTo(0, 0);
+    shape.quadraticCurveTo(3, -1.4, 6.2, -0.2); // the leading edge arches forward
+    shape.quadraticCurveTo(9.5, 1.2, 10.4, 5.2); // and sweeps back to the tip
+    shape.quadraticCurveTo(8.2, 4.0, 7.6, 4.9);  // the trailing edge, in three scallops
+    shape.quadraticCurveTo(6.0, 3.4, 5.0, 4.9);
+    shape.quadraticCurveTo(3.6, 3.7, 2.6, 5.0);
+    shape.quadraticCurveTo(1.2, 4.2, 0.4, 4.6);
     shape.closePath();
-    g.add(new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshLambertMaterial({ color: 0x2c3868, emissive: 0x3a4a9a, emissiveIntensity: 0.5, side: THREE.DoubleSide, flatShading: true })));
-    g.add(bone([0, 0], [3, 1.4], 0.15, deep), bone([3, 1.4], [5.6, 1.3], 0.09, deep));
-    for (const [x, y] of [[3.6, 0.9], [4.6, 0.2], [4.2, -0.6]] as const) g.add(mesh(new THREE.BoxGeometry(0.5, 0.05, 0.05), bolt, x, y, 0.03).rotateZ(0.4)); // sparks along the feathers
+    const membrane = new THREE.Mesh(new THREE.ShapeGeometry(shape, 12), new THREE.MeshLambertMaterial({ color: 0x484c5a, emissive: 0x2a3a8a, emissiveIntensity: 0.3, side: THREE.DoubleSide, flatShading: true }));
+    membrane.castShadow = true;
+    flat2d.add(membrane);
+    const arm = (a: [number, number], b: [number, number], r: number, m: THREE.Material) => {
+      const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy), bone2 = mesh(new THREE.CylinderGeometry(r * 0.6, r, len, 5), m, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0.02);
+      bone2.rotation.z = Math.atan2(dy, dx) - Math.PI / 2;
+      return bone2;
+    };
+    flat2d.add(arm([0, 0], [3.1, -0.9], 0.2, deep), arm([3.1, -0.9], [6.2, -0.2], 0.14, deep), arm([6.2, -0.2], [10.4, 5.2], 0.09, deep));
+    for (const tip of [[7.6, 4.9], [5.0, 4.9], [2.6, 5.0]] as const) flat2d.add(arm([6.2, -0.2], [tip[0], tip[1]], 0.05, rib)); // finger ribs
+    for (const [x, y, a] of [[4.2, 0.9, 0.9], [6.4, 2.2, 1.1], [8.2, 3.3, 1.2]] as const) { // lightning crackling across the wing
+      const b = mesh(new THREE.BoxGeometry(0.9, 0.06, 0.06), bolt, x, y, 0.05);
+      b.rotation.z = a;
+      flat2d.add(b);
+    }
+    flat2d.rotation.x = Math.PI / 2; // lay it flat, so the sweep runs backward and not up
+    g.add(flat2d);
     g.scale.x = side;
-    g.position.set(side * 0.7, 0.55, -0.2);
+    g.position.set(side * 0.8, 0.35, -0.9);
     torso.add(g);
     return g;
   };
   const wings: [THREE.Group, THREE.Group] = [wing(-1), wing(1)];
 
   const tail = new THREE.Group();
-  tail.position.set(0, 0, 1.5);
-  for (let i = -2; i <= 2; i++) {
-    const f = mesh(new THREE.ConeGeometry(0.2, 2.4 - Math.abs(i) * 0.3, 4).rotateX(Math.PI / 2), i % 2 ? deep : skin, i * 0.28, -0.05, 1.1);
-    f.rotation.y = i * 0.18;
+  tail.position.set(0, 0, 2.2);
+  for (let i = -1; i <= 1; i++) {
+    const f = mesh(new THREE.ConeGeometry(0.22, 1.8 - Math.abs(i) * 0.3, 4).rotateX(Math.PI / 2), i ? deep : skin, i * 0.3, -0.05, 0.8);
+    f.rotation.y = i * 0.25;
     tail.add(f);
   }
   torso.add(tail);
-  for (const side of [-1, 1]) { // talons hang below
+  for (const side of [-1, 1]) { // legs tucked up and back, with big talons
     const g = new THREE.Group();
-    g.position.set(side * 0.5, -0.8, 0.4);
-    g.add(mesh(new THREE.CylinderGeometry(0.1, 0.14, 0.9, 5), gold, 0, -0.3, 0));
+    g.position.set(side * 0.5, -0.55, 1.4);
+    g.rotation.x = 0.5;
+    g.add(mesh(new THREE.CylinderGeometry(0.12, 0.2, 1.0, 5), skin, 0, -0.4, 0));
     for (const dx of [-0.16, 0, 0.16]) {
-      const c = mesh(new THREE.ConeGeometry(0.05, 0.4, 4), claw, dx, -0.85, -0.1);
-      c.rotation.x = -0.5;
+      const c = mesh(new THREE.ConeGeometry(0.06, 0.5, 4), claw, dx, -1.0, -0.15);
+      c.rotation.x = -0.6;
       g.add(c);
     }
     torso.add(g);

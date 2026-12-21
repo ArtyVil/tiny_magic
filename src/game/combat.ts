@@ -7,6 +7,8 @@ interface Spot { x: number; z: number }
 
 const SHIELD_HALF_ANGLE = Math.PI / 3;
 const STAGGER_SECONDS = 1.2;
+/** What a Shield throws back at the boss each time it stops an attack, before the boss's weakness to stone. */
+export const SHIELD_REBOUND = 5;
 /** Lightning hits a soaked boss this much harder. */
 export const SOAKED_LIGHTNING = 1.5;
 /** How long a blow waits online, to make up for the time messages take. */
@@ -36,6 +38,7 @@ export function hitPlayer(w: World, amount: number, from: Spot, p = w.player): v
 function avoided(w: World, from: Spot, p: Player): boolean {
   const how = p.dodge.left > 0 ? 'dodged' : blocked(w, from, p) ? 'blocked' : null;
   if (how) w.events.push({ type: how, who: p.id });
+  if (how === 'blocked') hurtGolem(w, SHIELD_REBOUND, 'stone', false, p.id); // so a boss weak to stone really is
   return how !== null;
 }
 
