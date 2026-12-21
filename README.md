@@ -75,11 +75,7 @@ npx wrangler login
 npx wrangler deploy --config server/wrangler.jsonc
 ```
 
-Then build the game with the address it prints, starting with `wss://`, in a file called `.env.production.local`:
-
-```
-VITE_MATCH_SERVER=wss://tiny-magic-server.YOUR-NAME.workers.dev
-```
+Then put the address it prints, starting with `wss://`, in `.env.production`, and build the game again. The published game uses `wss://tiny-magic-server.tiny-magic-ashen.workers.dev`.
 
 ## Test it
 
