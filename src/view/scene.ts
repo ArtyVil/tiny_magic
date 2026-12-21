@@ -5,7 +5,7 @@ import type { BossId } from '../game/elements';
 import { BOSSES } from '../game/bosses';
 import { MARK_RADIUS, MARK_WARNING } from '../game/mechanics';
 import { GOLEM_BODY, WARNING, breathOf, slamRadius, type Rock } from '../game/golem';
-import { COLORS, boulder, flat, makeDragon, makeDummy, makeGolem, makeIsland, makeRoc, makeSky, makeTitan, DRAGON_HEIGHT, DRAGON_NECK } from './models';
+import { COLORS, boulder, flat, makeDragon, makeDummy, makeGolem, makeIsland, makeRoc, makeSky, makeTitan } from './models';
 import type { Quality } from './quality';
 import { SpellView } from './spell-view';
 import { colorOf } from './spell-colors';
@@ -24,10 +24,6 @@ const HURT_TONE: Record<BossId, THREE.Color> = {
 /** How far the roc's wings are held above flat, before they beat. */
 const ROC_WINGS_UP = 0.45;
 
-/** How far the dragon tips back to stand on its hind legs. */
-const DRAGON_REAR = 0;
-/** How much of the neck's lift each link takes, from the body up. */
-const NECK_SHARE = [0.3, 0.25, 0.2, 0.1, 0.1, 0.05];
 
 /** The sky and light for each boss's fight. */
 const MOODS: Record<BossId, { top: number; middle: number; horizon: number; sun: number; fog: number; light: number }> = {
@@ -65,7 +61,7 @@ export class SceneView {
   private readonly breathMark: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private mood: BossId | null = null;
   private markBoss: BossId = 'golem';
-  private dragonPose = { neck: 0.1, jaw: 0.35, wing: 0.35, lean: 0, drop: 0, twist: 0, roll: 0 };
+  private dragonPose = { rise: 0, jaw: 0.35, amp: 1.2, speed: 1.4, twist: 0, roll: 0 };
   private readonly rocks = new THREE.InstancedMesh(boulder(0.55, 0.35, 21), flat(COLORS.rock), 8);
   /** What each boss throws besides rocks: fireballs, shards of ice and crackling feathers. */
   private readonly shots: Record<'fire' | 'ice' | 'feather', THREE.InstancedMesh> = {
@@ -89,6 +85,9 @@ export class SceneView {
   private pose: Pose = structuredClone(STANDING);
   private trauma = 0;
   private flinch = 0;
+  /** How far the serpent's winding has got, which speeds up and slows down smoothly. */
+  private phase = 0;
+  private readonly mouthAt = new THREE.Vector3();
   /** The colour a boss flashes when hit, which is the element that hit it. */
   private hitColor = 0xffffff;
   private readonly firstColor = new Map<THREE.MeshLambertMaterial, THREE.Color>();
@@ -115,7 +114,7 @@ export class SceneView {
     this.slamMark.geometry = new THREE.RingGeometry(slamRadius('golem') - 0.25, slamRadius('golem'), 48).rotateX(-Math.PI / 2);
     this.breathMark = mark();
     this.breathMark.geometry = this.fan('dragon');
-    this.dragon.body.scale.setScalar(0.8);
+    this.dragon.body.scale.setScalar(1);
     this.roc.body.scale.setScalar(0.5);
     this.dragon.body.visible = this.titan.body.visible = this.roc.body.visible = false;
     this.chargeMark = mark();
@@ -351,36 +350,28 @@ export class SceneView {
     const speed = Math.hypot(g.x - this.last.gx, g.z - this.last.gz) / Math.max(dt, 1e-3);
     this.last.gx = g.x;
     this.last.gz = g.z;
-    const stride = Math.min(1, speed / 3) * Math.sin(this.clock * (speed > 6 ? 14 : 5)), flap = Math.sin(this.clock * 1.7) * 0.12;
-    const to = { neck: 0.12 + Math.sin(this.clock * 1.1) * 0.05, jaw: 0.35, wing: 0.35 + flap, lean: 0, drop: 0, twist: 0, roll: 0 };
+    const moving = Math.min(1, speed / 3);
+    // rise: how high the head is raised. amp and speed: how wide and how fast the body winds.
+    const to = { rise: Math.sin(this.clock * 1.1) * 0.08, jaw: 0.35, amp: 1.2 + moving * 0.5, speed: 1.4 + moving * 1.6, twist: 0, roll: 0 };
     const striking = g.state === 'attack', warning = g.state === 'warn';
-    if (w.phase === 'won') Object.assign(to, { neck: -0.5, jaw: 0.5, wing: -0.2, lean: 0.25, drop: 1.1, roll: 1.25 });
-    else if (g.state === 'held') Object.assign(to, { neck: 0.3 + Math.sin(this.clock * 12) * 0.2, jaw: 0.6, wing: 1 + Math.sin(this.clock * 14) * 0.3, lean: Math.sin(this.clock * 9) * 0.2 });
+    if (w.phase === 'won') Object.assign(to, { rise: -0.9, jaw: 0.5, amp: 0.3, speed: 0.4 });
+    else if (g.state === 'held') Object.assign(to, { rise: 0.1, jaw: 0.6, amp: 2.2, speed: 9 });
     else if (g.attack === 'breath') Object.assign(to, warning
-      ? { neck: 0.45, jaw: 0.35 + warned * 0.5, wing: 1.1 + Math.sin(this.clock * 30) * 0.06, lean: 0.22, drop: -0.1 } // rears up with its wings spread and its throat glowing
-      : { neck: -0.08, jaw: 0.95, wing: 0.9, lean: -0.12 });
-    else if (g.attack === 'slam') Object.assign(to, warning
-      ? { neck: 0.3, jaw: 0.4, wing: 1.05, lean: 0.25, twist: -0.8 * warned }
-      : { neck: 0.1, jaw: 0.5, wing: 0.4, lean: -0.1, twist: 1.1 });
-    else if (g.attack === 'throw') Object.assign(to, warning ? { neck: 0.45, jaw: 0.3 + warned * 0.45, wing: 0.9, lean: 0.2 } : { neck: -0.2, jaw: 0.8, wing: 0.6, lean: -0.15 });
-    else if (g.attack === 'charge') Object.assign(to, warning ? { neck: -0.3, jaw: 0.2, wing: 0.85, lean: -0.45, drop: 0.5 } : { neck: -0.35, jaw: 0.7, wing: 0.1, lean: -0.7, drop: 0.2 });
+      ? { rise: 0.9 + warned * 0.4, jaw: 0.35 + warned * 0.5, amp: 0.7 } // rears up, head high, throat glowing
+      : { rise: 0.45, jaw: 0.95, amp: 0.8 });
+    else if (g.attack === 'slam') Object.assign(to, warning ? { rise: 1.2, jaw: 0.4, amp: 0.5, twist: -0.4 * warned } : { rise: -0.6, jaw: 0.5, amp: 1.6, twist: 0.6 });
+    else if (g.attack === 'throw') Object.assign(to, warning ? { rise: 0.8, jaw: 0.3 + warned * 0.45, amp: 0.9 } : { rise: 0.1, jaw: 0.8, amp: 1.0 });
+    else if (g.attack === 'charge') Object.assign(to, warning ? { rise: -0.2, jaw: 0.2, amp: 1.0, speed: 4 } : { rise: -0.4, jaw: 0.7, amp: 1.9, speed: 8 });
 
     const k = ease(striking ? 20 : 8, dt);
     for (const key of Object.keys(p) as (keyof typeof p)[]) p[key] += (to[key] - p[key]) * k;
     d.body.position.set(g.x, 0, g.z);
-    d.body.rotation.set(0, -g.angle, p.roll * 0.0);
-    d.body.rotation.z = p.roll;
-    d.torso.position.y = DRAGON_HEIGHT - p.drop + Math.sin(this.clock * 2.2) * 0.04;
-    d.torso.rotation.set(DRAGON_REAR + p.lean + this.flinch * 0.2, p.twist, 0); // it stands up on its hind legs
-    // Every link of the neck bends by its own share, and ripples, so the neck curls and sways like a living one.
-    d.neckLinks.forEach((link, i) => {
-      link.rotation.x = DRAGON_NECK[i] + p.neck * NECK_SHARE[i] + Math.sin(this.clock * 1.6 - i * 0.8) * 0.06 * (1 + warned);
-      link.rotation.y = Math.sin(this.clock * 0.9 - i * 0.55) * 0.09 + (striking && g.attack === 'slam' ? -p.twist * 0.12 : 0);
-    });
+    d.body.rotation.set(0, -g.angle, p.roll);
+    d.torso.rotation.set(this.flinch * 0.15, p.twist, 0);
+    this.phase += dt * p.speed; // the winding keeps its place when the speed changes
+    d.place(this.phase, { amp: p.amp, speed: 1, rise: p.rise + 0.55 });
     d.jaw.rotation.x = -p.jaw;
-    d.wings.forEach((wing, i) => { wing.rotation.z = (i ? 1 : -1) * p.wing; });
-    d.tail.forEach((link, i) => { link.rotation.y = Math.sin(this.clock * 2 - i * 0.6) * (0.1 + Math.abs(stride) * 0.2 + Math.abs(p.twist) * 0.25) * (striking && g.attack === 'slam' ? 2 : 1); });
-    d.legs.forEach((leg, i) => { leg.rotation.x = stride * 0.6 * (i % 2 ? -1 : 1) * (i > 1 ? -1 : 1); });
+    d.whiskers.forEach((wh, i) => { wh.rotation.z = Math.sin(this.clock * 2.4 + i * 2) * 0.12; wh.rotation.y = Math.sin(this.clock * 1.7 + i) * 0.1; });
 
     const angry = g.enraged ? 0.5 + Math.sin(this.clock * 12) * 0.25 : 0;
     d.skin.emissive.setHex(g.soakLeft > 0 ? 0x2a7fc0 : g.slowLeft > 0 ? 0x3f7fd0 : g.enraged ? 0xa01010 : this.hitColor);
@@ -403,7 +394,7 @@ export class SceneView {
     this.chargeMark.rotation.y = -g.angle;
     this.chargeMark.material.opacity = 0.12 + warned * 0.3;
     if (!w.paused && w.phase !== 'won') {
-      if (g.attack === 'breath' && striking) { const mouth = ahead(g, g.angle, 3.3); this.spells.flame(mouth.x, mouth.z, g.angle, dt, { y: 1.9 }); }
+      if (g.attack === 'breath' && striking) { d.chain[0].getWorldPosition(this.mouthAt); this.spells.flame(this.mouthAt.x, this.mouthAt.z, g.angle, dt, { y: this.mouthAt.y }); }
       this.spells.embers(g.x, g.z, dt);
     }
   }

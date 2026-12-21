@@ -219,17 +219,6 @@ export function makeDummy(): THREE.Group {
   return g;
 }
 
-/** A bone from one point to another in the plane of a wing, so the fingers of a wing can be placed by their ends. */
-function bone(a: [number, number], b: [number, number], radius: number, material: THREE.Material): THREE.Mesh {
-  const dx = b[0] - a[0], dy = b[1] - a[1], length = Math.hypot(dx, dy);
-  const m = mesh(new THREE.CylinderGeometry(radius * 0.55, radius, length, 5), material, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0);
-  m.rotation.z = Math.atan2(dy, dx) - Math.PI / 2;
-  return m;
-}
-
-/** How high the dragon's body rides above the ground, on its legs. */
-export const DRAGON_HEIGHT = 1.9;
-
 let scaleMap: THREE.CanvasTexture | null = null;
 /** A skin of overlapping scales: a grey pattern that takes on the colour it is given. */
 export function scaled(color: number): THREE.MeshLambertMaterial {
@@ -263,54 +252,70 @@ export function scaled(color: number): THREE.MeshLambertMaterial {
 }
 
 export interface DragonModel {
-  body: THREE.Group; torso: THREE.Group; neck: THREE.Group; neckLinks: THREE.Group[]; jaw: THREE.Group; wings: [THREE.Group, THREE.Group];
-  tail: THREE.Group[]; legs: THREE.Group[]; skin: THREE.MeshLambertMaterial; eyes: THREE.MeshLambertMaterial; mouth: THREE.PointLight; throat: THREE.MeshLambertMaterial;
+  body: THREE.Group; torso: THREE.Group; chain: THREE.Group[]; whiskers: THREE.Group[]; jaw: THREE.Group;
+  skin: THREE.MeshLambertMaterial; eyes: THREE.MeshLambertMaterial; mouth: THREE.PointLight; throat: THREE.MeshLambertMaterial;
+  /** Lays the body out along a winding path. The head rides high on a rising neck, and the rest curves back to the ground in an S that ripples. */
+  place(clock: number, o: { amp: number; speed: number; rise: number }): void;
 }
-/** How each neck link bends when the dragon is at ease, from the body up: an S that rises, leans back, then brings the head forward. */
-export const DRAGON_NECK = [-0.5, 0.55, 0.35, -0.2, -0.5, -0.3];
+/** How many pieces the serpent's body is made of, counting the head. */
+export const DRAGON_SEGMENTS = 17;
 /**
- * The fire dragon: a four-legged dragon that stands tall on long legs, covered in scales. A long, bendy S-shaped neck carries a
- * horned head, with half-folded wings, a spiked back and a long tail. About 3.5 units tall and 8 long, facing -z.
+ * The fire dragon, a serpent dragon: a long winding body of scaled segments that slithers, rising in a cobra-like neck to a horned
+ * head with antlers, whiskers and a flaming mane, with a few short clawed legs along its length. Facing -z.
  */
 export function makeDragon(): DragonModel {
   const body = new THREE.Group(), torso = new THREE.Group();
-  const skin = scaled(0xb82c1c), deep = scaled(0x6e1812), cream = flat(0xe8cf9a, 0.3), claw = flat(0xf0e4c8), hornMat = flat(0x2c1a14);
+  const skin = scaled(0xb82c1c), deep = scaled(0x6e1812), cream = flat(0xe8cf9a, 0.3), claw = flat(0xf0e4c8), hornMat = flat(0x2c1a14), gold = flat(0xe0a030, 0.25);
   const eyes = flat(0xffc83a, 1), throat = flat(0xff5a14, 0.7), glowTip = flat(0xff8a2a, 0.9);
-  torso.position.y = DRAGON_HEIGHT;
+  body.add(torso);
+  const radius = (i: number) => (i === 0 ? 0.5 : Math.max(0.2, 0.78 - i * 0.036));
 
-  torso.add(mesh(new THREE.IcosahedronGeometry(1, 2).scale(1.0, 0.85, 1.9), skin, 0, 0, 0));
-  torso.add(mesh(new THREE.IcosahedronGeometry(1, 1).scale(0.8, 0.5, 1.6), cream, 0, -0.45, -0.1));
-  for (let i = 0; i < 6; i++) torso.add(mesh(new THREE.BoxGeometry(0.95 - Math.abs(i - 2.5) * 0.06, 0.04, 0.12), deep, 0, -0.76, -1.0 + i * 0.4)); // belly bands
-  // Raised scale plates along the shoulders, so the skin has relief and not only a pattern.
-  for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * Math.PI, plate = mesh(new THREE.ConeGeometry(0.13, 0.22, 4), i % 2 ? deep : skin, Math.cos(a) * 0.88, Math.sin(a) * 0.6 + 0.05, -0.8 + (i % 3) * 0.5);
-    plate.rotation.z = -Math.cos(a) * 1.1;
-    torso.add(plate);
+  // The body: each piece is a scaled lump with a pale belly and a flame of mane on its back. The first is the head.
+  const chain: THREE.Group[] = [];
+  for (let i = 0; i < DRAGON_SEGMENTS; i++) {
+    const g = new THREE.Group(), r = radius(i);
+    g.rotation.order = 'YXZ';
+    if (i > 0) {
+      g.add(mesh(new THREE.IcosahedronGeometry(1, 1).scale(r, r * 0.92, r * 1.55), i % 2 ? skin : deep, 0, 0, 0.1));
+      g.add(mesh(new THREE.IcosahedronGeometry(1, 1).scale(r * 0.62, r * 0.4, r * 1.35), cream, 0, -r * 0.55, 0.1));
+      if (i < DRAGON_SEGMENTS - 1) {
+        const mane = mesh(new THREE.ConeGeometry(r * 0.28, 0.35 + r * 0.9, 4), i % 2 ? glowTip : gold, 0, r * 0.95, 0.1);
+        mane.rotation.x = 0.55;
+        g.add(mane);
+      }
+    }
+    torso.add(g);
+    chain.push(g);
+  }
+  // A tuft at the end of the tail.
+  const tuft = chain[DRAGON_SEGMENTS - 1];
+  for (let k = -1; k <= 1; k++) {
+    const f = mesh(new THREE.ConeGeometry(0.12, 0.9, 4).rotateX(Math.PI / 2), k ? gold : glowTip, k * 0.18, 0, 0.5);
+    f.rotation.y = k * 0.5;
+    tuft.add(f);
+  }
+  // Short clawed legs on two segments, front and back.
+  for (const index of [3, 10]) for (const side of [-1, 1]) {
+    const r = radius(index), leg = new THREE.Group();
+    leg.position.set(side * r * 0.85, -r * 0.5, 0);
+    const thigh = mesh(new THREE.CylinderGeometry(0.1, 0.16, 0.6, 6).translate(0, -0.3, 0), skin);
+    thigh.rotation.z = side * 0.6;
+    leg.add(thigh);
+    for (const dx of [-0.1, 0, 0.1]) {
+      const c = mesh(new THREE.ConeGeometry(0.045, 0.3, 4), claw, side * 0.38 + dx, -0.62, -0.1);
+      c.rotation.x = -0.9;
+      leg.add(c);
+    }
+    chain[index].add(leg);
   }
 
-  // A long, bendy neck of seven links, each of which can move by itself, so it can curl, sway and lunge.
-  const neck = new THREE.Group(), neckLinks: THREE.Group[] = [];
-  neck.position.set(0, 0.4, -1.6);
-  let link: THREE.Group = neck;
-  for (let i = 0; i < DRAGON_NECK.length; i++) {
-    const next = new THREE.Group(), r = 0.45 - i * 0.04;
-    next.position.set(0, i ? 0.5 : 0, 0);
-    next.rotation.x = DRAGON_NECK[i];
-    next.add(mesh(new THREE.CylinderGeometry(r * 0.9, r, 0.62, 8).translate(0, 0.22, 0), i % 2 ? deep : skin));
-    next.add(mesh(new THREE.IcosahedronGeometry(r * 0.7, 0).scale(1, 0.45, 1), cream, 0, 0.12, -r * 0.72));
-    const spike = mesh(new THREE.ConeGeometry(0.09, 0.42, 4), glowTip, 0, 0.28, r * 0.85);
-    spike.rotation.x = 0.5;
-    next.add(spike);
-    link.add(next);
-    neckLinks.push(next);
-    link = next;
-  }
+  const link = chain[0];
   // The head: a heavy skull with a long, wide muzzle, nostrils that glow, a brow that glares, cheek spikes, swept-back horns, and a
   // mouth full of teeth with a glowing throat. It is tipped down a little, so the face looks at whoever it fights.
   const head = new THREE.Group();
-  head.position.set(0, 0.55, 0);
-  head.rotation.x = -0.05;
-  head.scale.setScalar(1.55);
+  head.position.set(0, 0, 0);
+  head.rotation.x = -0.95; // levelled, because the neck climbs steeply to it
+  head.scale.setScalar(1.25);
   link.add(head);
   head.add(mesh(new THREE.IcosahedronGeometry(0.5, 1).scale(1.0, 0.85, 1.05), skin, 0, 0, 0)); // the skull
   head.add(mesh(new THREE.IcosahedronGeometry(0.5, 1).scale(0.62, 0.42, 1.25), skin, 0, -0.06, -0.8)); // the muzzle, long and wide
@@ -348,71 +353,51 @@ export function makeDragon(): DragonModel {
   const mouth = new THREE.PointLight(0xff6a1a, 0, 14, 1.4);
   mouth.position.set(0, 0, -1.6);
   head.add(mouth);
-  torso.add(neck);
 
-  for (let i = 0; i < 9; i++) {
-    const spike = mesh(new THREE.ConeGeometry(0.14, 0.5 - Math.abs(i - 3) * 0.04, 4), i % 2 ? glowTip : deep, 0, 0.82 - Math.abs(i - 3) * 0.03, -1.4 + i * 0.4);
-    spike.rotation.x = 0.35;
-    torso.add(spike);
+  // Whiskers that trail from the muzzle, and antlers of gold, and a flaming mane that frames the face.
+  const whiskers: THREE.Group[] = [];
+  for (const side of [-1, 1]) {
+    const w = new THREE.Group(), curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.18, -0.06, -1.25), new THREE.Vector3(side * 0.6, 0.0, -1.7), new THREE.Vector3(side * 1.1, -0.25, -1.5), new THREE.Vector3(side * 1.5, -0.7, -0.9),
+    ]);
+    w.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 14, 0.025, 4), gold));
+    head.add(w);
+    whiskers.push(w);
+    const antler = mesh(new THREE.ConeGeometry(0.09, 1.1, 5), gold, side * 0.3, 0.55, 0.15);
+    antler.rotation.set(-0.9, 0, side * 0.5);
+    head.add(antler);
+    for (const [y, z, len] of [[0.9, 0.1, 0.6], [1.15, 0.4, 0.5]] as const) {
+      const prong = mesh(new THREE.ConeGeometry(0.06, len, 4), gold, side * (0.5 + y * 0.3), y, z);
+      prong.rotation.set(-0.5, 0, side * 0.9);
+      head.add(prong);
+    }
+  }
+  for (let k = 0; k < 9; k++) { // the mane: spikes in an arc behind the head
+    const a = (k / 8) * Math.PI - Math.PI / 2, spike = mesh(new THREE.ConeGeometry(0.1, 0.55 + (k % 2) * 0.2, 4), k % 2 ? glowTip : gold, Math.sin(a) * 0.55, Math.cos(a) * 0.5, 0.45);
+    spike.rotation.set(0.9, 0, -a * 0.8);
+    head.add(spike);
   }
 
-  const wing = (side: number) => {
-    const g = new THREE.Group(), tips: [number, number][] = [[3.0, 1.9], [3.7, 0.4], [3.0, -1.2], [1.9, -1.9]];
-    const shape = new THREE.Shape();
-    shape.moveTo(0, 0);
-    shape.lineTo(0.7, 0.9); shape.lineTo(1.6, 1.5); shape.lineTo(tips[0][0], tips[0][1]);
-    shape.lineTo(3.1, 0.8); shape.lineTo(tips[1][0], tips[1][1]);
-    shape.lineTo(3.3, -0.3); shape.lineTo(tips[2][0], tips[2][1]);
-    shape.lineTo(2.4, -0.8); shape.lineTo(tips[3][0], tips[3][1]);
-    shape.lineTo(1.2, -0.9); shape.lineTo(0.4, -0.8); shape.closePath();
-    const membrane = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshLambertMaterial({ color: 0x8a1a1a, emissive: 0xa83a18, emissiveIntensity: 0.5, side: THREE.DoubleSide, flatShading: true }));
-    membrane.castShadow = true;
-    g.add(membrane, bone([0, 0], [1.6, 1.5], 0.13, skin), bone([1.6, 1.5], tips[0], 0.08, skin));
-    for (const tip of tips) g.add(bone([1.6, 1.5], tip, 0.055, deep));
-    g.add(mesh(new THREE.ConeGeometry(0.08, 0.4, 4), claw, 1.6, 1.7, 0));
-    g.scale.x = side;
-    g.position.set(side * 0.55, 0.65, -0.1);
-    torso.add(g);
-    return g;
-  };
-  const wings: [THREE.Group, THREE.Group] = [wing(-1), wing(1)];
-
-  const tail: THREE.Group[] = [];
-  let parent: THREE.Object3D = torso;
-  for (let i = 0; i < 8; i++) {
-    const t = new THREE.Group(), r = 0.5 - i * 0.05;
-    t.position.set(0, i ? 0 : -0.05, i ? 0.8 : 1.7);
-    t.rotation.x = i ? 0.05 : 0.45; // it drops from the hips and trails along the ground
-    t.add(mesh(new THREE.IcosahedronGeometry(r, 1).scale(1, 0.85, 1.5), i % 2 ? skin : deep, 0, 0, 0.4));
-    if (i < 7) t.add(mesh(new THREE.ConeGeometry(0.1, 0.4, 4), glowTip, 0, r * 0.9, 0.4));
-    parent.add(t);
-    tail.push(t);
-    parent = t;
+  const position = new THREE.Vector3(), points: THREE.Vector3[] = Array.from({ length: DRAGON_SEGMENTS }, () => new THREE.Vector3());
+  function place(clock: number, o: { amp: number; speed: number; rise: number }) {
+    const top = 2.4 + o.rise * 1.1;
+    for (let i = 0; i < DRAGON_SEGMENTS; i++) {
+      const s = i * 0.8, e = Math.min(1, s / 3.2), r = radius(i) * 0.85;
+      points[i].set(
+        Math.sin(clock * o.speed - s * 0.8) * o.amp * (0.12 + 0.88 * e),
+        r + (top - r) * Math.exp(-s * 0.4) + (Math.sin(clock * o.speed * 0.9 - s * 1.1 + 1) * 0.5 + 0.5) * 0.7 * e * o.amp * 0.6,
+        -2.0 + s,
+      );
+    }
+    chain.forEach((g, i) => {
+      const a = points[Math.max(0, i - 1)], b = points[Math.min(DRAGON_SEGMENTS - 1, i + 1)];
+      position.copy(b).sub(a);
+      g.position.copy(points[i]);
+      g.rotation.y = Math.atan2(position.x, position.z);
+      g.rotation.x = -Math.atan2(position.y, Math.hypot(position.x, position.z));
+    });
   }
-  tail[7].add(mesh(new THREE.ConeGeometry(0.32, 1.0, 4).rotateX(Math.PI / 2), claw, 0, 0, 1.3));
-
-  // Long legs that hold the body well off the ground: a thick thigh, a long shin that bends, and a big clawed foot flat on the ground.
-  const leg = (side: number, front: boolean) => {
-    const g = new THREE.Group();
-    g.position.set(side * 0.85, -0.25, front ? -1.0 : 1.0);
-    g.add(mesh(boulder(front ? 0.45 : 0.6, 0.22, side + (front ? 2 : 5)), skin, 0, -0.15, 0));
-    const shin = new THREE.Group();
-    shin.position.set(0, -0.65, 0);
-    shin.rotation.x = front ? -0.3 : 0.5;
-    shin.add(mesh(boulder(0.3, 0.18, side + 8).scale(0.9, 1.9, 0.9), deep, 0, -0.45, 0));
-    const foot = new THREE.Group();
-    foot.position.set(0, -1.0, 0);
-    foot.rotation.x = front ? 0.3 : -0.5;
-    foot.add(mesh(boulder(0.3, 0.18, side + 9).scale(1, 0.5, 1.6), skin, 0, -0.05, -0.2));
-    for (const dx of [-0.17, 0, 0.17]) foot.add(mesh(new THREE.ConeGeometry(0.06, 0.36, 4).rotateX(-Math.PI / 2), claw, dx, -0.08, -0.65));
-    shin.add(foot);
-    g.add(shin);
-    torso.add(g);
-    return g;
-  };
-  const legs = [leg(-1, true), leg(1, true), leg(-1, false), leg(1, false)];
-  body.add(torso);
-  return { body, torso, neck, neckLinks, jaw, wings, tail, legs, skin, eyes, mouth, throat };
+  return { body, torso, chain, whiskers, jaw, skin, eyes, mouth, throat, place };
 }
 
 /** The frost titan: the golem's frame grown larger and turned to ice, with a crown of crystals. */
