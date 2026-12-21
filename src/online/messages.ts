@@ -1,5 +1,6 @@
 import type { CastScore } from '../casting/chant';
 import { MIX_PAIRS, SPELLS, type MixId } from '../spells';
+import type { BossId } from '../game/elements';
 import type { CastResult, GameEvent, Stats, World } from '../game/world';
 
 /** Why someone can't be in a game. `moved` means the same player opened it somewhere else. */
@@ -11,6 +12,8 @@ export type ToServer =
   | { t: 'move'; x: number; z: number; aim: number; dodge?: boolean; release?: boolean; releaseAll?: boolean }
   | { t: 'cast'; score: CastScore }
   | { t: 'ready'; on: boolean }
+  /** Picks who the team fights next. Only while practising. */
+  | { t: 'boss'; boss: BossId }
   | { t: 'ping' }
   | { t: 'leave' };
 
@@ -22,6 +25,8 @@ export interface State {
   /** Counts arenas. When it changes, everyone is back at their starting place. */
   round: number;
   ready: number[];
+  /** Who the team fights next. */
+  boss: BossId;
   /** Seconds until the fight starts, once everyone is ready. */
   starting: number | null;
   w: Shown;
@@ -33,8 +38,10 @@ export type ToClient =
   /** Puts the wizard back where the server has them. */
   | { t: 'put'; x: number; z: number }
   | { t: 'cast'; result: CastResult }
-  | { t: 'over'; phase: 'won' | 'lost'; time: number; stats: Stats }
+  | { t: 'over'; phase: 'won' | 'lost'; time: number; stats: Stats; boss: BossId }
   | State;
+
+export const readBoss = (v: unknown): BossId | null => (v === 'golem' || v === 'dragon' ? v : null);
 
 export const CODE_LENGTH = 4;
 /** No vowels, so a code never spells a word, and nothing that looks like something else. */

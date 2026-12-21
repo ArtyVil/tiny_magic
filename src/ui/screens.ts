@@ -43,6 +43,8 @@ export interface Actions {
   fightDragon(): void;
   /** The wizard chose another five elements. */
   loadout(): void;
+  /** Picks who the team fights next, in the lobby. */
+  chooseBoss(boss: BossId): void;
   /** Goes back to the game that is running. */
   resume(): void;
   allowMicrophone(): Promise<boolean>;
@@ -53,7 +55,7 @@ export interface Actions {
   leave(): void;
 }
 /** The game with friends, as the lobby shows it. */
-export interface Lobby { code: string; link: string; players: Player[]; me: number; ready: number[]; starting: number | null }
+export interface Lobby { code: string; link: string; players: Player[]; me: number; ready: number[]; starting: number | null; boss: BossId }
 type Name = 'title' | 'friends' | 'lobby' | 'menu' | 'pause' | 'microphone' | 'result' | 'book' | 'settings' | 'credits';
 
 const button = (label: string, act: () => void, main = false) => el('button', { type: 'button', class: main ? 'main' : '', onclick: act }, label);
@@ -122,12 +124,13 @@ export class Screens {
     const form = el('form', { onsubmit: e => { e.preventDefault(); void go(typed.value.trim() !== ''); } },
       row('Your name', name), row('A friend’s code', typed), status,
       el('div', { class: 'row' }, el('button', { type: 'submit', class: code ? 'main' : '' }, 'Join'), button('Start a new game', () => void go(false), !code), button('Back', () => this.title())));
-    this.show('friends', this.panel('Play with friends', el('p', {}, 'Two to four wizards fight the golem together. Start a game and send the code, or join with a friend’s.'), form));
+    this.show('friends', this.panel('Play with friends', el('p', {}, 'Two to four wizards fight the golem or the fire dragon together. Start a game and send the code, or join with a friend’s.'), form));
     if (!name.value) name.focus();
   }
 
   private readonly members = el('ul', { class: 'members', 'data-testid': 'members' });
   private readonly waiting = el('p', { role: 'status' });
+  private readonly bosses = el('div', { class: 'row', role: 'group', 'aria-label': 'Who to fight' });
 
   /** The lobby's menu. Practice carries on behind it. */
   lobby(game: Lobby): void {
@@ -138,14 +141,20 @@ export class Screens {
     this.show('lobby', this.panel('Your game',
       el('p', {}, 'Friends can join with this code or the link.'),
       el('div', { class: 'invite' }, el('strong', { class: 'code', 'data-testid': 'code' }, game.code), copy, link),
-      this.members, this.waiting,
+      this.members, this.bosses, this.waiting,
       el('div', { class: 'row' }, button('I’m ready', this.act.ready, true), button('Practise first', this.act.resume)),
       el('div', { class: 'row' }, button('Spellbook', () => this.book()), button('Settings', () => this.settings()), button('Leave the game', this.act.leave))));
     this.update(game);
   }
 
   /** Keeps the open lobby up to date. */
-  update({ players, me, ready, starting }: Lobby): void {
+  update({ players, me, ready, starting, boss }: Lobby): void {
+    const picks = (['golem', 'dragon'] as const).map(b => {
+      const pick = el('button', { type: 'button', class: b === boss ? 'main' : '', 'aria-pressed': b === boss, 'data-testid': `boss-${b}`, onclick: () => this.act.chooseBoss(b) }, BOSS_NAME[b]);
+      return pick;
+    });
+    const shown = `${boss}`;
+    if (this.bosses.dataset.now !== shown) { this.bosses.dataset.now = shown; this.bosses.replaceChildren(el('span', {}, 'Fight: '), ...picks); }
     const about = (p: Player) => (p.away ? 'Connection lost' : ready.includes(p.id) ? 'Ready' : 'Not ready yet');
     const now = JSON.stringify(players.map(p => [p.id, p.name, about(p)]));
     if (this.members.dataset.now !== now) {
@@ -159,7 +168,7 @@ export class Screens {
   /** The menu during a fight with friends, which can't be paused. */
   menu(): void {
     this.show('menu', this.panel('The fight goes on',
-      el('p', {}, 'Your friends are still fighting, and the golem can still hit you.'),
+      el('p', {}, 'Your friends are still fighting, and the boss can still hit you.'),
       el('div', { class: 'row' }, button('Back to the fight', this.act.resume, true), button('Spellbook', () => this.book()), button('Settings', () => this.settings()), button('Leave the game', this.act.leave))));
   }
 
@@ -309,8 +318,8 @@ export class Screens {
   }
 
   /** `lobby` leads back to the friends you played with. */
-  result(w: Pick<World, 'phase' | 'time' | 'stats'> & { golem?: { boss: BossId } | null }, isNew: MixId[], lobby?: () => void): void {
-    const boss = w.golem?.boss ?? 'golem', dragon = boss === 'dragon';
+  result(w: Pick<World, 'phase' | 'time' | 'stats'> & { golem?: { boss: BossId } | null; boss?: BossId }, isNew: MixId[], lobby?: () => void): void {
+    const boss = w.boss ?? w.golem?.boss ?? 'golem', dragon = boss === 'dragon';
     const won = w.phase === 'won', seconds = Math.round(w.time), { casts, qualitySum, found } = w.stats;
     const stat = (name: string, value: string) => [el('dt', {}, name), el('dd', {}, value)];
     this.show('result', this.panel(won ? `The ${dragon ? 'dragon' : 'golem'} falls` : `The ${dragon ? 'dragon' : 'golem'} wins`,

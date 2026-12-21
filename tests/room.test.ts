@@ -222,3 +222,30 @@ test('codes, names and scores are tidied or refused', () => {
   expect(readScore({ ...SCORE, mix: 'steam' })?.mix).toBe('steam');
   expect([{ ...SCORE, mix: 'hail' }, { ...SCORE, mix: 'toString' }, { ...SCORE, spell: 'x' }, { ...SCORE, quality: NaN }, null].map(readScore)).toEqual([null, null, null, null, null]);
 });
+
+test('the team picks the dragon in the lobby, which clears everyone’s ready and sets the next fight', () => {
+  const room = new Room('BCDF', () => 0.5), a = connect(room), b = connect(room);
+  pass(room, 0.05, a, b);
+  expect(a.state.boss).toBe('golem');
+  a.say({ t: 'ready', on: true });
+  b.say({ t: 'boss', boss: 'dragon' });
+  pass(room, 0.1, a, b);
+  expect(a.state).toMatchObject({ boss: 'dragon', ready: [], starting: null });
+  expect(a.state.w.golem).toMatchObject({ dummy: true, boss: 'dragon' }); // the target now stands in for the dragon
+  a.say({ t: 'ready', on: true });
+  b.say({ t: 'ready', on: true });
+  pass(room, 3.1, a, b);
+  expect(a.state.w).toMatchObject({ phase: 'fight' });
+  expect(a.state.w.golem).toMatchObject({ dummy: false, boss: 'dragon', maxHp: 280 * 1.7 });
+});
+
+test('a boss that does not exist, or a pick in the middle of a fight, changes nothing', () => {
+  const { room, a } = fight();
+  a.say({ t: 'boss', boss: 'dragon' });
+  pass(room, 0.1, a);
+  expect(a.state.boss).toBe('golem');
+  const lobby = new Room('BCDF'), c = connect(lobby);
+  c.raw(JSON.stringify({ t: 'boss', boss: 'kraken' }));
+  pass(lobby, 0.1, c);
+  expect(c.state.boss).toBe('golem');
+});

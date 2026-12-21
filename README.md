@@ -2,7 +2,7 @@
 
 A wizard game for the browser. Speak a chant or draw a rune to cast. The better you cast it, the likelier it is to work, and a chant with changed words can turn into a different spell.
 
-It has a practice area, two bosses (a stone golem and a fire dragon), six elements and fifteen changed spells. Play alone, or with up to three friends against the golem.
+It has a practice area, two bosses (a stone golem and a fire dragon), six elements and fifteen changed spells. Play alone, or with up to three friends against either boss.
 
 ## Elements
 
@@ -15,7 +15,7 @@ There are six elements: Fire, Shield (stone), Wind, Lightning, Frost and Water. 
 
 A changed spell takes the average of its two elements. Water leaves a boss **soaked** for 5 seconds: Lightning hits it 1.5 times harder, Frost slows it 1.5 times longer, and fire can't burn it. The numbers are in `src/game/elements.ts`.
 
-The fire dragon breathes a cone of fire (Water or Lightning stops it while it builds, a Shield blocks it), throws fans of fireballs, sweeps its tail, dives across the arena and becomes enraged at half health. It is fought alone for now, from the title screen or the pause menu.
+The fire dragon breathes a cone of fire (Water or Lightning stops it while it builds, a Shield blocks it), throws fans of fireballs, sweeps its tail, dives across the arena and becomes enraged at half health. Fight it alone from the title screen or the pause menu, or with friends by choosing it in the lobby.
 
 ## Run it
 
@@ -31,9 +31,9 @@ npm run dev
 
 ## Play with friends
 
-Two to four wizards fight the golem together. Choose **Play with friends**, start a game, and send the 4-letter code or the link. The fight starts when everyone is ready.
+Two to four wizards fight the golem or the fire dragon together (pick who in the lobby; changing it clears everyone's ready). Choose **Play with friends**, start a game, and send the 4-letter code or the link. The fight starts when everyone is ready.
 
-- The golem has 70% more health for each extra wizard, rests less between attacks, and goes for whoever hurt it last.
+- The boss has 70% more health for each extra wizard, rests less between attacks, and goes for whoever hurt it last.
 - A wizard at 0 health falls. Stand beside them for 3 seconds to help them up. The team loses when everyone is down.
 - Time doesn't slow while you draw, and menus don't pause the fight.
 - If someone loses their connection, their place is kept for 30 seconds.

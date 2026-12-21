@@ -2,6 +2,7 @@ import { createTeamWorld, movePlayer, type GameEvent, type Input, type Player, t
 import { keepApart } from '../game/golem';
 import type { CastScore } from '../casting/chant';
 import type { CastResult } from '../game/world';
+import type { BossId } from '../game/elements';
 import type { Refusal, State, ToClient, ToServer } from './messages';
 
 /** The part of a WebSocket this uses. */
@@ -13,7 +14,7 @@ export interface Socket {
   close(): void;
 }
 export type Trouble = Refusal | 'offline';
-export interface Result { phase: 'won' | 'lost'; time: number; stats: Stats }
+export interface Result { phase: 'won' | 'lost'; time: number; stats: Stats; boss?: BossId }
 
 const ANSWER_MS = 10_000, RETRY_MS = 1000, GIVE_UP_MS = 30_000, PING_MS = 2000, SEND_EVERY = 0.05;
 /** How far behind the server the others are shown, in seconds, so there is always a next place to glide to. */
@@ -30,6 +31,8 @@ export class Match {
   readonly world: World = createTeamWorld('practice', []);
   code = '';
   ready: number[] = [];
+  /** Who the team will fight next. */
+  boss: BossId = 'golem';
   starting: number | null = null;
   /** The connection has dropped, and it is trying to get back. */
   lost = false;
@@ -67,6 +70,7 @@ export class Match {
   }
 
   setReady(on: boolean): void { this.send({ t: 'ready', on }); }
+  setBoss(boss: BossId): void { this.send({ t: 'boss', boss }); }
   cast(score: Extract<CastScore, { kind: 'judged' }>): void { this.send({ t: 'cast', score }); }
 
   leave(): void {
@@ -126,6 +130,7 @@ export class Match {
         this.states.push(m);
         if (this.states.length > 40) this.states.shift(); // a hidden tab draws nothing, so nothing else clears these
         this.ready = m.ready;
+        this.boss = m.boss ?? 'golem';
         this.starting = m.starting;
         if (!first) break;
         this.show(m);

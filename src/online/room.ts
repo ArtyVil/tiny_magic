@@ -1,6 +1,8 @@
 import { standing } from '../game/combat';
+import type { BossId } from '../game/elements';
+import { createGolem } from '../game/golem';
 import { cast, createTeamWorld, keepInside, newPlayer, removePlayer, stepTeam, type Act, type GameEvent, type World } from '../game/world';
-import { readName, readScore, type Refusal, type State, type ToClient } from './messages';
+import { readBoss, readName, readScore, type Refusal, type State, type ToClient } from './messages';
 
 /** One player's connection. */
 export interface Line { send(text: string): void; close(): void }
@@ -28,6 +30,8 @@ export class Room {
   private round = 1;
   private nextId = 1;
   private starting: number | null = null;
+  /** Who the team fights next. */
+  private boss: BossId = 'golem';
   /** Seconds since the fight ended. */
   private ended = 0;
   private events: GameEvent[] = [];
@@ -60,6 +64,7 @@ export class Room {
     switch (m.t) {
       case 'move': this.move(seat, m); break;
       case 'ready': seat.ready = m.on === true; break;
+      case 'boss': this.pickBoss(readBoss(m.boss)); break;
       case 'leave': this.remove(seat); break;
       case 'cast': {
         const score = readScore(m.score), p = this.player(seat);
@@ -90,6 +95,17 @@ export class Room {
     const state = this.state();
     for (const { line } of here) line!.send(state);
     this.events = [];
+  }
+
+  /** Changes who the practice target stands in for. Everyone has to agree to the new choice again. */
+  private pickBoss(boss: BossId | null) {
+    if (!boss || boss === this.boss || this.world.phase !== 'practice') return;
+    this.boss = boss;
+    this.world.golem = createGolem(true, this.seats.length, boss);
+    this.world.effects = [];
+    this.world.rocks = [];
+    this.starting = null;
+    for (const seat of this.seats) seat.ready = false;
   }
 
   private player(seat: Seat) { return this.world.players.find(p => p.id === seat.id); }
@@ -155,7 +171,7 @@ export class Room {
   }
 
   private enter(phase: 'practice' | 'fight') {
-    this.world = createTeamWorld(phase, this.seats);
+    this.world = createTeamWorld(phase, this.seats, this.boss);
     this.round++;
     this.ended = 0;
     this.starting = null;
@@ -180,7 +196,7 @@ export class Room {
     this.events.push(...this.world.events); // someone leaving can end a fight between steps
     this.world.events = [];
     if (!this.ended) for (const seat of this.seats)
-      if (seat.line) this.tell(seat.line, { t: 'over', phase: phase as 'won' | 'lost', time, stats: this.player(seat)!.stats });
+      if (seat.line) this.tell(seat.line, { t: 'over', phase: phase as 'won' | 'lost', time, stats: this.player(seat)!.stats, boss: this.boss });
     this.ended += seconds;
     if (this.ended >= SHOW_END) this.enter('practice');
   }
@@ -188,7 +204,7 @@ export class Room {
   private state(): string {
     const { time, phase, players, golem, effects, rocks } = this.world;
     const state: State = {
-      t: 'state', at: this.clock, round: this.round, ready: this.seats.filter(s => s.ready).map(s => s.id), starting: this.starting,
+      t: 'state', at: this.clock, round: this.round, boss: this.boss, ready: this.seats.filter(s => s.ready).map(s => s.id), starting: this.starting,
       w: { time, phase, players, golem, effects, rocks }, events: this.events,
     };
     return JSON.stringify(state, (_, v) => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : v));

@@ -61,8 +61,8 @@ export function createWorld(phase: 'practice' | 'fight', boss: BossId = 'golem')
   return newWorld(phase, [newPlayer({ id: 1, slot: 0, name: 'You' })], false, boss);
 }
 
-export function createTeamWorld(phase: 'practice' | 'fight', team: Who[]): World {
-  return newWorld(phase, team.map(newPlayer), true);
+export function createTeamWorld(phase: 'practice' | 'fight', team: Who[], boss: BossId = 'golem'): World {
+  return newWorld(phase, team.map(newPlayer), true, boss);
 }
 
 function newWorld(phase: 'practice' | 'fight', players: Player[], online: boolean, boss: BossId = 'golem'): World {

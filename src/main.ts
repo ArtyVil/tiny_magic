@@ -61,6 +61,7 @@ const screens = new Screens({
   practiseDragon: () => begin('practice', 'dragon'),
   fightDragon: () => begin('fight', 'dragon'),
   loadout: () => { saveStore(saved); hud.setLoadout(saved.loadout); },
+  chooseBoss: boss => game.match?.setBoss(boss),
   resume: () => void resume(),
   allowMicrophone: () => listener.prepare(),
   change: settings => { applySettings(settings); saveStore(saved); },
@@ -134,7 +135,7 @@ async function join(name: string, code: string | null, key?: string): Promise<st
 }
 
 /** What the lobby menu shows. */
-const lobby = ({ code, world, ready, starting }: Match) => ({ code, link: `${location.origin}${location.pathname}#${code}`, players: world.players, me: world.me, ready, starting });
+const lobby = ({ code, world, ready, starting, boss }: Match) => ({ code, link: `${location.origin}${location.pathname}#${code}`, players: world.players, me: world.me, ready, starting, boss });
 
 /** The menu that suits where the team is: the lobby, or a fight that goes on. */
 function teamMenu() {
