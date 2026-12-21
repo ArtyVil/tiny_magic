@@ -56,10 +56,12 @@ const game = {
 game.world.paused = true;
 
 const screens = new Screens({
-  practise: () => begin('practice'),
-  fight: () => begin('fight'),
-  practiseDragon: () => begin('practice', 'dragon'),
-  fightDragon: () => begin('fight', 'dragon'),
+  practise: () => begin('practice', game.world.golem?.boss),
+  fight: () => begin('fight', game.world.golem?.boss),
+  quit: () => backToTitle(),
+  status: () => { const w = game.world, g = w.golem!; return { boss: g.boss, practice: g.dummy, bossHp: g.hp, bossMax: g.maxHp, hp: w.player.hp, seconds: w.time }; },
+  practiseBoss: boss => begin('practice', boss),
+  fightBoss: boss => begin('fight', boss),
   loadout: () => { saveStore(saved); hud.setLoadout(saved.loadout); },
   chooseBoss: boss => game.match?.setBoss(boss),
   resume: () => void resume(),
@@ -283,7 +285,7 @@ function playEvents(events: GameEvent[]) {
       if (friend) view.spells.puff(friend, e.outcome === 'fizzle' ? null : e.kind as SpellKind);
     }
     if (e.who !== undefined && e.who !== me && !SHARED.has(e.type)) continue;
-    if (e.type === 'warn' && world.golem?.boss === 'dragon') playSound('roar');
+    if (e.type === 'warn' && world.golem && world.golem.boss !== 'golem') playSound('roar');
     else if (e.type === 'release') playSound(e.kind as SoundName);
     else if (e.type === 'golem-hit' && !e.steady) playSound('thud');
     else if (SOUND_OF[e.type]) playSound(SOUND_OF[e.type]);

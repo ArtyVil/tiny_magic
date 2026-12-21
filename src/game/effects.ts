@@ -16,13 +16,15 @@ const LIFE: Record<SpellKind, number> = {
   fire: 2.5, stone: 5, wind: 0.6, frost: 0.7, storm: 0.35,
   steam: 6, lavawall: 6, firewhirl: 5, blast: 0.6, icewall: 6,
   blizzard: 5, hail: 2.4, sandstorm: 0.8, rocks: 2.2, tornado: 4,
-  water: 0.6, geyser: 1.4, glacier: 1.1, mudpit: 6, waterspout: 4, thunderstorm: 3.4,
+  water: 1.2, geyser: 1.4, glacier: 1.1, mudpit: 6, waterspout: 4, thunderstorm: 3.4,
 };
 /** Spells whose length depends on how well they were cast. */
 const LASTING: ReadonlySet<SpellKind> = new Set(['stone', 'steam', 'lavawall', 'firewhirl', 'icewall', 'blizzard', 'mudpit']);
 const AT_A_DISTANCE: ReadonlySet<SpellKind> = new Set(['blizzard', 'hail', 'rocks', 'tornado', 'geyser', 'glacier', 'mudpit', 'thunderstorm']);
 
 export const EXPLOSION = 2.5, STEAM_RADIUS = 5, WHIRL_RADIUS = 2, BLIZZARD_RADIUS = 6, HAIL_RADIUS = 4, ROCKS_RADIUS = 3;
+/** Surf, the wave Water makes: how fast its front rolls, how wide it is on each side, and how far it goes. */
+export const SURF_SPEED = 24, SURF_HALF = 3.5, SURF_RANGE = 14;
 export const GEYSER_RADIUS = 3, GLACIER_RADIUS = 4, MUD_RADIUS = 4, SPOUT_RADIUS = 2, STORM_RADIUS = 4, GEYSER_DELAY = 1, GLACIER_DELAY = 0.5;
 export const WALL_WIDTH = 6, WALL_AHEAD = 4, TORNADO_RADIUS = 7, ROCKS_DELAY = 1.5, TORNADO_PULL_SECONDS = 3;
 const FIRE_SPEED = 16, EXPLOSION_SECONDS = 0.6, BURN_SECONDS = 3, BURN_DAMAGE = 2;
@@ -73,13 +75,6 @@ function begin(w: World, e: NewEffect): Effect {
         hurtGolem(w, 4 * power, 'frost', false, e.by);
         slow(w, SLOW_SECONDS * power * (w.golem!.soakLeft > 0 ? SOAKED_FROST : 1));
         if (w.golem!.attack === 'charge') interrupt(w);
-      }
-      break;
-    case 'water':
-      if (inCone(w, effect, 9 * size, 30)) {
-        hurtGolem(w, 10 * power, 'water', false, e.by);
-        soak(w, SOAK_SECONDS * power);
-        if (w.golem!.attack === 'breath' && w.golem!.state === 'warn') interrupt(w); // water puts out the fire in its throat
       }
       break;
     case 'wind':
@@ -207,6 +202,26 @@ function move(w: World, e: Effect, before: number, dt: number) {
       w.events.push({ type: 'explode', kind: 'rocks', x: e.x, z: e.z });
       if (toGolem(w, e) <= ROCKS_RADIUS * e.size) hurtGolem(w, 28 * e.power, 'rocks', false, e.by);
       break;
+    case 'water': { // Surf: a wave rolls out from the caster, hits the boss once as it passes, and washes enemy rocks and fireballs away
+      const reach = Math.min(SURF_RANGE * e.size, SURF_SPEED * e.age), wide = SURF_HALF * e.size, sin = Math.sin(e.angle), cos = Math.cos(e.angle);
+      const inWave = (p: { x: number; z: number }, radius: number) => {
+        const dx = p.x - e.x, dz = p.z - e.z, along = dx * sin - dz * cos, across = Math.abs(dx * cos + dz * sin);
+        return along > 0 && along - radius <= reach && across <= wide + radius;
+      };
+      w.rocks = w.rocks.filter(rock => {
+        if (rock.friendly || !inWave(rock, 0.5)) return true;
+        w.events.push({ type: 'blocked' });
+        return false;
+      });
+      if (g && !e.stage && inWave(g, GOLEM_BODY)) {
+        e.stage = 1;
+        hurtGolem(w, 10 * e.power, 'water', false, e.by);
+        soak(w, SOAK_SECONDS * e.power);
+        pushGolem(w, e, 3 * e.power);
+        if (g.attack === 'breath' && g.state === 'warn') interrupt(w); // the wave puts out the fire in its throat
+      }
+      break;
+    }
     case 'geyser':
       if (e.stage || e.age < GEYSER_DELAY) break;
       e.stage = 1;

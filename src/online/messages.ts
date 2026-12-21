@@ -1,6 +1,6 @@
 import type { CastScore } from '../casting/chant';
 import { MIX_PAIRS, SPELLS, type MixId } from '../spells';
-import type { BossId } from '../game/elements';
+import { isBoss, type BossId } from '../game/elements';
 import type { CastResult, GameEvent, Stats, World } from '../game/world';
 
 /** Why someone can't be in a game. `moved` means the same player opened it somewhere else. */
@@ -41,7 +41,7 @@ export type ToClient =
   | { t: 'over'; phase: 'won' | 'lost'; time: number; stats: Stats; boss: BossId }
   | State;
 
-export const readBoss = (v: unknown): BossId | null => (v === 'golem' || v === 'dragon' ? v : null);
+export const readBoss = (v: unknown): BossId | null => (isBoss(v) ? v : null);
 
 export const CODE_LENGTH = 4;
 /** No vowels, so a code never spells a word, and nothing that looks like something else. */

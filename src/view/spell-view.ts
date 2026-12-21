@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ahead, angleTo, distance, turnBetween } from '../game/combat';
-import { BLIZZARD_RADIUS, EXPLOSION, GEYSER_DELAY, GEYSER_RADIUS, GLACIER_DELAY, GLACIER_RADIUS, HAIL_RADIUS, MUD_RADIUS, ROCKS_DELAY, ROCKS_RADIUS, STEAM_RADIUS, STORM_RADIUS, TORNADO_RADIUS, WALL_WIDTH, WHIRL_RADIUS, type Effect } from '../game/effects';
+import { BLIZZARD_RADIUS, EXPLOSION, GEYSER_DELAY, GEYSER_RADIUS, GLACIER_DELAY, GLACIER_RADIUS, HAIL_RADIUS, MUD_RADIUS, ROCKS_DELAY, ROCKS_RADIUS, STEAM_RADIUS, STORM_RADIUS, SURF_HALF, SURF_RANGE, SURF_SPEED, TORNADO_RADIUS, WALL_WIDTH, WHIRL_RADIUS, type Effect } from '../game/effects';
 import type { Player, World } from '../game/world';
 import type { SpellKind } from '../spells';
 import { boulder } from './models';
@@ -163,17 +163,27 @@ function build(kind: SpellKind, e: Effect, w: World): Look {
         });
       } };
     }
-    case 'water': {
-      const drops = spread(16).map(i => {
-        const far = 1.2 + i * 0.55, a = ((i * 0.618) % 1 - 0.5) * 0.55;
-        return { d: add(part(new THREE.SphereGeometry(0.2 + (i % 3) * 0.07, 7, 5), i % 4 ? color : 0xe8f6ff, 0.85)), far, a };
+    case 'water': { // Surf: a curling wall of water that rolls forward
+      const crest = add(new THREE.Group());
+      const cols = spread(11).map(i => {
+        const x = ((i - 5) / 5) * SURF_HALF, edge = 1 - Math.abs(i - 5) / 6;
+        const body = part(new THREE.CylinderGeometry(0.55, 0.7, 1, 8, 1, true), color, 0.55, x, 0, 0);
+        const foam = part(new THREE.IcosahedronGeometry(0.5, 0), 0xf0fbff, 0.9, x, 0, -0.2);
+        crest.add(body, foam);
+        return { body, foam, x, edge };
       });
-      return { root, update(_, t) {
-        for (const { d, far, a } of drops) {
-          const k = burst(t * 2.6);
-          d.position.set(Math.sin(a) * far * k, UP * 0.7 + Math.sin(far) * 0.25 - t * t * 0.8, -Math.cos(a) * far * k);
-          d.material.opacity = 0.9 * (1 - t);
-        }
+      return { root, update(f, t) {
+        const d = Math.min(SURF_RANGE, (SURF_SPEED * f.age) / Math.max(0.45, f.size)); // the whole look is scaled by the spell's size
+        crest.position.z = -d;
+        cols.forEach(({ body, foam, edge }, i) => {
+          const height = (1.3 + edge * 1.5 + Math.sin(f.age * 9 + i) * 0.25) * Math.min(1, f.age * 8);
+          body.scale.set(1, Math.max(0.01, height), 1);
+          body.position.y = height / 2;
+          foam.position.y = height + 0.1;
+          foam.scale.setScalar(0.8 + Math.sin(f.age * 12 + i * 2) * 0.2);
+          body.material.opacity = 0.55 * Math.min(1, (1 - t) * 3);
+          foam.material.opacity = 0.9 * Math.min(1, (1 - t) * 3);
+        });
       } };
     }
     case 'geyser': {
@@ -281,11 +291,12 @@ export class SpellView {
     if (!w.paused) this.dust.step(dt);
   }
 
-  /** A jet of dragon fire along `angle` from a spot, for as long as it is called. */
-  flame(x: number, z: number, angle: number, dt: number): void {
+  /** A jet of breath along `angle` from a spot, for as long as it is called. Fire by default; other bosses pass their own colours, height and width. */
+  flame(x: number, z: number, angle: number, dt: number, look: { colors?: [number, number]; y?: number; spread?: number } = {}): void {
+    const [c1, c2] = look.colors ?? [0xff7a1a, 0xffd36a], y = look.y ?? 2.6, spread = look.spread ?? 0.7;
     for (let i = this.dust.howMany(520 * dt); i > 0; i--) {
-      const a = angle + (Math.random() - 0.5) * 0.7, v = 15 * (0.5 + Math.random() * 0.7);
-      this.dust.add(x, 2.6 + (Math.random() - 0.6) * 1.4, z, i % 3 ? 0xff7a1a : 0xffd36a, 0.8, 0.4, 0.75, -1.2, Math.sin(a) * v, 0, -Math.cos(a) * v);
+      const a = angle + (Math.random() - 0.5) * spread, v = 15 * (0.5 + Math.random() * 0.7);
+      this.dust.add(x, y + (Math.random() - 0.6) * 1.4, z, i % 3 ? c1 : c2, 0.8, 0.4, 0.75, -1.2, Math.sin(a) * v, 0, -Math.cos(a) * v);
     }
   }
 
@@ -337,7 +348,14 @@ export class SpellView {
       case 'wind': if (fresh) spray(80, 17, 1, 0.1, 0); break;
       case 'sandstorm': if (e.age < 0.4) spray(700 * dt, 15, 1.1, 0.16, -1); break;
       case 'frost': if (fresh) spray(110, 15, 0.75, 0.13, -3); break;
-      case 'water': if (fresh) spray(150, 14, 0.6, 0.14, -9); break;
+      case 'water': { // spray thrown up along the front of the wave
+        const d = Math.min(SURF_RANGE * size, SURF_SPEED * e.age), sin = Math.sin(e.angle), cos = Math.cos(e.angle);
+        for (let i = this.dust.howMany(260 * dt); i > 0; i--) {
+          const lateral = (Math.random() - 0.5) * 2 * SURF_HALF * size;
+          this.dust.add(e.x + sin * d + cos * lateral, 0.6 + Math.random() * 1.8, e.z - cos * d + sin * lateral, i % 3 ? color : 0xf0fbff, 1.4, 0.16, 0.6, -5);
+        }
+        break;
+      }
       case 'geyser':
         if (e.stage) around(220 * dt, GEYSER_RADIUS * 0.4, 6, 3, 0.18, 0.7, -3);
         else around(40 * dt, GEYSER_RADIUS, 0.3, 0.8, 0.1, 0.6, 1);

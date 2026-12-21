@@ -2,7 +2,7 @@
 
 A wizard game for the browser. Speak a chant or draw a rune to cast. The better you cast it, the likelier it is to work, and a chant with changed words can turn into a different spell.
 
-It has a practice area, two bosses (a stone golem and a fire dragon), six elements and fifteen changed spells. Play alone, or with up to three friends against either boss.
+It has a practice area, four bosses (a stone golem, a fire dragon, a frost titan and a storm roc), six elements and fifteen changed spells. Choose who to fight from **Choose a boss** on the title or pause screen, alone or with up to three friends.
 
 ## Elements
 
@@ -12,10 +12,18 @@ There are six elements: Fire, Shield (stone), Wind, Lightning, Frost and Water. 
 |---|---|---|
 | Stone golem | Fire, Lightning | Water, Wind |
 | Fire dragon | Water, Frost | Fire, Shield |
+| Frost titan | Fire, Shield | Frost, Water |
+| Storm roc | Wind, Frost | Shield, Lightning |
 
-A changed spell takes the average of its two elements. Water leaves a boss **soaked** for 5 seconds: Lightning hits it 1.5 times harder, Frost slows it 1.5 times longer, and fire can't burn it. The numbers are in `src/game/elements.ts`.
+A changed spell takes the average of its two elements. Water casts **Surf**: a wide wave rolls forward from you, hits the boss once as it passes, shoves it back, and washes away rocks and fireballs in its path. It leaves a boss **soaked** for 5 seconds: Lightning hits it 1.5 times harder, Frost slows it 1.5 times longer, and fire can't burn it. The numbers are in `src/game/elements.ts`.
 
-The fire dragon breathes a cone of fire (Water or Lightning stops it while it builds, a Shield blocks it), throws fans of fireballs, sweeps its tail, dives across the arena and becomes enraged at half health. Fight it alone from the title screen or the pause menu, or with friends by choosing it in the lobby.
+Each boss has its own sky, look and attacks, and every one has a warning of at least 1.5 seconds. Every attack and its answer is listed under the Bosses tab of the spellbook, and the boss menu shows what each boss is weak to and whether the five you carry can hurt it. All of it comes from one table in `src/game/bosses.ts`.
+
+- **Fire dragon** (rears up on its hind legs): a cone of fire, fans of three fireballs (five when enraged), a tail sweep and a dive.
+- **Frost titan**: a ground slam, three ice shards, a wide frost blast and a slow, heavy charge.
+- **Storm roc**: a long, narrow lightning beam, five feathers, a wing gust and a fast dive.
+
+Lightning, wind or Surf stops any breath while it builds. A boss becomes enraged at half health.
 
 ## Run it
 
@@ -31,7 +39,7 @@ npm run dev
 
 ## Play with friends
 
-Two to four wizards fight the golem or the fire dragon together (pick who in the lobby; changing it clears everyone's ready). Choose **Play with friends**, start a game, and send the 4-letter code or the link. The fight starts when everyone is ready.
+Two to four wizards fight a boss together (pick who in the lobby; changing it clears everyone's ready). Choose **Play with friends**, start a game, and send the 4-letter code or the link. The fight starts when everyone is ready.
 
 - The boss has 70% more health for each extra wizard, rests less between attacks, and goes for whoever hurt it last.
 - A wizard at 0 health falls. Stand beside them for 3 seconds to help them up. The team loses when everyone is down.

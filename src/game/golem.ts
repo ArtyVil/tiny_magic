@@ -1,34 +1,27 @@
 import { ahead, angleTo, distance, hitPlayer, hurtGolem, standing, turnBetween } from './combat';
 import { STEAM_RADIUS } from './effects';
-import { type BossId } from './elements';
+import { BOSSES } from './bosses';
+import type { BossId } from './elements';
 import { ARENA_RADIUS, keepInside, type Player, type World } from './world';
 
-export const GOLEM_HEALTH = 460;
-/** The fire dragon is tougher, but weak to Water and Frost. */
-export const DRAGON_HEALTH = 280;
+export const GOLEM_HEALTH = BOSSES.golem.health;
+export const DRAGON_HEALTH = BOSSES.dragon.health;
 /** The practice dummy has far more, so it takes a long time to wear down while you try spells. */
 export const DUMMY_HEALTH = 999;
 /** Extra health for each wizard after the first. */
 const HEALTH_EACH = 0.7;
 /** How much faster it gets over an attack for each wizard after the first. It only ever goes for one at a time. */
 const REST_LESS = 0.8;
-export const healthFor = (wizards: number, boss: BossId = 'golem') => (boss === 'dragon' ? DRAGON_HEALTH : GOLEM_HEALTH) * (1 + HEALTH_EACH * (wizards - 1));
+export const healthFor = (wizards: number, boss: BossId = 'golem') => BOSSES[boss].health * (1 + HEALTH_EACH * (wizards - 1));
 export const GOLEM_BODY = 1.2;
-export const SLAM_RADIUS = 4;
-export const DRAGON_SLAM_RADIUS = 5.2;
-export const slamRadius = (boss: BossId) => (boss === 'dragon' ? DRAGON_SLAM_RADIUS : SLAM_RADIUS);
-/** The dragon's breath: how far it reaches and how wide it is, as a half angle. */
-export const BREATH_RANGE = 11, BREATH_HALF_ANGLE = 0.42;
+export const SLAM_RADIUS = BOSSES.golem.fight.slam;
+export const slamRadius = (boss: BossId) => BOSSES[boss].fight.slam;
+/** The most any breath reaches, for drawing. Each boss has its own reach and width in `BOSSES`. */
+export const breathOf = (boss: BossId) => BOSSES[boss].fight.breath;
 /** Seconds of warning before each attack. Never less than 1.5, so a ready spell or a dodge is always a fair answer. */
 export const WARNING = { slam: 1.5, throw: 1.8, charge: 1.6, breath: 1.9 } as const;
-/** What differs between the two bosses. The dragon's slam is a tail sweep, its throw a volley of fireballs and its charge a dive. */
-const PROFILE = {
-  golem: { walk: 2.2, rest: 3.3, haste: 1.25, hurt: { slam: 20, throw: 20, charge: 20, breath: 0 }, chargeSpeed: 10 },
-  dragon: { walk: 2.5, rest: 3.1, haste: 1.3, hurt: { slam: 20, throw: 8, charge: 18, breath: 22 }, chargeSpeed: 11 },
-} as const;
+const PROFILE = { golem: BOSSES.golem.fight, dragon: BOSSES.dragon.fight, titan: BOSSES.titan.fight, roc: BOSSES.roc.fight } as const;
 const DAMAGE = 20;
-/** Fireballs in a volley, and how far apart they fan. */
-const VOLLEY = 3, ENRAGED_VOLLEY = 5, FAN = 0.3;
 const SLAM_FROM = 3.2, CLOSE = 5, APPROACH_SECONDS = 3, RECOVER_SECONDS = 0.4;
 const ROCK_SPEED = 11, ROCK_SECONDS = 3, CHARGE_SECONDS = 1.4, CHARGE_REACH = 2;
 const PLAYER_BODY = 0.5, STEAM_MISS_CHANCE = 0.6, MISS_ANGLE = 0.6;
@@ -56,7 +49,7 @@ export interface Golem {
   /** The practice target: it never moves, attacks or falls. */
   dummy: boolean;
 }
-export interface Rock { /** A fireball, thrown by the dragon. */ fire?: boolean; id: number; x: number; z: number; dx: number; dz: number; friendly: boolean; left: number; /** Wizards who have dodged through it. */ passed?: number[]; /** Who turned it around. */ by?: number }
+export interface Rock { /** What it looks like. Plain rocks are the golem's. */ look?: 'fire' | 'ice' | 'feather'; id: number; x: number; z: number; dx: number; dz: number; friendly: boolean; left: number; /** Wizards who have dodged through it. */ passed?: number[]; /** Who turned it around. */ by?: number }
 
 export function createGolem(dummy: boolean, wizards = 1, boss: BossId = 'golem'): Golem {
   const hp = dummy ? DUMMY_HEALTH : healthFor(wizards, boss);
@@ -122,9 +115,10 @@ function choosing(w: World, g: Golem): Player | undefined {
 }
 
 function choose(far: number, r: number, boss: BossId): Attack {
-  if (boss === 'dragon') {
-    if (far < CLOSE) return r < 0.5 ? 'slam' : 'breath'; // the tail sweep, or fire straight in the face
-    return r < 0.35 ? 'breath' : r < 0.7 ? 'throw' : 'charge';
+  const picks = PROFILE[boss].picks;
+  if (picks) {
+    if (far < CLOSE) return r < picks.closeBreath ? 'breath' : 'slam'; // fire in the face, or the close-in sweep
+    return r < picks.farBreath ? 'breath' : r < picks.farBreath + picks.farVolley ? 'throw' : 'charge';
   }
   if (far < CLOSE) return 'slam'; // a rock or a charge from here would leave no time to dodge
   const slam = 0.3;
@@ -139,18 +133,18 @@ function strike(w: World, g: Golem, random: () => number) {
   g.state = 'attack';
   g.timer = g.attack === 'charge' ? CHARGE_SECONDS : RECOVER_SECONDS;
   w.events.push({ type: g.attack!, x: g.x, z: g.z });
-  const hurt = PROFILE[g.boss].hurt;
+  const hurt = PROFILE[g.boss].hurt, reach = PROFILE[g.boss].breath, volley = PROFILE[g.boss].volley;
   if (g.attack === 'slam' && !g.misses) for (const q of w.players) if (distance(g, q) <= slamRadius(g.boss)) hitPlayer(w, hurt.slam, g, q);
   if (g.attack === 'breath' && !g.misses) {
     for (const q of w.players) {
-      if (distance(g, q) - PLAYER_BODY <= BREATH_RANGE && turnBetween(angleTo(g, q), g.angle) <= BREATH_HALF_ANGLE) hitPlayer(w, hurt.breath, g, q);
+      if (distance(g, q) - PLAYER_BODY <= reach.range && turnBetween(angleTo(g, q), g.angle) <= reach.half) hitPlayer(w, hurt.breath, g, q);
     }
   }
   if (g.attack === 'throw') {
-    const from = ahead(g, g.angle, GOLEM_BODY), fan = g.boss === 'dragon' ? (g.enraged ? ENRAGED_VOLLEY : VOLLEY) : 1;
+    const from = ahead(g, g.angle, GOLEM_BODY), fan = g.enraged ? volley.enraged : volley.count;
     for (let i = 0; i < fan; i++) {
-      const way = g.angle + (i - (fan - 1) / 2) * FAN;
-      w.rocks.push({ id: w.nextId++, x: from.x, z: from.z, dx: Math.sin(way), dz: -Math.cos(way), friendly: false, left: ROCK_SECONDS, fire: g.boss === 'dragon' });
+      const way = g.angle + (i - (fan - 1) / 2) * volley.fan;
+      w.rocks.push({ id: w.nextId++, x: from.x, z: from.z, dx: Math.sin(way), dz: -Math.cos(way), friendly: false, left: ROCK_SECONDS, ...(volley.look !== 'rock' && { look: volley.look }) });
     }
   }
 }

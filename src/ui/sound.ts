@@ -29,7 +29,7 @@ const SOUNDS: Record<SoundName, Layer[]> = {
   sandstorm: [hiss(700, 2400, 0.9, 0, 0.7, 0.15)],
   rocks: [hiss(90, 160, 1.3, 0, 0.9, 0.6)],
   tornado: [hiss(250, 900, 1.6, 0, 0.8, 0.5), tone('sine', 70, 140, 1.5, 0, 0.3)],
-  water: [hiss(1200, 3200, 0.5, 0, 0.5, 0.05), tone('sine', 500, 950, 0.3, 0, 0.12), tone('sine', 700, 1200, 0.25, 0.1, 0.08)],
+  water: [hiss(300, 1800, 1.1, 0, 0.8, 0.3), tone('sine', 120, 260, 1.0, 0, 0.3), hiss(2500, 900, 0.7, 0.3, 0.35, 0.1)], // a swelling wave
   geyser: [hiss(300, 1800, 0.9, 0, 0.8, 0.15), tone('sine', 90, 40, 0.7, 0, 0.5)],
   glacier: [...CHIME, tone('sine', 220, 70, 0.6, 0, 0.35), hiss(2500, 400, 0.4, 0, 0.3)],
   mudpit: [hiss(200, 110, 1, 0, 0.7, 0.2), tone('sine', 80, 55, 0.8, 0, 0.3)],

@@ -1,3 +1,5 @@
+import { BOSSES } from '../game/bosses';
+import type { BossId } from '../game/elements';
 import type { CastScore, RetryReason } from '../casting/chant';
 import type { Outcome } from '../casting/odds';
 import type { Point } from '../casting/rune';
@@ -108,7 +110,7 @@ export class Hud {
     this.foe.hidden = w.phase === 'practice';
     const g = w.golem!;
     this.healthText.textContent = `${Math.ceil(w.player.hp)} / ${PLAYER_HEALTH}`;
-    this.foeName.textContent = g.dummy ? 'Practice target ' : g.boss === 'dragon' ? 'Fire dragon ' : 'Stone golem ';
+    this.foeName.textContent = g.dummy ? 'Practice target ' : `${BOSSES[g.boss].name} `;
     this.foeHealthText.textContent = `${Math.ceil(g.hp)} / ${Math.round(g.maxHp)}`;
     this.showDamage('you', w, w.player.hp, dt, true);
     this.showDamage('foe', w, g.hp, dt, true);
@@ -140,7 +142,7 @@ export class Hud {
     if (!visible || amount < 1) return;
     const pop = el('span', { class: `hud hud-damage ${side}`, 'data-testid': 'damage' }, `${side === 'you' ? '-' : ''}${amount}`);
     // Like in an action game, the number appears over the head of whoever was hurt, a little off centre so they do not stack.
-    const who = side === 'foe' ? w.golem! : w.player, high = side === 'you' ? 2.4 : w.golem!.dummy ? 2.4 : w.golem!.boss === 'dragon' ? 5 : 3.6;
+    const who = side === 'foe' ? w.golem! : w.player, high = side === 'you' ? 2.4 : w.golem!.dummy ? 2.4 : ({ golem: 3.6, dragon: 5, titan: 4.6, roc: 5.2 })[w.golem!.boss];
     const spot = this.project?.(who.x, high, who.z);
     if (!spot) return;
     pop.style.left = `${spot[0] + (Math.random() - 0.5) * 70}px`;
@@ -155,7 +157,7 @@ export class Hud {
       if (e.who !== undefined && e.who !== w.me) continue; // it happened to a friend
       if (e.type === 'player-hit') this.flashLeft = 1;
       if (e.type === 'golem-hit' && !e.steady && this.castLeft <= 1 && (e.scale as number) !== 1) this.note((e.scale as number) > 1 ? 'Weak to that! Extra damage' : 'It resists that element');
-      if (e.type === 'enrage') this.note(e.boss === 'dragon' ? 'The dragon roars with rage!' : 'The golem is furious!');
+      if (e.type === 'enrage') this.note(({ golem: 'The golem is furious!', dragon: 'The dragon roars with rage!', titan: 'The titan howls and the air freezes!', roc: 'The roc screams and the sky crackles!' })[e.boss as BossId]);
       const said = NOTES[e.type];
       if (said && this.castLeft <= 1) this.note(said); // never cover a cast result that is still being read
     }

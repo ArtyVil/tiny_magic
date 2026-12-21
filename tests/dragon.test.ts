@@ -36,7 +36,7 @@ test.each(['slam', 'throw', 'charge', 'breath'] as Attack[])('the dragon’s %s 
 });
 
 const answers: [Attack, SpellKind | 'dodge', number][] = [
-  ['breath', 'dodge', 1.8], ['breath', 'stone', 1], ['breath', 'water', 1], ['breath', 'water', 1.7], ['breath', 'storm', 1],
+  ['breath', 'dodge', 1.8], ['breath', 'stone', 1], ['breath', 'water', 1], ['breath', 'water', 1.5], ['breath', 'storm', 1],
   ['slam', 'dodge', 1.4], ['slam', 'stone', 1], ['slam', 'wind', 1],
   ['throw', 'stone', 1], ['throw', 'wind', 1], ['throw', 'dodge', 2.2],
   ['charge', 'frost', 1], ['charge', 'storm', 1], ['charge', 'dodge', 1.7],
@@ -57,7 +57,7 @@ test('a volley is three fireballs, and five when the dragon is enraged', () => {
   Object.assign(calm.golem!, { timer: 0.01 });
   step(calm, 0.05, still, () => 0.5);
   expect(calm.rocks).toHaveLength(3);
-  expect(calm.rocks.every(r => r.fire)).toBe(true);
+  expect(calm.rocks.every(r => r.look === 'fire')).toBe(true);
   const angry = warning('throw');
   Object.assign(angry.golem!, { timer: 0.01, enraged: true });
   step(angry, 0.05, still, () => 0.5);

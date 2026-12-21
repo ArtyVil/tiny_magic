@@ -80,7 +80,7 @@ test('fire does not set a soaked boss alight, and water puts out a burn', () => 
   run(fresh, 1);
   expect(fresh.golem!.burnLeft).toBeGreaterThan(0);
   use(fresh, 'water');
-  run(fresh, 0.1);
+  run(fresh, 0.4); // the wave takes a moment to reach it
   expect(fresh.golem!.burnLeft).toBe(0);
 });
 
@@ -98,6 +98,7 @@ test('water is the dragon’s answer: it puts out the breath that is building', 
   const w = arena('dragon');
   Object.assign(w.golem!, { state: 'warn', attack: 'breath', timer: 1 });
   use(w, 'water');
+  run(w, 0.3);
   expect(w.golem!.attack).toBeNull();
   expect(w.events.some(e => e.type === 'interrupted')).toBe(true);
 });
@@ -146,4 +147,29 @@ test('words of a left-behind element never make a changed spell', () => {
   expect(withFrost).toMatchObject({ kind: 'judged', spell: 'fire', mix: 'steam' });
   const geyser = scoreChant(words('rise bright water and burn'), 10, [...noFrost]);
   expect(geyser).toMatchObject({ kind: 'judged', spell: 'fire', mix: 'geyser' });
+});
+
+test('surf is a wave: it reaches the boss after a moment, hits once, pushes, and misses what is beside it', () => {
+  const w = arena('golem', 8);
+  use(w, 'water');
+  run(w, 0.1);
+  expect(lost(w)).toBe(0); // still rolling
+  run(w, 0.4);
+  expect(lost(w)).toBeCloseTo(10 * 0.65);
+  expect(w.golem!.z).toBeLessThan(6 - 8); // shoved back
+  run(w, 1);
+  expect(lost(w)).toBeCloseTo(10 * 0.65); // only once
+  const aside = arena('golem', 8);
+  Object.assign(aside.golem!, { x: 9 });
+  use(aside, 'water');
+  run(aside, 1.2);
+  expect(lost(aside)).toBe(0);
+});
+
+test('surf washes away fireballs that are in its way, but not behind it', () => {
+  const w = arena('dragon', 12);
+  w.rocks.push({ id: 90, x: 0, z: -2, dx: 0, dz: 1, friendly: false, left: 3, fire: true }, { id: 91, x: 0, z: 9, dx: 0, dz: 1, friendly: false, left: 3, fire: true });
+  use(w, 'water');
+  run(w, 0.5);
+  expect(w.rocks.map(r => r.id)).toEqual([91]);
 });
