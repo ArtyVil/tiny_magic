@@ -1,8 +1,10 @@
-import type { World } from '../game/world';
+import type { Player, World } from '../game/world';
+import { CODE_LENGTH, NAME_LENGTH, readCode } from '../online/messages';
 import { MIX_IDS, MIX_NAMES, MIX_PAIRS, SPELLS, nameOf, type MixId, type SpellId } from '../spells';
 import { cssColor } from '../view/spell-colors';
 import { el, runeIcon } from './dom';
-import { MOUSE_RANGE, type Saved, type Settings } from './store';
+import { MOUSE_RANGE, loadName, type Saved, type Settings } from './store';
+import { robeColor, waitingFor } from './team-hud';
 
 const SPELL_TEXT: Record<SpellId, string> = {
   fire: 'Explodes on impact, then burns.', stone: 'Blocks what comes from the front for 5 seconds.',
@@ -23,8 +25,14 @@ export interface Actions {
   resume(): void;
   allowMicrophone(): Promise<boolean>;
   change(settings: Settings): void;
+  /** Joins friends, or starts a new game without a code. Gives back what went wrong, or null. */
+  join(name: string, code: string | null): Promise<string | null>;
+  ready(): void;
+  leave(): void;
 }
-type Name = 'title' | 'pause' | 'microphone' | 'result' | 'book' | 'settings' | 'credits';
+/** The game with friends, as the lobby shows it. */
+export interface Lobby { code: string; link: string; players: Player[]; me: number; ready: number[]; starting: number | null }
+type Name = 'title' | 'friends' | 'lobby' | 'menu' | 'pause' | 'microphone' | 'result' | 'book' | 'settings' | 'credits';
 
 const button = (label: string, act: () => void, main = false) => el('button', { type: 'button', class: main ? 'main' : '', onclick: act }, label);
 
@@ -36,7 +44,8 @@ export class Screens {
   private from: { name: Name; screen: HTMLElement } | null = null;
   private screen: HTMLElement | null = null;
 
-  constructor(private readonly act: Actions, private readonly saved: Saved) {
+  /** `online` is whether there is a match server to play on. */
+  constructor(private readonly act: Actions, private readonly saved: Saved, private readonly online = false) {
     document.addEventListener('keydown', e => {
       if (!this.open || e.defaultPrevented) return;
       if (e.code === 'Escape') { e.preventDefault(); this.back(); }
@@ -52,6 +61,7 @@ export class Screens {
   /** Leaves the open menu for the one before it, or for the game. */
   back(): void {
     if (this.from) this.show(this.from.name, this.from.screen);
+    else if (this.open === 'friends') this.title();
     else if (this.open !== 'title' && this.open !== 'result') this.act.resume();
   }
 
@@ -59,10 +69,71 @@ export class Screens {
     const screen = el('div', { class: 'screen title', role: 'dialog', 'aria-label': 'Tiny Magic', tabindex: -1 }, el('div', {},
       el('h1', {}, 'Tiny', el('br'), 'Magic'),
       el('p', {}, 'Speak a chant or draw a rune. The better you cast it, the likelier it is to work.'),
-      el('div', { class: 'row' }, button('Start practice', this.act.practise, true), button('Skip to the fight', this.act.fight)),
+      el('div', { class: 'row' }, button('Start practice', this.act.practise, true), button('Skip to the fight', this.act.fight), this.online && button('Play with friends', () => this.friends())),
       el('div', { class: 'row' }, button('Spellbook', () => this.book()), button('Settings', () => this.settings()), button('Credits', () => this.credits())),
     ));
     this.show('title', screen);
+  }
+
+  /** Starts a game with friends or joins one. `code` comes from a link, and `problem` says why the last try ended. */
+  friends(code = '', problem = ''): void {
+    const name = el('input', { type: 'text', id: 'name', maxlength: NAME_LENGTH, autocomplete: 'off', spellcheck: 'false', value: loadName() });
+    const typed = el('input', { type: 'text', id: 'code', class: 'code', maxlength: CODE_LENGTH + 2, autocomplete: 'off', spellcheck: 'false', value: code });
+    const status = el('p', { role: 'status' }, problem);
+    let busy = false;
+    const go = async (joining: boolean) => {
+      if (busy) return;
+      const read = joining ? readCode(typed.value) : null;
+      if (joining && !read) { status.textContent = `A code is ${CODE_LENGTH} letters, with no vowels.`; typed.focus(); return; }
+      busy = true;
+      status.textContent = joining ? 'Joining…' : 'Starting a game…';
+      const trouble = await this.act.join(name.value, read);
+      busy = false;
+      if (trouble) status.textContent = trouble;
+    };
+    const row = (label: string, input: HTMLElement) => el('div', { class: 'setting' }, el('label', { for: input.id }, label), input);
+    const form = el('form', { onsubmit: e => { e.preventDefault(); void go(typed.value.trim() !== ''); } },
+      row('Your name', name), row('A friend’s code', typed), status,
+      el('div', { class: 'row' }, el('button', { type: 'submit', class: code ? 'main' : '' }, 'Join'), button('Start a new game', () => void go(false), !code), button('Back', () => this.title())));
+    this.show('friends', this.panel('Play with friends', el('p', {}, 'Two to four wizards fight the golem together. Start a game and send the code, or join with a friend’s.'), form));
+    if (!name.value) name.focus();
+  }
+
+  private readonly members = el('ul', { class: 'members', 'data-testid': 'members' });
+  private readonly waiting = el('p', { role: 'status' });
+
+  /** The lobby's menu. Practice carries on behind it. */
+  lobby(game: Lobby): void {
+    const copy = button('Copy link', async () => {
+      try { await navigator.clipboard.writeText(game.link); copy.textContent = 'Copied'; } catch { link.hidden = false; link.select(); }
+    });
+    const link = el('input', { type: 'text', readonly: true, hidden: true, value: game.link, 'aria-label': 'Link to this game' });
+    this.show('lobby', this.panel('Your game',
+      el('p', {}, 'Friends can join with this code or the link.'),
+      el('div', { class: 'invite' }, el('strong', { class: 'code', 'data-testid': 'code' }, game.code), copy, link),
+      this.members, this.waiting,
+      el('div', { class: 'row' }, button('I’m ready', this.act.ready, true), button('Practise first', this.act.resume)),
+      el('div', { class: 'row' }, button('Spellbook', () => this.book()), button('Settings', () => this.settings()), button('Leave the game', this.act.leave))));
+    this.update(game);
+  }
+
+  /** Keeps the open lobby up to date. */
+  update({ players, me, ready, starting }: Lobby): void {
+    const about = (p: Player) => (p.away ? 'Connection lost' : ready.includes(p.id) ? 'Ready' : 'Not ready yet');
+    const now = JSON.stringify(players.map(p => [p.id, p.name, about(p)]));
+    if (this.members.dataset.now !== now) {
+      this.members.dataset.now = now;
+      this.members.replaceChildren(...players.map(p => el('li', {}, el('b', { class: 'dot', style: `background:${robeColor(p.slot)}` }), `${p.name}${p.id === me ? ' (you)' : ''}`, el('small', {}, about(p)))));
+    }
+    const others = players.some(p => p.id !== me && !p.away), text = others ? 'The fight starts when everyone is ready.' : waitingFor(players, me, { ready, starting });
+    if (this.waiting.textContent !== text) this.waiting.textContent = text;
+  }
+
+  /** The menu during a fight with friends, which can't be paused. */
+  menu(): void {
+    this.show('menu', this.panel('The fight goes on',
+      el('p', {}, 'Your friends are still fighting, and the golem can still hit you.'),
+      el('div', { class: 'row' }, button('Back to the fight', this.act.resume, true), button('Spellbook', () => this.book()), button('Settings', () => this.settings()), button('Leave the game', this.act.leave))));
   }
 
   pause(): void {
@@ -146,7 +217,8 @@ export class Screens {
       el('div', { class: 'row' }, button('Close', () => this.back(), true))));
   }
 
-  result(w: World, isNew: MixId[]): void {
+  /** `lobby` leads back to the friends you played with. */
+  result(w: Pick<World, 'phase' | 'time' | 'stats'>, isNew: MixId[], lobby?: () => void): void {
     const won = w.phase === 'won', seconds = Math.round(w.time), { casts, qualitySum, found } = w.stats;
     const stat = (name: string, value: string) => [el('dt', {}, name), el('dd', {}, value)];
     this.show('result', this.panel(won ? 'The golem falls' : 'The golem wins',
@@ -157,8 +229,9 @@ export class Screens {
       el('p', {}, found.length
         ? `Changed spells you made: ${found.map(m => MIX_NAMES[m] + (isNew.includes(m) ? ' (new)' : '')).join(', ')}.`
         : 'You made no changed spells. Try swapping one word of a chant for a word from another spell.'),
-      !won && el('p', {}, 'Every attack has a warning. Keep a Shield ready, or dodge as it strikes.'),
-      el('div', { class: 'row' }, button('Try again', this.act.fight, true), button('Practice', this.act.practise), button('Spellbook', () => this.book()))));
+      !won && el('p', {}, lobby ? 'Help fallen friends between attacks, and draw the golem away from them.' : 'Every attack has a warning. Keep a Shield ready, or dodge as it strikes.'),
+      lobby ? el('div', { class: 'row' }, button('Back to the lobby', lobby, true), button('Spellbook', () => this.book()), button('Leave the game', this.act.leave))
+        : el('div', { class: 'row' }, button('Try again', this.act.fight, true), button('Practice', this.act.practise), button('Spellbook', () => this.book()))));
   }
 
   private panel(heading: string, ...children: (Node | string | null | false)[]): HTMLElement {
@@ -185,7 +258,7 @@ export class Screens {
 
   /** Keeps Tab inside the open menu. The voice retry button counts where it is shown. */
   private keepFocus(e: KeyboardEvent) {
-    const retry = this.open === 'title' || this.open === 'pause' ? [...document.querySelectorAll<HTMLElement>('.hud-voice button:not([hidden])')] : [];
+    const retry = this.open === 'title' || this.open === 'pause' || this.open === 'lobby' ? [...document.querySelectorAll<HTMLElement>('.hud-voice button:not([hidden])')] : [];
     const all = [...this.root.querySelectorAll<HTMLElement>('button, input, select, a'), ...retry];
     const now = document.activeElement as HTMLElement, last = all[all.length - 1];
     if (!all.length || (all.includes(now) && now !== (e.shiftKey ? all[0] : last))) return;

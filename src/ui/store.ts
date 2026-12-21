@@ -3,7 +3,7 @@ import { MIX_IDS, type MixId } from '../spells';
 export interface Settings { volume: number; mouse: number; shake: number; flashes: boolean; quality: 'auto' | 0 | 1 | 2 | 3; largeText: boolean }
 export interface Saved { settings: Settings; found: MixId[] }
 
-const KEY = 'tiny-magic';
+const KEY = 'tiny-magic', NAME_KEY = 'tiny-magic-name', PLACE_KEY = 'tiny-magic-place';
 export const DEFAULTS: Settings = { volume: 0.6, mouse: 1, shake: 1, flashes: true, quality: 'auto', largeText: false };
 export const MOUSE_RANGE = [0.2, 3] as const;
 
@@ -33,4 +33,17 @@ export function loadStore(storage = browserStorage()): Saved {
 
 export function saveStore(data: Saved, storage = browserStorage()): void {
   try { storage?.setItem(KEY, JSON.stringify(data)); } catch { /* play on without saving */ }
+}
+
+/** The name shown to friends. */
+export const loadName = (storage = browserStorage()): string => { try { return storage?.getItem(NAME_KEY) ?? ''; } catch { return ''; } };
+export const saveName = (name: string, storage = browserStorage()): void => { try { storage?.setItem(NAME_KEY, name); } catch { /* ask again next time */ } };
+
+/** The game with friends this tab is in, so reloading the page takes the same place back. */
+export interface Place { code: string; key: string; name: string }
+export function loadPlace(): Place | null {
+  try { return JSON.parse(sessionStorage.getItem(PLACE_KEY) ?? 'null'); } catch { return null; }
+}
+export function savePlace(place: Place | null): void {
+  try { if (place) sessionStorage.setItem(PLACE_KEY, JSON.stringify(place)); else sessionStorage.removeItem(PLACE_KEY); } catch { /* it won't survive a reload */ }
 }

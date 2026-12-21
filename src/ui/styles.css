@@ -78,6 +78,30 @@ body { overflow: hidden; height: 100vh; user-select: none; }
 .hud-runes { left: 50%; top: 1.1rem; transform: translateX(-50%); display: flex; gap: 1.1rem; font-size: 0.8rem; text-align: center; }
 .hud-runes .rune { display: block; margin: 0 auto 0.2rem; width: 1.7rem; height: 1.7rem; }
 
+/* --- Friends --- */
+.dot { display: inline-block; width: 0.8em; height: 0.8em; margin-right: 0.4em; border: 2px solid var(--cream); border-radius: 50%; vertical-align: -0.05em; }
+.hud-lobby { right: 1.5rem; top: 1.1rem; max-width: 32rem; text-align: right; font-size: 1.1rem; }
+.hud-friends { right: 1.5rem; top: 4.6rem; width: 13rem; padding: 0; list-style: none; text-align: right; }
+.hud-friends li { margin-bottom: 0.7rem; line-height: 1.2; }
+.hud-friends .bar { width: 100%; height: 0.65rem; margin-top: 0.2rem; border-width: 1.5px; }
+.hud-friends .bar > i { transform-origin: right; }
+.hud-friends small { font-size: 0.86rem; }
+.hud-friends .trouble small { color: var(--lamp); }
+.hud-name { left: 0; top: 0; font-size: 0.95rem; white-space: nowrap; }
+.hud-name.trouble { color: var(--lamp); font-size: 1.1rem; }
+.hud-help { left: 50%; top: 24%; transform: translateX(-50%); width: 20rem; text-align: center; }
+.hud-help .headline { font-size: 1.6rem; font-weight: 850; }
+.hud-help .bar { width: 100%; }
+.hud-help .bar > i { background: var(--lamp); }
+.members { list-style: none; padding: 0; margin: 1rem 0; }
+.members li { display: flex; align-items: center; padding: 0.25rem 0; }
+.members small { margin-left: auto; font-size: 0.95rem; }
+.invite { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-top: 0.6rem; }
+.invite .code { font-size: 3rem; font-weight: 900; line-height: 1; letter-spacing: 0.08em; color: var(--lamp); user-select: text; }
+input[type='text'] { font: inherit; width: 100%; min-width: 0; color: var(--cream); background: var(--night); border: 2.5px solid var(--lilac); border-radius: 0.7rem; padding: 0.4rem 0.7rem; }
+input.code { text-transform: uppercase; letter-spacing: 0.12em; }
+form [role='status'] { min-height: 1.4em; margin-top: 0.6rem; }
+
 /* --- Menus --- */
 .screen { position: fixed; inset: 0; display: grid; align-items: center; padding: 1.5rem; overflow: hidden; }
 .screen.veil { background: rgb(43 34 87 / 0.62); justify-items: center; }

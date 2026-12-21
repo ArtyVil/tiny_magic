@@ -77,7 +77,8 @@ test('a free retry costs nothing and only counts retries in a row', () => {
   const before = structuredClone(w);
   expect(cast(w, retry, never)).toEqual({ score: retry, odds: null, outcome: null, kind: null, replaced: null });
   cast(w, retry, never);
-  expect(w).toEqual({ ...before, stats: { ...before.stats, retriesInRow: 2 } });
+  before.stats.retriesInRow = 2;
+  expect(w).toEqual(before);
   cast(w, score(1), never);
   expect(w.stats.retriesInRow).toBe(0);
 });

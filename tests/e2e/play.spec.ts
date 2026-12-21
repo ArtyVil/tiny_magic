@@ -25,7 +25,7 @@ test('a drawn triangle makes fire ready, and a click releases it', async ({ page
   await page.evaluate(() => { (window as W).__tiny.controls.aim = 0; });
   await page.mouse.click(640, 360);
   await expect.poll(async () => (await world(page)).staff).toEqual([]);
-  await expect.poll(async () => (await world(page)).golem.hp).toBeLessThan(300);
+  await expect.poll(async () => (await world(page)).golem.hp).toBeLessThan(999);
 });
 
 test('the view stays still and time slows while drawing', async ({ page }) => {

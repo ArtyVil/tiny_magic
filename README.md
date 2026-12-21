@@ -2,7 +2,7 @@
 
 A wizard game for the browser. Speak a chant or draw a rune to cast. The better you cast it, the likelier it is to work, and a chant with changed words can turn into a different spell.
 
-This first version has a practice area, one golem fight, five spells and ten changed spells.
+It has a practice area, one golem fight, five spells and ten changed spells. Play alone, or with up to three friends.
 
 ## Run it
 
@@ -15,6 +15,17 @@ npm run dev
 ```
 
 `npm run voice` downloads the 41 MB speech model once and prepares it. Without it the game still runs, with drawing only.
+
+## Play with friends
+
+Two to four wizards fight the golem together. Choose **Play with friends**, start a game, and send the 4-letter code or the link. The fight starts when everyone is ready.
+
+- The golem has 70% more health for each extra wizard, rests less between attacks, and goes for whoever hurt it last.
+- A wizard at 0 health falls. Stand beside them for 3 seconds to help them up. The team loses when everyone is down.
+- Time doesn't slow while you draw, and menus don't pause the fight.
+- If someone loses their connection, their place is kept for 30 seconds.
+
+This needs the match server. To try it on one computer, run `npm run server` beside `npm run dev` and open two browser windows.
 
 ## Controls
 
@@ -42,7 +53,7 @@ The staff holds two spells for 12 seconds each, and a third cast replaces the ol
 
 ## Privacy
 
-Speech is recognised on the player's own computer. Audio is never saved or sent, and the game contacts no other site.
+Speech is recognised on the player's own computer. Audio is never saved or sent. Playing alone, the game contacts no other site. With friends, the match server gets each player's chosen name, movements and the accuracy of each cast, and keeps nothing after the game.
 
 ## Publish it
 
@@ -55,11 +66,26 @@ This builds the game into `dist/` and checks its size. Upload everything in `dis
 - The address must start with `https://`. Browsers block the microphone otherwise.
 - No file is over 25 MB, the limit on some free hosts. The whole game is about 43 MB, and the first load is under 1 MB.
 
+### Publish the match server
+
+Without it, the published game leaves out **Play with friends**. It runs on a free [Cloudflare](https://dash.cloudflare.com/sign-up) account.
+
+```
+npx wrangler login
+npx wrangler deploy --config server/wrangler.jsonc
+```
+
+Then build the game with the address it prints, starting with `wss://`, in a file called `.env.production.local`:
+
+```
+VITE_MATCH_SERVER=wss://tiny-magic-server.YOUR-NAME.workers.dev
+```
+
 ## Test it
 
 ```
-npm test                 # rules: casting, spells, golem, saving
-npm run e2e              # the real game in Chrome and Edge, about 10 minutes
+npm test                 # rules: casting, spells, golem, teams, saving
+npm run e2e              # the real game in Chrome and Edge, about 15 minutes
 npm run e2e:firefox      # first: npx playwright install firefox
 npx playwright test --project=look   # screenshots and frame rate, for a person to judge
 npx playwright test --project=mouse  # real mouse capture, in visible windows

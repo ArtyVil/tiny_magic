@@ -4,12 +4,13 @@ import { scoreChant, type CastScore } from './casting/chant';
 import { nextToCast } from './casting/waiting';
 import { scoreRune } from './casting/rune';
 import { Controls } from './controls';
-import { cast, createWorld, step, type GameEvent } from './game/world';
-import type { MixId } from './spells';
+import { cast, createWorld, step, type CastResult, type GameEvent, type Input, type World } from './game/world';
+import { Match, type Trouble } from './online/match';
+import type { MixId, SpellKind } from './spells';
 import { playSound, setQuiet, setVolume, startSound, type SoundName } from './ui/sound';
 import { Hud } from './ui/hud';
 import { Screens } from './ui/screens';
-import { loadStore, saveStore, type Settings } from './ui/store';
+import { loadPlace, loadStore, saveName, savePlace, saveStore, type Settings } from './ui/store';
 import { VoiceStatus } from './ui/voice-status';
 import { QualityControl, type Quality } from './view/quality';
 import { SceneView } from './view/scene';
@@ -17,6 +18,14 @@ import { Listener } from './voice/listener';
 
 /** Seconds to watch the last blow before the result covers it. */
 const RESULT_DELAY = 1.6;
+/** Where games with friends are played. Without one, the game is single player only. */
+const SERVER: string = import.meta.env.VITE_MATCH_SERVER ?? (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'ws://127.0.0.1:8787' : '');
+const TROUBLE: Record<Trouble, string> = {
+  missing: 'No game has that code. Check it with your friend.', full: 'That game already has four wizards.',
+  started: 'That fight has already started. Try again when it ends.', gone: 'You were away too long, so your place was given up.',
+  moved: 'This game is open in another tab.', offline: 'The match server can’t be reached. Check your connection and try again.',
+};
+const STILL: Omit<Input, 'aim'> = { moveX: 0, moveZ: 0, dodge: false, release: false, releaseAll: false, chanting: false, drawing: false };
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const saved = loadStore();
@@ -36,6 +45,12 @@ const game = {
   over: 0,
   /** Changed spells made for the first time in this game. */
   isNew: [] as MixId[],
+  /** The game with friends, if there is one. */
+  match: null as Match | null,
+  /** A cast the match server hasn't answered yet. */
+  asked: null as Extract<CastScore, { kind: 'judged' }> | null,
+  /** Free retries in a row, with friends. */
+  retries: 0,
 };
 game.world.paused = true;
 
@@ -45,7 +60,9 @@ const screens = new Screens({
   resume: () => void resume(),
   allowMicrophone: () => listener.prepare(),
   change: settings => { applySettings(settings); saveStore(saved); },
-}, saved);
+  join, leave,
+  ready: () => { game.match?.setReady(true); void resume(); },
+}, saved, SERVER !== '');
 document.querySelector('#ui')!.append(hud.root, screens.root, voice.root);
 
 /** Opens the 3D view, or explains why the game can't run. */
@@ -75,15 +92,63 @@ function setQuality(level: Quality) {
 }
 
 function begin(phase: 'practice' | 'fight') {
-  Object.assign(game, { world: createWorld(phase), waiting: null, over: 0, isNew: [] });
-  game.world.paused = true;
+  fresh(createWorld(phase));
+  void resume();
+}
+
+/** Puts everything on this computer at the start of a world. */
+function fresh(world: World, match: Match | null = null) {
+  Object.assign(game, { world, match, waiting: null, asked: null, over: 0, isNew: [], retries: 0 });
+  world.paused = !match;
   const old = hud;
-  hud = new Hud();
+  hud = new Hud(match !== null);
   hud.flashes = saved.settings.flashes;
-  hud.project = (x, y, z) => view.project(x, y, z);
+  hud.project = (x, y, z) => { const s = view.project(x, y, z); return s.seen ? [s.x, s.y] : null; };
   old.root.replaceWith(hud.root);
   controls.aim = controls.pitch = 0;
-  void resume();
+}
+
+async function join(name: string, code: string | null, key?: string): Promise<string | null> {
+  saveName(name.trim());
+  const match = new Match(SERVER, { name, code: code ?? undefined, key });
+  const trouble = await match.enter();
+  if (trouble) { savePlace(null); return TROUBLE[trouble]; }
+  if (screens.open !== (key ? 'title' : 'friends')) { match.leave(); return null; } // they went elsewhere while it connected
+  savePlace({ code: match.code, key: match.key!, name });
+  history.replaceState(null, '', location.pathname + location.search); // the link has done its job
+  fresh(match.world, match);
+  match.onCast = castAnswered;
+  match.onOver = result => {
+    const { isNew } = game;
+    game.isNew = [];
+    setTimeout(() => { if (game.match === match) stopFor(() => screens.result(result, isNew, teamMenu)); }, RESULT_DELAY * 1000);
+  };
+  match.onEnd = why => { backToTitle(); screens.friends('', TROUBLE[why]); };
+  teamMenu();
+  return null;
+}
+
+/** What the lobby menu shows. */
+const lobby = ({ code, world, ready, starting }: Match) => ({ code, link: `${location.origin}${location.pathname}#${code}`, players: world.players, me: world.me, ready, starting });
+
+/** The menu that suits where the team is: the lobby, or a fight that goes on. */
+function teamMenu() {
+  const { match } = game;
+  if (!match) return;
+  match.setReady(false); // nobody starts a fight inside a menu
+  if (match.world.phase === 'fight') screens.menu(); else screens.lobby(lobby(match));
+}
+
+function leave() {
+  game.match?.leave();
+  backToTitle();
+}
+
+function backToTitle() {
+  savePlace(null);
+  fresh(createWorld('practice'));
+  screens.title();
+  document.exitPointerLock();
 }
 
 async function resume() {
@@ -91,22 +156,31 @@ async function resume() {
   if (await controls.capture()) {
     screens.close();
     game.world.paused = false;
-  } else if (screens.open !== 'pause') screens.pause();
+  } else if (game.match) teamMenu();
+  else if (screens.open !== 'pause') screens.pause();
 }
 
 /** Stops the game, opens a menu and gives the mouse back. */
 function stopFor(menu: () => void) {
-  game.world.paused = true;
+  if (game.match) game.match.setReady(false); // a game with friends never stops
+  else game.world.paused = true;
   menu();
   document.exitPointerLock();
 }
 
 controls.onPause = () => {
   const { paused, phase } = game.world;
-  if (!paused && (phase === 'practice' || phase === 'fight')) stopFor(() => screens.pause());
+  if (game.match) {
+    if (screens.open === null) teamMenu();
+  } else if (!paused && (phase === 'practice' || phase === 'fight')) stopFor(() => screens.pause());
 };
 controls.onBook = () => stopFor(() => screens.book());
-controls.onEnter = () => { if (game.world.phase === 'practice') begin('fight'); };
+controls.onEnter = () => {
+  const { match, world } = game;
+  if (world.phase !== 'practice') return;
+  if (match) match.setReady(!match.ready.includes(world.me));
+  else begin('fight');
+};
 controls.onStroke(stroke => submit(scoreRune(stroke, window.innerHeight)));
 
 // Starting and stopping the microphone takes a moment, so they run strictly one after another.
@@ -132,27 +206,45 @@ controls.onChant(() => {
 });
 
 function submit(score: CastScore) {
-  if (game.world.phase !== 'practice' && game.world.phase !== 'fight') return;
+  if ((game.world.phase !== 'practice' && game.world.phase !== 'fight') || game.world.player.down) return;
   if (score.kind === 'retry') judge(score); // a free retry never costs a cast that is waiting
   else game.waiting = nextToCast(game.waiting, score);
 }
 
 function judgeWaiting() {
+  if (game.match?.lost) { game.asked = null; return; } // an answer would have gone missing
   const score = game.waiting;
-  if (!score || game.world.player.castPause > 0) return;
+  if (!score || game.world.player.castPause > 0 || game.asked) return;
   game.waiting = null;
-  judge(score);
+  if (!game.match) return judge(score);
+  game.asked = score;
+  game.match.cast(score);
+}
+
+/** The match server has rolled the odds. */
+function castAnswered(result: CastResult) {
+  const { asked } = game;
+  game.asked = null;
+  if (result.outcome) {
+    game.retries = 0;
+    show(result);
+  } else if (asked && !game.world.player.down) game.waiting ??= asked; // the staff was still recharging over there
 }
 
 function judge(score: CastScore) {
-  const w = game.world;
-  const result = cast(w, score, game.random), { outcome, kind } = result;
+  if (!game.match) return show(cast(game.world, score, game.random));
+  game.retries++; // only a retry gets here with friends, and it needs no server
+  show({ score, odds: null, outcome: null, kind: null, replaced: null });
+}
+
+function show(result: CastResult) {
+  const w = game.world, { score, outcome, kind } = result;
   if (score.kind === 'retry') playSound('retry');
   if (outcome) {
     playSound(outcome);
-    view.spells.puff(w, outcome === 'fizzle' ? null : kind);
+    view.spells.puff(w.player, outcome === 'fizzle' ? null : kind);
   }
-  hud.showCast(result, w.stats.retriesInRow);
+  hud.showCast(result, game.match ? game.retries : w.stats.retriesInRow);
   if (outcome !== 'altered') return;
   const mix = kind as MixId;
   if (saved.found.includes(mix)) return;
@@ -163,7 +255,7 @@ function judge(score: CastScore) {
 
 listener.onState = (state, detail) => {
   voice.show(state, detail);
-  if (state === 'unplugged' && !game.world.paused) hud.note('The microphone was disconnected.', 'Plug it in and chant again, or draw your spells.');
+  if (state === 'unplugged' && screens.open === null) hud.note('The microphone was disconnected.', 'Plug it in and chant again, or draw your spells.');
 };
 listener.onPartial = text => hud.listening(text);
 
@@ -173,10 +265,18 @@ function loadVoice() {
 
 const SOUND_OF: Record<string, SoundName> = {
   warn: 'warn', slam: 'slam', throw: 'dodge', charge: 'warn', dodge: 'dodge', 'player-hit': 'hit', blocked: 'blocked', deflected: 'blocked',
-  interrupted: 'thud', explode: 'explode', expired: 'fizzle', won: 'win', lost: 'lose',
+  interrupted: 'thud', explode: 'explode', expired: 'fizzle', won: 'win', lost: 'lose', down: 'lose', revived: 'work',
 };
+/** Things that friends hear too. The rest is only for the wizard it happens to. */
+const SHARED = new Set(['release', 'down', 'revived', 'deflected']);
 function playEvents(events: GameEvent[]) {
+  const { me, players } = game.world;
   for (const e of events) {
+    if (e.type === 'cast' && e.who !== me) {
+      const friend = players.find(p => p.id === e.who);
+      if (friend) view.spells.puff(friend, e.outcome === 'fizzle' ? null : e.kind as SpellKind);
+    }
+    if (e.who !== undefined && e.who !== me && !SHARED.has(e.type)) continue;
     if (e.type === 'release') playSound(e.kind as SoundName);
     else if (e.type === 'golem-hit' && !e.steady) playSound('thud');
     else if (SOUND_OF[e.type]) playSound(SOUND_OF[e.type]);
@@ -186,29 +286,37 @@ function playEvents(events: GameEvent[]) {
 let last = performance.now();
 function frame(now: number) {
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000)), w = game.world;
+  const { match } = game;
   if (!w.paused) {
     if (saved.settings.quality === 'auto') setQuality(quality.sample(now - last));
     judgeWaiting();
-    const input = controls.read(), events = step(w, dt, input, game.random);
+    const input = controls.active ? controls.read() : { ...STILL, aim: controls.aim }, events = match ? match.frame(dt, input) : step(w, dt, input, game.random);
     setQuiet(input.chanting);
     playEvents(events);
-    view.react(events);
-    hud.react(events);
-    if ((w.phase === 'won' || w.phase === 'lost') && (game.over += dt) >= RESULT_DELAY) stopFor(() => screens.result(w, game.isNew));
-  } else if (screens.open === 'title') controls.aim = Math.sin(now / 9000) * 0.12 - 0.3;
+    view.react(events, w.me);
+    hud.react(events, w);
+    if (match && screens.open === 'lobby') screens.update(lobby(match));
+    if (!match && (w.phase === 'won' || w.phase === 'lost') && (game.over += dt) >= RESULT_DELAY) stopFor(() => screens.result(w, game.isNew));
+  } else if (screens.open === 'title' || screens.open === 'friends') controls.aim = Math.sin(now / 9000) * 0.12 - 0.3;
   last = now;
-  hud.root.hidden = screens.open === 'title';
-  voice.root.hidden = screens.open !== null && screens.open !== 'title' && screens.open !== 'pause';
-  hud.update(w, controls.strokeSoFar(), dt, game.waiting);
+  const atTitle = !match && (screens.open === 'title' || screens.open === 'friends');
+  hud.root.hidden = atTitle;
+  voice.root.hidden = screens.open !== null && screens.open !== 'title' && screens.open !== 'pause' && screens.open !== 'lobby';
   view.draw(w, controls.aim, controls.pitch, dt);
+  hud.update(w, controls.strokeSoFar(), dt, game.waiting, match && { code: match.code, ready: match.ready, starting: match.starting, lost: match.lost, project: (x, y, z) => view.project(x, y, z) });
   requestAnimationFrame(frame);
 }
 
 window.addEventListener('resize', () => view.resize());
 applySettings(saved.settings);
 screens.title();
+if (SERVER) {
+  const place = loadPlace(), invited = location.hash.slice(1);
+  if (place && typeof place.key === 'string') void join(String(place.name), String(place.code), place.key); // the page was reloaded
+  else if (invited) screens.friends(invited);
+}
 loadVoice();
 requestAnimationFrame(frame);
 
 if (import.meta.env.MODE === 'test')
-  Object.assign(window, { __tiny: { get world() { return game.world; }, set random(fn: () => number) { game.random = fn; }, listener, controls, view, saved } });
+  Object.assign(window, { __tiny: { get world() { return game.world; }, get match() { return game.match; }, set random(fn: () => number) { game.random = fn; }, listener, controls, view, saved } });

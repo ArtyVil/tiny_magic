@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ahead, angleTo, distance, turnBetween } from '../game/combat';
 import { BLIZZARD_RADIUS, EXPLOSION, HAIL_RADIUS, ROCKS_DELAY, ROCKS_RADIUS, STEAM_RADIUS, TORNADO_RADIUS, WALL_WIDTH, WHIRL_RADIUS, type Effect } from '../game/effects';
-import type { World } from '../game/world';
+import type { Player, World } from '../game/world';
 import type { SpellKind } from '../spells';
 import { boulder } from './models';
 import { Particles } from './particles';
@@ -222,8 +222,8 @@ export class SpellView {
   }
 
   /** Sparks from the staff when a spell becomes ready, or grey smoke when it fizzles. */
-  puff(w: World, kind: SpellKind | null): void {
-    const at = ahead(w.player, w.player.aim + 0.9, 0.6);
+  puff(p: Player, kind: SpellKind | null): void {
+    const at = ahead(p, p.aim + 0.9, 0.6);
     for (let i = 0; i < 26; i++)
       this.dust.add(at.x, 1.8, at.z, kind ? colorOf(kind) : 0x8d86a0, kind ? 2.6 : 1, kind ? 0.09 : 0.2, kind ? 0.6 : 1, kind ? -2 : 0.8);
   }

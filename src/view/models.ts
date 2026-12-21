@@ -5,9 +5,11 @@ import { ARENA_RADIUS, STAFF_SLOTS } from '../game/world';
 export const COLORS = {
   skyTop: 0x2b2257, skyMiddle: 0x8a4f8d, horizon: 0xffb37e, sun: 0xffd9a0,
   grass: 0x5d8f6d, path: 0x8fb87c, rock: 0x6f6488, rockDark: 0x4c4368,
-  robe: 0x3d4fa8, trim: 0xffc46b, skin: 0xf0c3a0, wood: 0x7a4d3b, straw: 0xd9ae5f,
+  trim: 0xffc46b, skin: 0xf0c3a0, wood: 0x7a4d3b, straw: 0xd9ae5f,
   golem: 0xb9a9b8, golemDark: 0x84748f, golemGlow: 0xff6a3d,
 } as const;
+/** One robe for each place in a team. */
+export const ROBES = [0x3d4fa8, 0xb5405a, 0xc9792b, 0x2f9aa0];
 
 export const flat = (color: number, emissive = 0) =>
   new THREE.MeshLambertMaterial({ color, flatShading: true, emissive: emissive ? color : 0, emissiveIntensity: emissive });
@@ -137,8 +139,8 @@ export function makeIsland(): THREE.Group {
 
 export interface Wizard { body: THREE.Group; staff: THREE.Group; orbs: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[]; glow: THREE.PointLight }
 /** The player, about 1.7 units tall, facing -z. */
-export function makeWizard(): Wizard {
-  const body = new THREE.Group(), robe = flat(COLORS.robe), trim = flat(COLORS.trim);
+export function makeWizard(slot = 0): Wizard {
+  const body = new THREE.Group(), robe = flat(ROBES[slot]), trim = flat(COLORS.trim);
   body.add(mesh(new THREE.ConeGeometry(0.52, 1.15, 9), robe, 0, 0.58));
   body.add(mesh(new THREE.TorusGeometry(0.47, 0.05, 5, 12).rotateX(Math.PI / 2), trim, 0, 0.08));
   body.add(mesh(new THREE.IcosahedronGeometry(0.27, 1), flat(COLORS.skin), 0, 1.2));

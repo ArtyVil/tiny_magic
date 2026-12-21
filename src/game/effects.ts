@@ -1,12 +1,14 @@
 import type { SpellKind } from '../spells';
 import { ahead, angleTo, distance, hurtGolem, interrupt, pushGolem, turnBetween } from './combat';
-import { DUMMY_HEALTH, GOLEM_BODY } from './golem';
-import { ARENA_RADIUS, keepInside, type World } from './world';
+import { GOLEM_BODY } from './golem';
+import { ARENA_RADIUS, keepInside, type Player, type World } from './world';
 
 export interface Effect {
   id: number; kind: SpellKind; x: number; z: number; angle: number; age: number; life: number; power: number; size: number;
   /** How far the effect has got: 1 once fire has exploded or rocks have landed, or the number of hailstones so far. */
   stage: number;
+  /** The wizard who cast it. */
+  by: number;
 }
 
 /** Seconds each spell lasts at full power. Instant spells stay briefly so they can be seen. */
@@ -26,44 +28,44 @@ const SLOW_SECONDS = 4, CASTING_RANGE = 14, DEFAULT_REACH = 8, AIM_HELP = Math.P
 const HAILSTONES = 6, HAIL_SECONDS = 2, WHIRL_SPEED = 4, TORNADO_SPEED = 4, HOLD_SECONDS = 1;
 const DUMMY_RECOVERS_AFTER = 2;
 
-type NewEffect = Pick<Effect, 'kind' | 'x' | 'z' | 'angle' | 'power' | 'size'>;
+type NewEffect = Pick<Effect, 'kind' | 'x' | 'z' | 'angle' | 'power' | 'size' | 'by'>;
 
 /** Sends a held spell out along `aim`: the oldest one, unless another is given. */
-export function release(w: World, aim: number, spell = w.staff[0]): void {
+export function release(w: World, aim: number, spell = w.staff[0], p = w.player): void {
   if (!spell) return;
   const { kind, power, size } = spell;
-  w.staff = w.staff.filter(s => s !== spell);
-  const at = AT_A_DISTANCE.has(kind) ? target(w, aim) : kind.endsWith('wall') ? ahead(w.player, aim, WALL_AHEAD) : w.player;
-  begin(w, { kind, power, size, angle: aim, x: at.x, z: at.z });
+  p.staff = p.staff.filter(s => s !== spell);
+  const at = AT_A_DISTANCE.has(kind) ? target(w, aim, p) : kind.endsWith('wall') ? ahead(p, aim, WALL_AHEAD) : p;
+  begin(w, { kind, power, size, angle: aim, x: at.x, z: at.z, by: p.id });
 }
 
-/** A spell that goes wrong and goes off where the player stands. */
-export function misfire(w: World, kind: SpellKind, power: number): void {
-  const e = begin(w, { kind, power, size: power, angle: w.player.aim, x: w.player.x, z: w.player.z });
+/** A spell that goes wrong and goes off where its caster stands. */
+export function misfire(w: World, kind: SpellKind, power: number, p = w.player): void {
+  const e = begin(w, { kind, power, size: power, angle: p.aim, x: p.x, z: p.z, by: p.id });
   if (kind === 'fire') explode(w, e);
 }
 
-/** Area spells land on the golem when the player is looking roughly at it, and otherwise a fixed way ahead. */
-function target(w: World, aim: number) {
+/** Area spells land on the golem when their caster is looking roughly at it, and otherwise a fixed way ahead. */
+function target(w: World, aim: number, p: Player) {
   const g = w.golem;
-  if (g && distance(w.player, g) <= CASTING_RANGE && turnBetween(angleTo(w.player, g), aim) <= AIM_HELP) return { x: g.x, z: g.z };
-  const at = ahead(w.player, aim, DEFAULT_REACH);
+  if (g && distance(p, g) <= CASTING_RANGE && turnBetween(angleTo(p, g), aim) <= AIM_HELP) return { x: g.x, z: g.z };
+  const at = ahead(p, aim, DEFAULT_REACH);
   keepInside(at, 1);
   return at;
 }
 
 function begin(w: World, e: NewEffect): Effect {
   const effect: Effect = { id: w.nextId++, age: 0, stage: 0, life: LIFE[e.kind] * (LASTING.has(e.kind) ? e.power : 1), ...e };
-  if (e.kind === 'stone') w.effects = w.effects.filter(other => other.kind !== 'stone');
+  if (e.kind === 'stone') w.effects = w.effects.filter(other => other.kind !== 'stone' || other.by !== e.by);
   w.effects.push(effect);
   const { power, size } = e;
   switch (e.kind) {
     case 'storm':
-      if (inLine(w, effect, 14 * size, 0.8 * size)) { hurtGolem(w, 10 * power, 'storm'); interrupt(w); }
+      if (inLine(w, effect, 14 * size, 0.8 * size)) { hurtGolem(w, 10 * power, 'storm', false, e.by); interrupt(w); }
       break;
     case 'frost':
       if (inCone(w, effect, 9 * size, 40)) {
-        hurtGolem(w, 4 * power, 'frost');
+        hurtGolem(w, 4 * power, 'frost', false, e.by);
         slow(w, SLOW_SECONDS * power);
         if (w.golem!.attack === 'charge') interrupt(w);
       }
@@ -78,7 +80,7 @@ function begin(w: World, e: NewEffect): Effect {
       if (inCone(w, effect, 8 * size, 60)) { interrupt(w); pushGolem(w, effect, 4 * power); }
       break;
     case 'blast':
-      if (inCone(w, effect, 4 * size, 180)) hurtGolem(w, 22 * power, 'blast');
+      if (inCone(w, effect, 4 * size, 180)) hurtGolem(w, 22 * power, 'blast', false, e.by);
       break;
   }
   return effect;
@@ -113,7 +115,7 @@ function explode(w: World, e: Effect) {
   e.life = EXPLOSION_SECONDS;
   w.events.push({ type: 'explode', kind: 'fire', x: e.x, z: e.z });
   if (toGolem(w, e) > EXPLOSION * e.size) return;
-  hurtGolem(w, 14 * e.power, 'fire');
+  hurtGolem(w, 14 * e.power, 'fire', false, e.by);
   w.golem!.burnLeft = BURN_SECONDS * e.power;
   w.golem!.burnPower = BURN_DAMAGE;
 }
@@ -131,9 +133,12 @@ export function stepEffects(w: World, dt: number): void {
 function move(w: World, e: Effect, before: number, dt: number) {
   const g = w.golem;
   switch (e.kind) {
-    case 'stone':
-      Object.assign(e, { x: w.player.x, z: w.player.z, angle: w.player.aim });
+    case 'stone': {
+      const p = w.players.find(q => q.id === e.by);
+      if (!p || p.down) e.age = e.life;
+      else Object.assign(e, { x: p.x, z: p.z, angle: p.aim });
       break;
+    }
     case 'fire':
       if (e.stage) break;
       Object.assign(e, ahead(e, e.angle, FIRE_SPEED * dt));
@@ -143,12 +148,12 @@ function move(w: World, e: Effect, before: number, dt: number) {
       for (const rock of w.rocks) {
         if (rock.friendly || distance(e, rock) > 8 * e.size || turnBetween(angleTo(e, rock), e.angle) > Math.PI / 6) continue;
         const way = angleTo(rock, g ?? ahead(rock, e.angle, 1));
-        Object.assign(rock, { friendly: true, dx: Math.sin(way), dz: -Math.cos(way), left: 3 });
-        w.events.push({ type: 'deflected' });
+        Object.assign(rock, { friendly: true, dx: Math.sin(way), dz: -Math.cos(way), left: 3, by: e.by });
+        w.events.push({ type: 'deflected', who: e.by });
       }
       break;
     case 'lavawall':
-      if (g && touchesWall(e, g, GOLEM_BODY)) hurtGolem(w, 8 * e.power * dt, 'lavawall', true);
+      if (g && touchesWall(e, g, GOLEM_BODY)) hurtGolem(w, 8 * e.power * dt, 'lavawall', true, e.by);
       break;
     case 'icewall':
       if (g && touchesWall(e, g, GOLEM_BODY)) slow(w, 0.2);
@@ -161,25 +166,25 @@ function move(w: World, e: Effect, before: number, dt: number) {
     case 'firewhirl':
       Object.assign(e, ahead(e, e.angle, WHIRL_SPEED * dt));
       keepInside(e, 1);
-      if (toGolem(w, e) <= WHIRL_RADIUS * e.size) hurtGolem(w, 6 * e.power * dt, 'firewhirl', true);
+      if (toGolem(w, e) <= WHIRL_RADIUS * e.size) hurtGolem(w, 6 * e.power * dt, 'firewhirl', true, e.by);
       break;
     case 'blizzard':
       if (toGolem(w, e) > BLIZZARD_RADIUS * e.size) break;
-      hurtGolem(w, 2 * e.power * dt, 'blizzard', true);
+      hurtGolem(w, 2 * e.power * dt, 'blizzard', true, e.by);
       slow(w, 0.2);
       break;
     case 'hail':
       while (e.stage < HAILSTONES && e.age >= ((e.stage + 1) * HAIL_SECONDS) / HAILSTONES) {
         e.stage++;
         w.events.push({ type: 'explode', kind: 'hail', x: e.x, z: e.z });
-        if (toGolem(w, e) <= HAIL_RADIUS * e.size) hurtGolem(w, 4 * e.power, 'hail');
+        if (toGolem(w, e) <= HAIL_RADIUS * e.size) hurtGolem(w, 4 * e.power, 'hail', false, e.by);
       }
       break;
     case 'rocks':
       if (e.stage || e.age < ROCKS_DELAY) break;
       e.stage = 1;
       w.events.push({ type: 'explode', kind: 'rocks', x: e.x, z: e.z });
-      if (toGolem(w, e) <= ROCKS_RADIUS * e.size) hurtGolem(w, 28 * e.power, 'rocks');
+      if (toGolem(w, e) <= ROCKS_RADIUS * e.size) hurtGolem(w, 28 * e.power, 'rocks', false, e.by);
       break;
     case 'tornado': {
       if (!g || toGolem(w, e) > TORNADO_RADIUS * e.size) break;
@@ -188,7 +193,7 @@ function move(w: World, e: Effect, before: number, dt: number) {
         interrupt(w);
         Object.assign(g, ahead(g, angleTo(g, e), Math.min(from, TORNADO_SPEED * dt)));
       } else if (before < TORNADO_PULL_SECONDS && e.age >= TORNADO_PULL_SECONDS) {
-        hurtGolem(w, 8 * e.power, 'tornado');
+        hurtGolem(w, 8 * e.power, 'tornado', false, e.by);
         if (!g.dummy) Object.assign(g, { state: 'held', attack: null, timer: HOLD_SECONDS * e.power });
       }
       break;
@@ -207,5 +212,5 @@ function settleGolem(w: World, dt: number) {
   g.speedScale = g.slowLeft > 0 ? 0.5 : 1;
   g.slowLeft = Math.max(0, g.slowLeft - dt);
   if (g.state === 'held' && (g.timer -= dt) <= 0) Object.assign(g, { state: 'rest', timer: 0.5 });
-  if (g.dummy && g.sinceHit >= DUMMY_RECOVERS_AFTER) g.hp = DUMMY_HEALTH;
+  if (g.dummy && g.sinceHit >= DUMMY_RECOVERS_AFTER) g.hp = g.maxHp;
 }

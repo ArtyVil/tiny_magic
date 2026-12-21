@@ -1,11 +1,13 @@
 import type { CastScore, RetryReason } from '../casting/chant';
 import type { Outcome } from '../casting/odds';
 import type { Point } from '../casting/rune';
+import { distance, standing } from '../game/combat';
 import { GOLEM_HEALTH } from '../game/golem';
-import { PLAYER_HEALTH, READY_SECONDS, STAFF_SLOTS, type CastResult, type GameEvent, type World } from '../game/world';
+import { HELP_RANGE, PLAYER_HEALTH, READY_SECONDS, STAFF_SLOTS, type CastResult, type GameEvent, type World } from '../game/world';
 import { SPELLS, nameOf, type SpellId } from '../spells';
 import { cssColor } from '../view/spell-colors';
 import { el, runeIcon } from './dom';
+import { TeamHud, type Team } from './team-hud';
 
 const SHOW_SECONDS = 3;
 const RETRY_TEXT: Record<RetryReason, string> = {
@@ -69,6 +71,7 @@ export class Hud {
   private readonly lessonTitle = el('span', {}, 'Cast each spell once');
   private readonly practice = el('div', { class: 'hud hud-lessons', 'data-hud': 'lessons' }, this.lessonTitle, this.lessons, this.lessonHint);
   private readonly runes = el('div', { class: 'hud hud-runes' });
+  private readonly friends = new TeamHud();
   private readonly stroke = el('canvas', { id: 'stroke' });
   private readonly flash = el('div', { id: 'flash' });
   private readonly pen = this.stroke.getContext('2d')!;
@@ -76,29 +79,33 @@ export class Hud {
   private flashLeft = 0;
   private drewStroke = false;
 
-  constructor() {
+  /** `online` is for playing with friends. */
+  constructor(private readonly online = false) {
     const you = el('div', { class: 'hud hud-you', 'data-hud': 'you' }, 'You ', this.healthText, el('div', { class: 'bar five' }, this.health));
     this.runes.append(...SPELLS.map(s => el('span', { style: `--spell:${cssColor(s.id)}` }, runeIcon(s.rune), s.name)));
     this.root.append(this.flash, this.stroke, you, this.foe, el('div', { class: 'hud hud-aim' }), this.runes, this.practice, this.ready, this.cast);
+    if (online) this.root.append(this.friends.root);
     this.cast.hidden = this.runes.hidden = true;
     this.showLessons();
   }
 
   /** Called every frame. */
-  update(w: World, stroke: Point[], dt: number, waiting: CastScore | null = null): void {
+  update(w: World, stroke: Point[], dt: number, waiting: CastScore | null = null, team: Team | null = null): void {
     this.health.style.transform = `scaleX(${w.player.hp / PLAYER_HEALTH})`;
     this.foe.hidden = w.phase === 'practice';
+    const g = w.golem!;
     this.healthText.textContent = `${Math.ceil(w.player.hp)} / ${PLAYER_HEALTH}`;
-    this.foeHealthText.textContent = `${Math.ceil(w.golem!.hp)} / ${GOLEM_HEALTH}`;
+    this.foeHealthText.textContent = `${Math.ceil(g.hp)} / ${Math.round(g.maxHp)}`;
     this.showDamage('you', w, w.player.hp, dt, true);
-    this.showDamage('foe', w, w.golem!.hp, dt, true);
-    this.foeHealth.style.transform = `scaleX(${w.golem!.hp / GOLEM_HEALTH})`;
+    this.showDamage('foe', w, g.hp, dt, true);
+    this.foeHealth.style.transform = `scaleX(${g.hp / g.maxHp})`;
     const practising = w.phase === 'practice';
     this.practice.hidden = w.phase !== 'practice' && w.phase !== 'fight';
     this.practice.classList.toggle('reminder', !practising);
     this.lessonTitle.textContent = practising ? 'Cast each spell once' : 'Spells';
     this.showReady(w, waiting?.kind === 'judged' ? waiting : null);
     this.drawStroke(stroke);
+    if (team) this.friends.update(w, team);
     if (this.castLeft > 0 && (this.castLeft -= dt) <= 0) this.cast.hidden = true;
     this.flashLeft = Math.max(0, this.flashLeft - dt * 2.5);
     this.flash.style.opacity = String(this.flashes ? this.flashLeft * 0.55 : 0);
@@ -128,12 +135,22 @@ export class Hud {
     this.root.append(pop);
   }
 
-  react(events: GameEvent[]): void {
+  react(events: GameEvent[], w: World): void {
     for (const e of events) {
+      if (e.type === 'down' || e.type === 'revived') this.news(e, w);
+      if (e.who !== undefined && e.who !== w.me) continue; // it happened to a friend
       if (e.type === 'player-hit') this.flashLeft = 1;
       const said = NOTES[e.type];
       if (said && this.castLeft <= 1) this.note(said); // never cover a cast result that is still being read
     }
+  }
+
+  /** Says who has fallen and who is back. */
+  private news(e: GameEvent, w: World) {
+    const name = w.players.find(p => p.id === e.who)?.name ?? 'A friend', mine = e.who === w.me;
+    if (this.castLeft > 1 && !mine) return;
+    if (e.type === 'revived') this.note(mine ? 'You are back up' : `${name} is back up`);
+    else if (!mine) this.note(`${name} is down`, 'Stand beside them to help them up.');
   }
 
   /** The words heard so far, while the chant is still being spoken. */
@@ -204,7 +221,9 @@ export class Hud {
   }
 
   private hint(w: World, waiting: Extract<CastScore, { kind: 'judged' }> | null): string {
-    const recharging = w.player.castPause > 0;
+    const recharging = w.player.castPause > 0, near = w.players.find(p => p.down && p.id !== w.me && distance(p, w.player) <= HELP_RANGE);
+    if (w.player.down) return 'You can’t cast while you are down';
+    if (near && standing(w.player)) return `Stay close to ${near.name}`;
     if (waiting && recharging) return `${waiting.mix ? 'Changed spell' : nameOf(waiting.spell)} is next, when the staff has recharged`;
     if (w.staff.length > 1) return 'Click to release the top one, Space to release both';
     if (w.staff.length) return recharging ? 'Click to release. Staff is recharging…' : 'Click to release, or cast another to hold both';
@@ -217,9 +236,11 @@ export class Hud {
       return el('li', { class: done ? 'done' : '', 'data-testid': 'lesson', style: `--spell:${cssColor(s.id)}` },
         runeIcon(s.rune), el('span', {}, s.name, done && el('span', { class: 'learned' }, ' ✓ Learned'), el('small', {}, s.chant.join(' '))));
     }));
-    this.lessonHint.textContent = this.learned.size === SPELLS.length
-      ? 'You know all five. Try holding two and pressing Space. Press Enter to fight the golem.'
-      : 'Say the words or draw the shape. Press Enter to skip to the fight.';
+    const all = this.learned.size === SPELLS.length;
+    this.lessonHint.textContent = this.online
+      ? `${all ? 'You know all five.' : 'Say the words or draw the shape.'} Press Enter when you are ready to fight.`
+      : all ? 'You know all five. Try holding two and pressing Space. Press Enter to fight the golem.'
+        : 'Say the words or draw the shape. Press Enter to skip to the fight.';
   }
 
   private drawStroke(stroke: Point[]) {

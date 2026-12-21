@@ -1,0 +1,224 @@
+import { expect, test } from 'vitest';
+import { newCode, readCode, readName, readScore, type State, type ToClient, type ToServer } from '../src/online/messages';
+import { Room } from '../src/online/room';
+
+const SCORE = { kind: 'judged', spell: 'fire', quality: 1, mix: null, great: false, hits: [], swapped: [] } as const;
+/** Someone's connection to a room. */
+function connect(room: Room, hello: Partial<Extract<ToServer, { t: 'hello' }>> | null = {}) {
+  const got: ToClient[] = [];
+  const line = { closed: false, send: (text: string) => { got.push(JSON.parse(text)); }, close() { line.closed = true; } };
+  const say = (m: ToServer) => room.receive(line, JSON.stringify(m));
+  const last = <T extends ToClient['t']>(t: T) => got.filter(m => m.t === t).at(-1) as Extract<ToClient, { t: T }> | undefined;
+  room.open(line);
+  if (hello) say({ t: 'hello', name: 'Ada', ...hello });
+  return { got, line, say, last, raw: (text: string) => room.receive(line, text), drop: () => room.closed(line), get state() { return last('state') as State; }, get id() { return last('you')!.id; } };
+}
+type Friend = ReturnType<typeof connect>;
+/** Lets time pass, with everyone's computer still answering. */
+function pass(room: Room, seconds: number, ...here: Friend[]) {
+  for (let t = 0; t < seconds - 1e-9; t += 0.05) {
+    if (Math.round(t / 0.05) % 20 === 0) for (const f of here) if (!f.line.closed) f.say({ t: 'ping' });
+    room.tick(0.05);
+  }
+}
+function fight(n = 2) {
+  const room = new Room('BCDF', () => 0.5), all = Array.from({ length: n }, () => connect(room));
+  for (const f of all) f.say({ t: 'ready', on: true });
+  pass(room, 3.1, ...all);
+  return { room, all, a: all[0], b: all[1] };
+}
+const me = (f: Friend) => f.state.w.players.find(p => p.id === f.id)!;
+
+test('friends join the same practice arena, with names, colours and a code', () => {
+  const room = new Room('BCDF'), a = connect(room, { name: 'Ada' }), b = connect(room, { name: 'Grace' });
+  pass(room, 0.05);
+  expect(a.last('you')).toMatchObject({ code: 'BCDF' });
+  expect(a.id).not.toBe(b.id);
+  expect(a.state.w).toMatchObject({ phase: 'practice', players: [{ name: 'Ada', slot: 0 }, { name: 'Grace', slot: 1 }] });
+  expect(a.state.w.golem!.dummy).toBe(true);
+});
+
+test('a fifth wizard is turned away, and nobody can join a fight that has started', () => {
+  const { room, all } = fight(4);
+  const late = connect(room);
+  expect(late.last('no')).toEqual({ t: 'no', why: 'started' });
+  expect(late.line.closed).toBe(true);
+  const lobby = new Room('BCDF');
+  for (let i = 0; i < 4; i++) connect(lobby);
+  expect(connect(lobby).last('no')).toEqual({ t: 'no', why: 'full' });
+  expect(all[0].state.w.players).toHaveLength(4);
+});
+
+test('the fight starts 3 seconds after everyone is ready, and needs two', () => {
+  const room = new Room('BCDF'), a = connect(room);
+  a.say({ t: 'ready', on: true });
+  pass(room, 4, a);
+  expect(a.state).toMatchObject({ starting: null, w: { phase: 'practice' } });
+  const b = connect(room);
+  pass(room, 4, a, b);
+  expect(a.state).toMatchObject({ starting: null, ready: [a.id] });
+  b.say({ t: 'ready', on: true });
+  pass(room, 2, a, b);
+  expect(a.state.starting).toBeCloseTo(1, 0);
+  const { round } = a.state;
+  pass(room, 1.1, a, b);
+  expect(a.state).toMatchObject({ starting: null, w: { phase: 'fight' } });
+  expect(a.state.round).toBe(round + 1);
+});
+
+test('taking ready back, or someone new arriving, stops the countdown', () => {
+  const room = new Room('BCDF'), a = connect(room), b = connect(room);
+  for (const f of [a, b]) f.say({ t: 'ready', on: true });
+  pass(room, 1, a, b);
+  b.say({ t: 'ready', on: false });
+  pass(room, 3, a, b);
+  expect(a.state).toMatchObject({ starting: null, w: { phase: 'practice' } });
+  b.say({ t: 'ready', on: true });
+  pass(room, 1, a, b);
+  const c = connect(room);
+  pass(room, 3, a, b, c);
+  expect(a.state.w.phase).toBe('practice');
+});
+
+test('a wizard moves where their computer says, but no faster than is possible', () => {
+  const { room, a, b } = fight(), from = me(a).x;
+  pass(room, 0.2, a, b);
+  a.say({ t: 'move', x: from + 1, z: 7, aim: 0.5 });
+  pass(room, 0.05);
+  expect(me(a)).toMatchObject({ x: from + 1, z: 7, aim: 0.5 });
+  expect(a.last('put')).toBeUndefined();
+  a.say({ t: 'move', x: from, z: -13, aim: 0 });
+  pass(room, 0.05);
+  expect(me(a).z).toBeGreaterThan(-5);
+  expect(a.last('put')!.z).toBeCloseTo(me(a).z, 2);
+});
+
+test('casting gives the caster their result and puts the spell on their staff', () => {
+  const { room, a, b } = fight();
+  a.say({ t: 'cast', score: { ...SCORE, hits: [], swapped: [] } });
+  pass(room, 0.05);
+  expect(a.last('cast')!.result).toMatchObject({ outcome: 'work', kind: 'fire' });
+  expect(b.last('cast')).toBeUndefined();
+  expect(me(a).staff.map(s => s.kind)).toEqual(['fire']);
+  expect(b.state.events).toContainEqual({ type: 'cast', who: a.id, outcome: 'work', kind: 'fire' });
+  a.say({ t: 'move', x: me(a).x, z: 7, aim: 0, release: true });
+  pass(room, 0.05);
+  expect(b.state.w.effects).toMatchObject([{ kind: 'fire', by: a.id }]);
+  pass(room, 0.05);
+  expect(me(a).castPause).toBeGreaterThan(2); // the click counted once
+});
+
+test('dodging can’t be repeated faster than a real dodge', () => {
+  const { room, a } = fight();
+  const dodge = () => { a.say({ t: 'move', x: me(a).x, z: 7, aim: 0, dodge: true }); pass(room, 0.05); return me(a).dodge.left; };
+  expect(dodge()).toBeGreaterThan(0);
+  pass(room, 0.3);
+  expect(dodge()).toBe(0);
+  pass(room, 1);
+  expect(dodge()).toBeGreaterThan(0);
+});
+
+test.each([
+  'not json', '[]', 'null', '{}', '{"t":"move"}', '{"t":"move","x":null,"z":1,"aim":0}', '{"t":"move","x":1e999,"z":1,"aim":0}',
+  '{"t":"cast"}', '{"t":"cast","score":{"kind":"judged","spell":"fire","quality":9,"mix":null}}', '{"t":"hello","name":{"a":1}}', `{"t":"hello","name":"${'x'.repeat(5000)}"}`,
+])('a broken message changes nothing: %s', text => {
+  const { room, a, b } = fight(), before = JSON.stringify(me(a));
+  a.raw(text.slice(0, 6000));
+  expect(() => pass(room, 0.05)).not.toThrow();
+  expect(JSON.stringify(me(a))).toBe(before);
+  expect(b.state.w.players).toHaveLength(2);
+});
+
+test('someone who drops out keeps their place for 30 seconds and can take it back', () => {
+  const { room, a, b } = fight(), { key, id } = b.last('you')!;
+  b.drop();
+  pass(room, 20, a);
+  expect(a.state.w.players.map(p => p.away)).toEqual([false, true]);
+  const back = connect(room, { key });
+  pass(room, 0.05);
+  expect(back.id).toBe(id);
+  expect(a.state.w.players.map(p => p.away)).toEqual([false, false]);
+});
+
+test('after 30 seconds their place is gone, and the golem shrinks', () => {
+  const { room, a, b } = fight(), { key } = b.last('you')!, before = a.state.w.golem!.maxHp;
+  b.drop();
+  pass(room, 30.2, a);
+  expect(a.state.w.players).toHaveLength(1);
+  expect(a.state.w.golem!.maxHp).toBeLessThan(before);
+  expect(connect(room, { key }).last('no')).toEqual({ t: 'no', why: 'gone' });
+});
+
+test('leaving on purpose takes effect at once', () => {
+  const { room, a, b } = fight();
+  b.say({ t: 'leave' });
+  pass(room, 0.05);
+  expect(a.state.w.players).toHaveLength(1);
+});
+
+test('a computer that has gone silent counts as dropped out', () => {
+  const { room, a, b } = fight();
+  pass(room, 13, a);
+  expect(b.line.closed).toBe(true);
+  expect(a.state.w.players.map(p => p.away)).toEqual([false, true]);
+});
+
+test('opening the same place twice closes the first, and tells it not to fight back', () => {
+  const { room, b } = fight(), { key, id } = b.last('you')!;
+  const again = connect(room, { key });
+  expect(again.id).toBe(id);
+  expect(b.last('no')).toEqual({ t: 'no', why: 'moved' });
+  b.drop(); // the old connection closing later must not mark them as away
+  pass(room, 0.05);
+  expect(me(again).away).toBe(false);
+});
+
+test('the fight waits while nobody is connected', () => {
+  const { room, a, b } = fight(), { key } = a.last('you')!;
+  pass(room, 0.05);
+  const { time } = a.state.w;
+  a.drop();
+  b.drop();
+  pass(room, 10);
+  const back = connect(room, { key });
+  pass(room, 0.05);
+  expect(back.state.w.time).toBeLessThan(time + 0.2);
+  expect(room.empty).toBe(false);
+  back.say({ t: 'leave' });
+  pass(room, 31);
+  expect(room.empty).toBe(true);
+});
+
+test('when the fight ends everyone gets their own result, then the lobby opens again', () => {
+  const { room, a, b } = fight();
+  a.say({ t: 'cast', score: { ...SCORE, hits: [], swapped: [] } });
+  room.world.golem!.hp = 1;
+  a.say({ t: 'move', x: me(a).x, z: 7, aim: 0, release: true });
+  pass(room, 2, a, b);
+  expect(a.last('over')).toMatchObject({ phase: 'won', stats: { casts: 1 } });
+  expect(b.last('over')).toMatchObject({ phase: 'won', stats: { casts: 0 } });
+  expect(a.got.filter(m => m.t === 'over')).toHaveLength(1);
+  b.say({ t: 'ready', on: true }); // quick to the lobby, before it has opened
+  pass(room, 4, a, b);
+  expect(a.state).toMatchObject({ ready: [b.id], w: { phase: 'practice' } });
+  expect(a.state.w.players.map(p => [p.hp, p.down])).toEqual([[100, false], [100, false]]);
+  for (const f of [a, b]) f.say({ t: 'ready', on: true });
+  pass(room, 3.1, a, b);
+  expect(a.state.w.phase).toBe('fight');
+});
+
+test('a connection that never says hello is closed', () => {
+  const room = new Room('BCDF'), silent = connect(room, null);
+  pass(room, 13);
+  expect(silent.line.closed).toBe(true);
+  expect(room.empty).toBe(true);
+});
+
+test('codes, names and scores are tidied or refused', () => {
+  for (let i = 0; i < 50; i++) { const c = newCode(Math.random); expect(readCode(c)).toBe(c); }
+  expect(readCode(' bc-df ')).toBe('BCDF');
+  expect([readCode('BCD'), readCode('BCDFG'), readCode('ABCD'), readCode('')]).toEqual([null, null, null, null]);
+  expect([readName('  Ada\n  L '), readName(''), readName(7), readName('🧙'.repeat(40))]).toEqual(['Ada L', 'Wizard', 'Wizard', '🧙'.repeat(14)]);
+  expect(readScore({ ...SCORE, mix: 'steam' })?.mix).toBe('steam');
+  expect([{ ...SCORE, mix: 'hail' }, { ...SCORE, mix: 'toString' }, { ...SCORE, spell: 'x' }, { ...SCORE, quality: NaN }, null].map(readScore)).toEqual([null, null, null, null, null]);
+});

@@ -1,0 +1,196 @@
+import { standing } from '../game/combat';
+import { cast, createTeamWorld, keepInside, newPlayer, removePlayer, stepTeam, type Act, type GameEvent, type World } from '../game/world';
+import { readName, readScore, type Refusal, type State, type ToClient } from './messages';
+
+/** One player's connection. */
+export interface Line { send(text: string): void; close(): void }
+interface Seat {
+  id: number; slot: number; name: string; key: string; line: Line | null;
+  /** Seconds since they last said anything, or since the connection was lost. */
+  quiet: number;
+  ready: boolean; act: Act;
+  /** How far they may still move. It fills up as time passes. */
+  reach: number; dodgeWait: number;
+}
+
+const SEATS = 4, COUNTDOWN = 3, HOLD_PLACE = 30, SILENT = 12, SHOW_END = 4;
+const FASTEST = 6, MOST_REACH = 8, DODGE_REACH = 4.5, DODGE_SECONDS = 0.25, DODGE_WAIT = 1;
+const LONGEST_MESSAGE = 2000;
+/** Short steps, so nothing fast can pass through anything. */
+const STEP = 0.025;
+
+/** One game between friends: who is here, the practice arena and the fight. Knows nothing about the network. */
+export class Room {
+  world: World;
+  private seats: Seat[] = [];
+  private strangers = new Map<Line, number>();
+  private clock = 0;
+  private round = 1;
+  private nextId = 1;
+  private starting: number | null = null;
+  /** Seconds since the fight ended. */
+  private ended = 0;
+  private events: GameEvent[] = [];
+
+  constructor(readonly code: string, private readonly random: () => number = Math.random) {
+    this.world = createTeamWorld('practice', []);
+  }
+
+  get empty(): boolean { return !this.seats.length && !this.strangers.size; }
+
+  open(line: Line): void { this.strangers.set(line, 0); }
+
+  closed(line: Line): void {
+    this.strangers.delete(line);
+    const seat = this.seats.find(s => s.line === line);
+    if (seat) this.lose(seat);
+  }
+
+  receive(line: Line, text: string): void {
+    if (text.length > LONGEST_MESSAGE) return;
+    let m: Record<string, unknown>;
+    try { m = JSON.parse(text); } catch { return; }
+    if (typeof m !== 'object' || m === null) return;
+    const seat = this.seats.find(s => s.line === line);
+    if (!seat) {
+      if (m.t === 'hello' && this.strangers.has(line)) this.welcome(line, readName(m.name), typeof m.key === 'string' ? m.key : null);
+      return;
+    }
+    seat.quiet = 0;
+    switch (m.t) {
+      case 'move': this.move(seat, m); break;
+      case 'ready': seat.ready = m.on === true; break;
+      case 'leave': this.remove(seat); break;
+      case 'cast': {
+        const score = readScore(m.score), p = this.player(seat);
+        if (score && p) this.tell(line, { t: 'cast', result: cast(this.world, score, this.random, p) });
+        break;
+      }
+    }
+  }
+
+  tick(seconds: number): void {
+    this.clock += seconds;
+    for (const [line, waited] of this.strangers) {
+      if (waited + seconds < SILENT) this.strangers.set(line, waited + seconds);
+      else { this.strangers.delete(line); line.close(); }
+    }
+    for (const seat of [...this.seats]) {
+      seat.quiet += seconds;
+      seat.reach = Math.min(MOST_REACH, seat.reach + FASTEST * seconds);
+      seat.dodgeWait -= seconds;
+      if (seat.line && seat.quiet >= SILENT) { const { line } = seat; this.lose(seat); line.close(); }
+      else if (!seat.line && seat.quiet >= HOLD_PLACE) this.remove(seat);
+    }
+    const here = this.seats.filter(s => s.line);
+    if (!here.length) return; // the fight waits for someone to come back
+    if (this.world.phase === 'practice') this.countDown(here, seconds);
+    this.play(seconds);
+    if (this.world.phase === 'won' || this.world.phase === 'lost') this.finish(seconds);
+    const state = this.state();
+    for (const { line } of here) line!.send(state);
+    this.events = [];
+  }
+
+  private player(seat: Seat) { return this.world.players.find(p => p.id === seat.id); }
+  private tell(line: Line, m: ToClient) { line.send(JSON.stringify(m)); }
+
+  private welcome(line: Line, name: string, key: string | null) {
+    const refuse = (why: Refusal) => { this.strangers.delete(line); this.tell(line, { t: 'no', why }); line.close(); };
+    let seat = key === null ? undefined : this.seats.find(s => s.key === key);
+    if (seat) {
+      const old = seat.line;
+      seat.line = line;
+      if (old) { this.tell(old, { t: 'no', why: 'moved' }); old.close(); }
+    } else {
+      if (this.world.phase !== 'practice') return refuse(key === null ? 'started' : 'gone');
+      if (this.seats.length >= SEATS) return refuse('full');
+      const slot = [0, 1, 2, 3].find(n => this.seats.every(s => s.slot !== n))!;
+      seat = { id: this.nextId++, slot, name, key: crypto.randomUUID(), line, quiet: 0, ready: false, act: { aim: 0, release: false, releaseAll: false }, reach: 0, dodgeWait: 0 };
+      this.seats.push(seat);
+      this.world.players.push(newPlayer(seat));
+    }
+    this.strangers.delete(line);
+    seat.quiet = 0;
+    const p = this.player(seat);
+    if (p) p.away = false;
+    this.tell(line, { t: 'you', id: seat.id, key: seat.key, code: this.code });
+  }
+
+  /** Keeps someone's place while they are gone. */
+  private lose(seat: Seat) {
+    Object.assign(seat, { line: null, quiet: 0, ready: false });
+    const p = this.player(seat);
+    if (p) p.away = true;
+  }
+
+  private remove(seat: Seat) {
+    this.seats = this.seats.filter(s => s !== seat);
+    removePlayer(this.world, seat.id);
+    seat.line?.close();
+  }
+
+  private move(seat: Seat, m: Record<string, unknown>) {
+    const p = this.player(seat), to = { x: m.x as number, z: m.z as number };
+    if (!p || !standing(p) || ![m.x, m.z, m.aim].every(Number.isFinite)) return;
+    if (m.dodge === true && seat.dodgeWait <= 0) {
+      seat.dodgeWait = DODGE_WAIT;
+      seat.reach += DODGE_REACH;
+      p.dodge.left = DODGE_SECONDS;
+    }
+    keepInside(to, 0.6);
+    const far = Math.hypot(to.x - p.x, to.z - p.z), share = far > seat.reach ? seat.reach / far : 1;
+    Object.assign(p, { x: p.x + (to.x - p.x) * share, z: p.z + (to.z - p.z) * share, aim: m.aim });
+    seat.reach -= far * share;
+    if (share < 1) this.tell(seat.line!, { t: 'put', x: p.x, z: p.z });
+    seat.act.aim = p.aim;
+    seat.act.release ||= m.release === true;
+    seat.act.releaseAll ||= m.releaseAll === true;
+  }
+
+  private countDown(here: Seat[], seconds: number) {
+    if (here.length < 2 || !here.every(s => s.ready)) { this.starting = null; return; }
+    this.starting = (this.starting ?? COUNTDOWN) - seconds;
+    if (this.starting <= 0) this.enter('fight');
+  }
+
+  private enter(phase: 'practice' | 'fight') {
+    this.world = createTeamWorld(phase, this.seats);
+    this.round++;
+    this.ended = 0;
+    this.starting = null;
+    for (const seat of this.seats) {
+      if (phase === 'fight') seat.ready = false;
+      seat.act.release = seat.act.releaseAll = false;
+      this.player(seat)!.away = !seat.line;
+    }
+  }
+
+  private play(seconds: number) {
+    const acts = new Map(this.seats.map(s => [s.id, s.act]));
+    for (let left = seconds; left > 1e-6; left -= STEP) {
+      this.events.push(...stepTeam(this.world, Math.min(left, STEP), acts, this.random));
+      for (const { act } of this.seats) act.release = act.releaseAll = false; // a click counts once
+    }
+  }
+
+  /** Tells everyone how they did, shows the end for a moment, and opens the practice arena again. */
+  private finish(seconds: number) {
+    const { phase, time } = this.world;
+    this.events.push(...this.world.events); // someone leaving can end a fight between steps
+    this.world.events = [];
+    if (!this.ended) for (const seat of this.seats)
+      if (seat.line) this.tell(seat.line, { t: 'over', phase: phase as 'won' | 'lost', time, stats: this.player(seat)!.stats });
+    this.ended += seconds;
+    if (this.ended >= SHOW_END) this.enter('practice');
+  }
+
+  private state(): string {
+    const { time, phase, players, golem, effects, rocks } = this.world;
+    const state: State = {
+      t: 'state', at: this.clock, round: this.round, ready: this.seats.filter(s => s.ready).map(s => s.id), starting: this.starting,
+      w: { time, phase, players, golem, effects, rocks }, events: this.events,
+    };
+    return JSON.stringify(state, (_, v) => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : v));
+  }
+}

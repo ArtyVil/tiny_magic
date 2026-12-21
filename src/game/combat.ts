@@ -1,11 +1,13 @@
 import type { SpellKind } from '../spells';
 import { GOLEM_BODY } from './golem';
-import { keepInside, type World } from './world';
+import { keepInside, type Player, type World } from './world';
 
 interface Spot { x: number; z: number }
 
 const SHIELD_HALF_ANGLE = Math.PI / 3;
 const STAGGER_SECONDS = 1.2;
+/** How long a blow waits online, to make up for the time messages take. */
+const HIT_GRACE = 0.2;
 
 export const distance = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.z - b.z);
 export const ahead = (p: Spot, angle: number, far: number): Spot => ({ x: p.x + Math.sin(angle) * far, z: p.z - Math.cos(angle) * far });
@@ -13,30 +15,66 @@ export const angleTo = (from: Spot, to: Spot) => Math.atan2(to.x - from.x, from.
 /** The smallest turn between two directions, from 0 to π. */
 export const turnBetween = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 
-/** Whether a Shield stops something coming from this spot. */
-export function blocked(w: World, from: Spot): boolean {
-  return w.effects.some(e => e.kind === 'stone') && turnBetween(angleTo(w.player, from), w.player.aim) <= SHIELD_HALF_ANGLE;
+/** Whether a wizard can act, be hit and be followed. */
+export const standing = (p: Player) => !p.down && !p.away;
+
+/** Whether a wizard's own Shield stops something coming from this spot. */
+export function blocked(w: World, from: Spot, p = w.player): boolean {
+  return w.effects.some(e => e.kind === 'stone' && e.by === p.id) && turnBetween(angleTo(p, from), p.aim) <= SHIELD_HALF_ANGLE;
 }
 
-/** Hurts the player unless they are dodging or shielded from that side. */
-export function hitPlayer(w: World, amount: number, from: Spot): void {
-  if (w.phase === 'won' || w.phase === 'lost') return; // the fight is already decided
-  if (w.player.dodge.left > 0) return void w.events.push({ type: 'dodged' });
-  if (blocked(w, from)) return void w.events.push({ type: 'blocked' });
-  w.player.hp = Math.max(0, w.player.hp - amount);
-  w.events.push({ type: 'player-hit', amount });
-  if (w.player.hp === 0) {
-    w.phase = 'lost';
-    w.events.push({ type: 'lost' });
+/** Hurts a wizard unless they are dodging or shielded from that side. Online, the blow waits a moment for an answer already on its way. */
+export function hitPlayer(w: World, amount: number, from: Spot, p = w.player): void {
+  if (w.phase === 'won' || w.phase === 'lost' || !standing(p) || avoided(w, from, p)) return;
+  if (w.online) w.blows.push({ who: p.id, amount, x: from.x, z: from.z, wait: HIT_GRACE });
+  else hurtPlayer(w, amount, p);
+}
+
+function avoided(w: World, from: Spot, p: Player): boolean {
+  const how = p.dodge.left > 0 ? 'dodged' : blocked(w, from, p) ? 'blocked' : null;
+  if (how) w.events.push({ type: how, who: p.id });
+  return how !== null;
+}
+
+/** Lands the blows whose time is up, unless they were dodged or blocked while they waited. */
+export function stepBlows(w: World, dt: number): void {
+  const coming = w.blows;
+  w.blows = [];
+  for (const blow of coming) {
+    const p = w.players.find(q => q.id === blow.who);
+    if (!p || !standing(p) || w.phase === 'won' || w.phase === 'lost' || avoided(w, blow, p)) continue;
+    if ((blow.wait -= dt) > 0) w.blows.push(blow);
+    else hurtPlayer(w, blow.amount, p);
   }
 }
 
-/** `steady` is damage over time, which the game shows without a hit reaction each frame. */
-export function hurtGolem(w: World, amount: number, kind: SpellKind | 'rock', steady = false): void {
+function hurtPlayer(w: World, amount: number, p: Player) {
+  p.hp = Math.max(0, p.hp - amount);
+  w.events.push({ type: 'player-hit', amount, who: p.id });
+  if (p.hp > 0) return;
+  p.down = true;
+  p.help = 0;
+  if (!checkLost(w)) {
+    p.staff = [];
+    w.events.push({ type: 'down', who: p.id });
+  }
+}
+
+/** The team has lost once everyone is down. Someone who has dropped out may still come back. */
+export function checkLost(w: World): boolean {
+  if (w.phase === 'won' || w.phase === 'lost' || !w.players.every(p => p.down)) return false;
+  w.phase = 'lost';
+  w.events.push({ type: 'lost' });
+  return true;
+}
+
+/** `steady` is damage over time, which the game shows without a hit reaction each frame. `by` is the wizard who did it. */
+export function hurtGolem(w: World, amount: number, kind: SpellKind | 'rock', steady = false, by?: number): void {
   const g = w.golem;
   if (!g || w.phase === 'won' || w.phase === 'lost') return;
   g.hp = Math.max(g.dummy ? 1 : 0, g.hp - amount);
   g.sinceHit = 0;
+  if (by !== undefined && !steady) g.hurtBy = by; // a lasting spell doesn't hold its attention
   w.events.push({ type: 'golem-hit', amount, kind, steady });
   if (g.hp === 0) {
     w.phase = 'won';

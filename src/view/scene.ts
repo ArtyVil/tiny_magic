@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import type { GameEvent, World } from '../game/world';
 import { GOLEM_BODY, SLAM_RADIUS, WARNING } from '../game/golem';
-import { COLORS, boulder, flat, makeDummy, makeGolem, makeIsland, makeSky, makeWizard } from './models';
+import { COLORS, boulder, flat, makeDummy, makeGolem, makeIsland, makeSky } from './models';
 import type { Quality } from './quality';
-import { colorOf } from './spell-colors';
 import { SpellView } from './spell-view';
+import { WizardView } from './wizard-view';
 
 /** Behind the player and a little to the right, turned so that the middle of the screen is where spells go. */
 const CAMERA_BACK = 5.6, CAMERA_UP = 3.3, CAMERA_RIGHT = 1.1, CAMERA_TURN = Math.atan(CAMERA_RIGHT / 15);
@@ -24,7 +24,8 @@ export class SceneView {
   shake = 1;
 
   private readonly sun = new THREE.DirectionalLight(0xffc08f, 2.4);
-  private readonly wizard = makeWizard();
+  private readonly wizards = new Map<number, WizardView>();
+  private readonly spot = new THREE.Vector3();
   private readonly golem = makeGolem();
   private readonly dummy = makeDummy();
   private readonly rocks = new THREE.InstancedMesh(boulder(0.55, 0.35, 21), flat(COLORS.rock), 8);
@@ -35,9 +36,7 @@ export class SceneView {
   private trauma = 0;
   private flinch = 0;
   private wobble = 0;
-  private castSwing = 0;
-  private stride = 0;
-  private last = { x: 0, z: 0, gx: 0, gz: 0 };
+  private last = { gx: 0, gz: 0 };
   private clock = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -65,7 +64,7 @@ export class SceneView {
     const fill = new THREE.DirectionalLight(0xc9b8ff, 1.1); // lights the side facing the player, away from the sunset
     fill.position.set(-6, 9, 14);
     this.scene.add(makeSky(), makeIsland(), this.sun, fill, new THREE.HemisphereLight(0xb9a5e8, 0x6b5a66, 1.9),
-      this.wizard.body, this.golem.body, this.dummy, this.rocks, this.slamMark, this.chargeMark, this.spells.root);
+      this.golem.body, this.dummy, this.rocks, this.slamMark, this.chargeMark, this.spells.root);
     this.resize();
   }
 
@@ -84,34 +83,25 @@ export class SceneView {
     this.resize();
   }
 
-  /** Reacts to things that happen in an instant. */
-  react(events: GameEvent[]): void {
+  /** Reacts to things that happen in an instant. `me` is the wizard on this computer. */
+  react(events: GameEvent[], me: number): void {
     for (const e of events) {
-      if (e.type === 'player-hit') this.trauma = 1;
-      if (e.type === 'slam' || e.type === 'blocked') this.trauma = Math.max(this.trauma, 0.5);
+      if (e.type === 'player-hit' && e.who === me) this.trauma = 1;
+      if (e.type === 'slam' || (e.type === 'blocked' && e.who === me)) this.trauma = Math.max(this.trauma, 0.5);
       if (e.type === 'explode') this.trauma = Math.max(this.trauma, e.kind === 'rocks' ? 0.6 : 0.3);
       if (e.type === 'golem-hit' && !e.steady) this.flinch = this.wobble = 1;
-      if (e.type === 'release') this.castSwing = 1;
+      if (e.type === 'release') this.wizards.get(e.who as number)?.swing();
     }
   }
 
   draw(w: World, aim: number, pitch: number, dt: number): void {
     this.clock += dt;
-    this.drawWizard(w, dt);
+    this.drawWizards(w, dt);
     this.drawGolem(w, dt);
     this.drawRocks(w);
     this.spells.draw(w, dt);
     this.moveCamera(w, aim, pitch, dt);
     this.renderer.render(this.scene, this.camera);
-  }
-
-  private readonly spot = new THREE.Vector3();
-
-  /** Where a spot in the arena is on the screen, in pixels, or null when it is behind the camera. */
-  project(x: number, y: number, z: number): [number, number] | null {
-    this.spot.set(x, y, z).project(this.camera);
-    if (this.spot.z > 1) return null;
-    return [(this.spot.x + 1) / 2 * innerWidth, (1 - this.spot.y) / 2 * innerHeight];
   }
 
   private moveCamera({ player: p }: World, aim: number, pitch: number, dt: number) {
@@ -125,31 +115,29 @@ export class SceneView {
     this.camera.rotation.set(pitch - 0.14, -aim + CAMERA_TURN, 0, 'YXZ');
   }
 
-  private readonly tint = new THREE.Color();
+  /** Where a spot in the arena is on the screen, in pixels. `seen` is false behind the camera. */
+  project(x: number, y: number, z: number): { x: number; y: number; seen: boolean } {
+    const p = this.spot.set(x, y, z).project(this.camera);
+    return { x: ((p.x + 1) / 2) * this.canvas.clientWidth, y: ((1 - p.y) / 2) * this.canvas.clientHeight, seen: p.z < 1 };
+  }
 
-  private drawWizard(w: World, dt: number) {
-    const { body, staff, orbs, glow } = this.wizard, p = w.player;
-    const speed = Math.hypot(p.x - this.last.x, p.z - this.last.z) / Math.max(dt, 1e-3);
-    this.stride += Math.min(speed, 8) * dt * 2.2;
-    body.position.set(p.x, Math.abs(Math.sin(this.stride)) * (speed > 0.5 ? 0.09 : 0), p.z);
-    body.rotation.set(p.dodge.left > 0 ? -0.35 : 0, -p.aim, Math.sin(this.stride) * (speed > 0.5 ? 0.05 : 0));
-    this.last.x = p.x;
-    this.last.z = p.z;
-
-    this.castSwing = Math.max(0, this.castSwing - dt * 3.5);
-    staff.rotation.x = -0.15 - Math.sin(this.castSwing * Math.PI) * 0.9;
-    let light = 0;
-    glow.color.setHex(0);
-    orbs.forEach((orb, i) => {
-      const spell = w.staff[i], color = spell ? colorOf(spell.kind) : 0x9d93b8, charged = spell ? 1 - spell.readyIn * 0.6 : 0;
-      orb.visible = i === 0 || !!spell; // an empty staff still has its crystal
-      orb.position.y = 1 + (spell ? w.staff.length - 1 - i : 0) * 0.36; // the first to go is on top, as in the list
-      orb.material.color.setHex(color);
-      orb.scale.setScalar(spell ? (1 + Math.sin(this.clock * 8 + i * 2) * 0.12) * (0.8 + 0.5 * spell.power) * (0.6 + 0.4 * charged) : 0.8);
-      if (spell) glow.color.add(this.tint.setHex(color).multiplyScalar(1 / w.staff.length)); // two spells light the wizard in a blend
-      light = Math.max(light, charged);
-    });
-    glow.intensity = light * 9;
+  private drawWizards(w: World, dt: number) {
+    for (const p of w.players) {
+      let look = this.wizards.get(p.id);
+      if (look && look.slot !== p.slot) { this.scene.remove(look.root); look.dispose(); look = undefined; }
+      if (!look) {
+        look = new WizardView(p.slot);
+        this.wizards.set(p.id, look);
+        this.scene.add(look.root);
+      }
+      look.draw(p, dt, this.clock);
+    }
+    for (const [id, look] of this.wizards) {
+      if (w.players.some(p => p.id === id)) continue;
+      this.scene.remove(look.root);
+      look.dispose();
+      this.wizards.delete(id);
+    }
   }
 
   private drawGolem(w: World, dt: number) {

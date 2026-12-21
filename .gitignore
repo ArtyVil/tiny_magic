@@ -8,3 +8,5 @@ casting-test
 .superpowers
 test-results
 playwright-report
+.wrangler
+*.local

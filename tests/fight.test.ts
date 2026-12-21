@@ -31,6 +31,9 @@ function fight(seed: number) {
   return w;
 }
 
+/** Hundreds of whole fights take a few seconds, more on a busy computer. */
+const SLOW = 30_000;
+
 test('a middling player usually wins, in 2 to 4 minutes', () => {
   const fights = Array.from({ length: 200 }, (_, i) => fight(i + 1));
   const times = fights.filter(w => w.phase === 'won').map(w => w.time).sort((a, b) => a - b);
@@ -38,4 +41,4 @@ test('a middling player usually wins, in 2 to 4 minutes', () => {
   expect(times.length, about).toBeGreaterThanOrEqual(150);
   expect(times[times.length >> 1], about).toBeGreaterThanOrEqual(120);
   expect(times[times.length >> 1], about).toBeLessThanOrEqual(240);
-});
+}, SLOW);
