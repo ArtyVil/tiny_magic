@@ -18,7 +18,7 @@ const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 const ROC_WINGS_UP = 0.45;
 
 /** How far the dragon tips back to stand on its hind legs. */
-const DRAGON_REAR = 0.5;
+const DRAGON_REAR = 0;
 
 /** The sky and light for each boss's fight. */
 const MOODS: Record<BossId, { top: number; middle: number; horizon: number; sun: number; fog: number; light: number }> = {
@@ -103,8 +103,8 @@ export class SceneView {
     this.slamMark.geometry = new THREE.RingGeometry(slamRadius('golem') - 0.25, slamRadius('golem'), 48).rotateX(-Math.PI / 2);
     this.breathMark = mark();
     this.breathMark.geometry = this.fan('dragon');
-    this.dragon.body.scale.setScalar(0.7);
-    this.roc.body.scale.setScalar(0.75);
+    this.dragon.body.scale.setScalar(1.15);
+    this.roc.body.scale.setScalar(0.5);
     this.dragon.body.visible = this.titan.body.visible = this.roc.body.visible = false;
     this.chargeMark = mark();
     this.chargeMark.geometry = new THREE.PlaneGeometry(GOLEM_BODY * 2, 14).rotateX(-Math.PI / 2).translate(0, 0, -7);
@@ -206,7 +206,7 @@ export class SceneView {
     const glow = BOSSES[g.boss].glow;
     this.hellglow.color.setHex(glow);
     this.hellglow.intensity = real && g.boss !== 'golem' ? (g.boss === 'roc' ? 7 + Math.max(0, Math.sin(this.clock * 31)) * 9 : 9 + Math.sin(this.clock * 9) * 2 + Math.sin(this.clock * 23) * 1.5) : 0;
-    this.hellglow.position.set(g.x, g.boss === 'roc' ? 3.2 : 1.2, g.z);
+    this.hellglow.position.set(g.x, g.boss === 'roc' ? 2.0 : 1.2, g.z);
     if (this.markBoss !== g.boss) {
       this.markBoss = g.boss;
       this.slamMark.geometry.dispose();
@@ -347,7 +347,7 @@ export class SceneView {
     d.body.position.set(g.x, 0, g.z);
     d.body.rotation.set(0, -g.angle, p.roll * 0.0);
     d.body.rotation.z = p.roll;
-    d.torso.position.y = 2.5 - p.drop + Math.sin(this.clock * 2.2) * 0.04;
+    d.torso.position.y = 1.5 - p.drop + Math.sin(this.clock * 2.2) * 0.04;
     d.torso.rotation.set(DRAGON_REAR + p.lean + this.flinch * 0.2, p.twist, 0); // it stands up on its hind legs
     d.neck.rotation.x = p.neck;
     d.jaw.rotation.x = -p.jaw;
@@ -375,7 +375,7 @@ export class SceneView {
     this.chargeMark.rotation.y = -g.angle;
     this.chargeMark.material.opacity = 0.12 + warned * 0.3;
     if (!w.paused && w.phase !== 'won') {
-      if (g.attack === 'breath' && striking) { const mouth = ahead(g, g.angle, 3.6); this.spells.flame(mouth.x, mouth.z, g.angle, dt); }
+      if (g.attack === 'breath' && striking) { const mouth = ahead(g, g.angle, 3.3); this.spells.flame(mouth.x, mouth.z, g.angle, dt, { y: 1.9 }); }
       this.spells.embers(g.x, g.z, dt);
     }
   }
@@ -421,7 +421,7 @@ export class SceneView {
     for (const key of Object.keys(p) as (keyof typeof p)[]) p[key] += (to[key] - p[key]) * k;
     r.body.position.set(g.x, 0, g.z);
     r.body.rotation.set(0, -g.angle, p.roll);
-    r.torso.position.y = 3.2 + p.lift;
+    r.torso.position.y = 4.2 + p.lift;
     r.torso.rotation.x = p.lean + this.flinch * 0.2;
     r.wings.forEach((wing, i) => { wing.rotation.z = (i ? 1 : -1) * (p.flap + ROC_WINGS_UP); }); // held up and swept back, so they show from the ground
     r.beak.rotation.x = -p.beak;
@@ -445,7 +445,7 @@ export class SceneView {
     this.chargeMark.material.opacity = 0.12 + warned * 0.3;
     if (!w.paused && w.phase !== 'won' && g.attack === 'breath' && striking) {
       const mouth = ahead(g, g.angle, 3.4);
-      this.spells.flame(mouth.x, mouth.z, g.angle, dt, { colors: [0xfff27a, 0xffffff], y: 3.4, spread: 0.2 });
+      this.spells.flame(mouth.x, mouth.z, g.angle, dt, { colors: [0xfff27a, 0xffffff], y: 2.2, spread: 0.2 });
     }
   }
 }
