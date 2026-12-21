@@ -5,7 +5,7 @@ import type { BossId } from '../game/elements';
 import { BOSSES } from '../game/bosses';
 import { MARK_RADIUS, MARK_WARNING } from '../game/mechanics';
 import { GOLEM_BODY, WARNING, breathOf, slamRadius, type Rock } from '../game/golem';
-import { COLORS, boulder, flat, makeDragon, makeDummy, makeGolem, makeIsland, makeRoc, makeSky, makeTitan } from './models';
+import { COLORS, boulder, flat, makeDragon, makeDummy, makeGolem, makeIsland, makeRoc, makeSky, makeTitan, DRAGON_HEIGHT, DRAGON_NECK } from './models';
 import type { Quality } from './quality';
 import { SpellView } from './spell-view';
 import { WizardView } from './wizard-view';
@@ -19,6 +19,8 @@ const ROC_WINGS_UP = 0.45;
 
 /** How far the dragon tips back to stand on its hind legs. */
 const DRAGON_REAR = 0;
+/** How much of the neck's lift each link takes, from the body up. */
+const NECK_SHARE = [0.3, 0.25, 0.2, 0.1, 0.1, 0.05];
 
 /** The sky and light for each boss's fight. */
 const MOODS: Record<BossId, { top: number; middle: number; horizon: number; sun: number; fog: number; light: number }> = {
@@ -103,7 +105,7 @@ export class SceneView {
     this.slamMark.geometry = new THREE.RingGeometry(slamRadius('golem') - 0.25, slamRadius('golem'), 48).rotateX(-Math.PI / 2);
     this.breathMark = mark();
     this.breathMark.geometry = this.fan('dragon');
-    this.dragon.body.scale.setScalar(1.15);
+    this.dragon.body.scale.setScalar(0.8);
     this.roc.body.scale.setScalar(0.5);
     this.dragon.body.visible = this.titan.body.visible = this.roc.body.visible = false;
     this.chargeMark = mark();
@@ -347,9 +349,13 @@ export class SceneView {
     d.body.position.set(g.x, 0, g.z);
     d.body.rotation.set(0, -g.angle, p.roll * 0.0);
     d.body.rotation.z = p.roll;
-    d.torso.position.y = 1.5 - p.drop + Math.sin(this.clock * 2.2) * 0.04;
+    d.torso.position.y = DRAGON_HEIGHT - p.drop + Math.sin(this.clock * 2.2) * 0.04;
     d.torso.rotation.set(DRAGON_REAR + p.lean + this.flinch * 0.2, p.twist, 0); // it stands up on its hind legs
-    d.neck.rotation.x = p.neck;
+    // Every link of the neck bends by its own share, and ripples, so the neck curls and sways like a living one.
+    d.neckLinks.forEach((link, i) => {
+      link.rotation.x = DRAGON_NECK[i] + p.neck * NECK_SHARE[i] + Math.sin(this.clock * 1.6 - i * 0.8) * 0.06 * (1 + warned);
+      link.rotation.y = Math.sin(this.clock * 0.9 - i * 0.55) * 0.09 + (striking && g.attack === 'slam' ? -p.twist * 0.12 : 0);
+    });
     d.jaw.rotation.x = -p.jaw;
     d.wings.forEach((wing, i) => { wing.rotation.z = (i ? 1 : -1) * p.wing; });
     d.tail.forEach((link, i) => { link.rotation.y = Math.sin(this.clock * 2 - i * 0.6) * (0.1 + Math.abs(stride) * 0.2 + Math.abs(p.twist) * 0.25) * (striking && g.attack === 'slam' ? 2 : 1); });
@@ -409,8 +415,9 @@ export class SceneView {
   private drawRoc(w: World, dt: number) {
     const g = w.golem!, r = this.roc, p = this.rocPose, warned = g.attack && g.state === 'warn' ? 1 - Math.max(0, g.timer) / WARNING[g.attack] : 0;
     const striking = g.state === 'attack', warning = g.state === 'warn';
-    const beat = Math.sin(this.clock * 4.2) * 0.35;
-    const to = { flap: 0.2 + beat, lean: 0, lift: Math.sin(this.clock * 2.1) * 0.15, beak: 0.05, roll: 0 };
+    const beat = Math.sin(this.clock * 3.4) * 0.14; // stiff, strong wingbeats, not a flap
+    // It leans in, like it is about to dive.
+    const to = { flap: 0.2 + beat, lean: -0.15, lift: Math.sin(this.clock * 2.1) * 0.15, beak: 0.05, roll: 0 };
     if (w.phase === 'won') Object.assign(to, { flap: -0.9, lean: 0.4, lift: -2.6, beak: 0.4, roll: 0.6 });
     else if (g.state === 'held') Object.assign(to, { flap: Math.sin(this.clock * 20) * 0.9, lift: 0.2, beak: 0.6 });
     else if (g.attack === 'breath') Object.assign(to, warning ? { flap: 0.9, lean: 0.3, lift: 0.5, beak: 0.3 + warned * 0.4 } : { flap: 0.5, lean: -0.15, beak: 0.9 });
@@ -423,6 +430,7 @@ export class SceneView {
     r.body.rotation.set(0, -g.angle, p.roll);
     r.torso.position.y = 4.2 + p.lift;
     r.torso.rotation.x = p.lean + this.flinch * 0.2;
+    r.head.rotation.x = 0.15 + Math.sin(this.clock * 1.3) * 0.05 + p.lean * -0.5; // it glares at you
     r.wings.forEach((wing, i) => { wing.rotation.z = (i ? 1 : -1) * (p.flap + ROC_WINGS_UP); }); // held up and swept back, so they show from the ground
     r.beak.rotation.x = -p.beak;
     r.tail.rotation.x = -p.lean * 0.4;
