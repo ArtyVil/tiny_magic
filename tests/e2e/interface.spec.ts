@@ -186,7 +186,7 @@ for (const [how, change, title] of [
     await expect(end).toContainText('Time');
     const again = end.getByRole('button', { name: 'Try again' });
     await again.click();
-    await expect.poll(async () => { const w = await world(page); return [w.phase, w.paused, w.golem.hp, w.stats.casts]; }, { timeout: 1000 }).toEqual(['fight', false, 460, 0]);
+    await expect.poll(async () => { const w = await world(page); return [w.phase, w.paused, w.golem.hp, w.stats.casts]; }, { timeout: 1000 }).toEqual(['fight', false, 280, 0]);
   });
 
 test('settings take effect and are remembered, using only the keyboard', async ({ page }) => {

@@ -158,9 +158,14 @@ export class Hud {
         const name = (id: unknown) => w.players.find(p => p.id === id)?.name || 'A friend';
         this.note(`Team combo! ${nameOf(e.kind as SpellKind)}, from ${name(e.with)} and ${name(e.by)}`);
       }
+      if (e.type === 'cracked') this.note('Its stoneskin cracks! Hit it now');
+      if (e.type === 'marked') this.note('Thunder marks! Step out of the rings');
       if (e.who !== undefined && e.who !== w.me) continue; // it happened to a friend
+      if (e.type === 'chilled') this.note('Chilled. One more blow freezes you');
+      if (e.type === 'frozen') this.note('Frozen! You cannot cast for 2 seconds');
       if (e.type === 'player-hit') this.flashLeft = 1;
       if (e.type === 'golem-hit' && !e.steady && this.castLeft <= 1 && (e.scale as number) !== 1) this.note((e.scale as number) > 1 ? 'Weak to that! Extra damage' : 'It resists that element');
+      else if (e.type === 'golem-hit' && e.armored && !e.steady && this.castLeft <= 1) this.note('Stoneskin takes the edge off. Turn a rock back at it');
       if (e.type === 'enrage') this.note(({ golem: 'The golem is furious!', dragon: 'The dragon roars with rage!', titan: 'The titan howls and the air freezes!', roc: 'The roc screams and the sky crackles!' })[e.boss as BossId]);
       const said = NOTES[e.type];
       if (said && this.castLeft <= 1) this.note(said); // never cover a cast result that is still being read

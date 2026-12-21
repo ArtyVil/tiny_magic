@@ -11,7 +11,7 @@ const still: Input = { moveX: 0, moveZ: 0, aim: 0, dodge: false, release: false,
 function warning(attack: Attack, distance = attack === 'slam' ? 3 : 8): World {
   const w = createWorld('fight', 'dragon');
   Object.assign(w.player, { x: 0, z: 6 });
-  Object.assign(w.golem!, { x: 0, z: 6 - distance, state: 'warn', attack, timer: WARNING[attack] });
+  Object.assign(w.golem!, { x: 0, z: 6 - distance, state: 'warn', attack, timer: WARNING[attack], soakLeft: 99 }); // soaked, so its heat does not add to the blow
   return w;
 }
 function play(w: World, act: (w: World, t: number) => Partial<Input> = () => ({}), seconds = 4) {

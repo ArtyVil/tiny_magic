@@ -1,5 +1,6 @@
 import type { SpellKind } from '../spells';
 import { multiplier } from './elements';
+import { chill, defence } from './mechanics';
 import { GOLEM_BODY } from './golem';
 import { keepInside, type Player, type World } from './world';
 
@@ -32,7 +33,7 @@ export function blocked(w: World, from: Spot, p = w.player): boolean {
 export function hitPlayer(w: World, amount: number, from: Spot, p = w.player): void {
   if (w.phase === 'won' || w.phase === 'lost' || !standing(p) || avoided(w, from, p)) return;
   if (w.online) w.blows.push({ who: p.id, amount, x: from.x, z: from.z, wait: HIT_GRACE });
-  else hurtPlayer(w, amount, p);
+  else hurtPlayer(w, amount, p, w.golem?.boss === 'titan'); // the titan's cold comes with every blow
 }
 
 function avoided(w: World, from: Spot, p: Player): boolean {
@@ -50,13 +51,15 @@ export function stepBlows(w: World, dt: number): void {
     const p = w.players.find(q => q.id === blow.who);
     if (!p || !standing(p) || w.phase === 'won' || w.phase === 'lost' || avoided(w, blow, p)) continue;
     if ((blow.wait -= dt) > 0) w.blows.push(blow);
-    else hurtPlayer(w, blow.amount, p);
+    else hurtPlayer(w, blow.amount, p, w.golem?.boss === 'titan');
   }
 }
 
-function hurtPlayer(w: World, amount: number, p: Player) {
+/** Takes health from a wizard, with no dodge or Shield check. The caller has done what it needs to. */
+export function hurtPlayer(w: World, amount: number, p: Player, cold = false) {
   p.hp = Math.max(0, p.hp - amount);
   w.events.push({ type: 'player-hit', amount, who: p.id });
+  if (cold && p.hp > 0) chill(w, p);
   if (p.hp > 0) return;
   p.down = true;
   p.help = 0;
@@ -80,11 +83,11 @@ export function hurtGolem(w: World, amount: number, kind: SpellKind | 'rock', st
   if (!g || w.phase === 'won' || w.phase === 'lost') return;
   const wet = g.soakLeft > 0 && (kind === 'storm' || kind === 'thunderstorm');
   const scale = multiplier(g.boss, kind) * (wet ? SOAKED_LIGHTNING : 1);
-  amount *= scale;
+  amount *= scale * defence(g);
   g.hp = Math.max(g.dummy ? 1 : 0, g.hp - amount);
   g.sinceHit = 0;
   if (by !== undefined && !steady) g.hurtBy = by; // a lasting spell doesn't hold its attention
-  w.events.push({ type: 'golem-hit', amount, kind, steady, scale });
+  w.events.push({ type: 'golem-hit', amount, kind, steady, scale, armored: g.boss === 'golem' && !g.dummy && g.crackedLeft <= 0 });
   if (g.hp === 0) {
     w.phase = 'won';
     w.events.push({ type: 'won' });

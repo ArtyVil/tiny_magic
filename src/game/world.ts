@@ -41,6 +41,8 @@ export interface Player extends Who {
   down: boolean; help: number;
   /** Has lost their connection. */
   away: boolean;
+  /** Boss effects: seconds of chill left, seconds frozen (no casting), and heat building up from the dragon. */
+  chill: number; frozen: number; heat: number;
 }
 /** A hit that is about to land. */
 export interface Blow { who: number; amount: number; x: number; z: number; wait: number }
@@ -84,7 +86,7 @@ function newWorld(phase: 'practice' | 'fight', players: Player[], online: boolea
 export function newPlayer({ id, slot, name }: Who): Player {
   return {
     id, slot, name, x: [0, 2.6, -2.6, 5.2][slot], z: 7, aim: 0, hp: PLAYER_HEALTH, castPause: 0, dodge: { x: 0, z: 0, left: 0 }, dodgeWait: 0,
-    staff: [], stats: { casts: 0, qualitySum: 0, retriesInRow: 0, found: [] }, down: false, help: 0, away: false,
+    staff: [], stats: { casts: 0, qualitySum: 0, retriesInRow: 0, found: [] }, down: false, help: 0, away: false, chill: 0, frozen: 0, heat: 0,
   };
 }
 
@@ -107,7 +109,7 @@ export function cast(w: World, score: CastScore, random: () => number, p = w.pla
     p.stats.retriesInRow++;
     return { score, odds: null, outcome: null, kind: null, replaced: null };
   }
-  if (p.castPause > 0 || !standing(p)) return { score, odds: null, outcome: null, kind: null, replaced: null };
+  if (p.castPause > 0 || p.frozen > 0 || !standing(p)) return { score, odds: null, outcome: null, kind: null, replaced: null };
 
   p.stats.casts++;
   p.stats.qualitySum += score.quality;
@@ -209,7 +211,7 @@ export function keepInside(p: { x: number; z: number }, radius: number): boolean
 
 function stepStaff(w: World, p: Player, dt: number, act?: Act) {
   p.castPause = Math.max(0, p.castPause - dt);
-  const waiting = p.staff.filter(s => s.readyIn <= 0);
+  const waiting = p.frozen > 0 ? [] : p.staff.filter(s => s.readyIn <= 0); // a frozen wizard cannot release
   const going = act?.releaseAll ? waiting : act?.release ? waiting.slice(0, 1) : [];
   for (const spell of going) {
     w.events.push({ type: 'release', kind: spell.kind, who: p.id });

@@ -273,7 +273,7 @@ function loadVoice() {
 
 const SOUND_OF: Record<string, SoundName> = {
   warn: 'warn', slam: 'slam', throw: 'dodge', charge: 'warn', dodge: 'dodge', 'player-hit': 'hit', blocked: 'blocked', deflected: 'blocked',
-  interrupted: 'thud', explode: 'explode', breath: 'breath', enrage: 'roar', expired: 'fizzle', won: 'win', lost: 'lose', down: 'lose', revived: 'work',
+  interrupted: 'thud', explode: 'explode', breath: 'breath', enrage: 'roar', bolt: 'storm', cracked: 'thud', marked: 'warn', frozen: 'frost', expired: 'fizzle', won: 'win', lost: 'lose', down: 'lose', revived: 'work',
 };
 /** Things that friends hear too. The rest is only for the wizard it happens to. */
 const SHARED = new Set(['release', 'down', 'revived', 'deflected']);

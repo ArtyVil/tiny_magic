@@ -4,6 +4,8 @@ import type { BossId } from './elements';
 export interface Volley { count: number; enraged: number; fan: number; look: 'rock' | 'fire' | 'ice' | 'feather' }
 export interface Boss {
   id: BossId; name: string; health: number; story: string;
+  /** The one rule that sets this boss apart from the others. */
+  mechanic: { name: string; text: string };
   /** The attack names a player sees, each with its answer. */
   attacks: [string, string][];
   fight: {
@@ -21,7 +23,8 @@ export interface Boss {
 
 export const BOSSES: Record<BossId, Boss> = {
   golem: {
-    id: 'golem', name: 'Stone golem', health: 460, glow: 0xff6a3d,
+    id: 'golem', name: 'Stone golem', health: 280, glow: 0xff6a3d,
+    mechanic: { name: 'Stoneskin', text: 'Its skin turns away 40% of every hit. Turn one of its rocks back at it with Wind to crack the skin: for 10 seconds it takes 25% extra damage.' },
     story: 'A slow giant of rock. It is weak to fire and lightning, and water and wind slide off it.',
     attacks: [['Slam', 'Dodge it, or hold a Shield. Lightning breaks it off.'], ['Rock throw', 'Wind turns the rock around. A Shield stops it.'], ['Charge', 'Frost stops it. Dodge through it.']],
     fight: {
@@ -31,6 +34,7 @@ export const BOSSES: Record<BossId, Boss> = {
   },
   dragon: {
     id: 'dragon', name: 'Fire dragon', health: 280, glow: 0xff5a14,
+    mechanic: { name: 'Scorching heat', text: 'Anyone within a few steps of it burns, and it burns wider when enraged. Soak it with Water and the fire goes out for 5 seconds.' },
     story: 'A huge, angry dragon. Water and frost hurt it. Fire, which it breathes, barely scratches it.',
     attacks: [
       ['Fire breath', 'A cone of fire. Surf, lightning or wind stops it while it builds. A Shield blocks it.'], ['Fireballs', 'Three fan out, five when it is enraged. Surf washes them away, wind turns them back.'],
@@ -43,6 +47,7 @@ export const BOSSES: Record<BossId, Boss> = {
   },
   titan: {
     id: 'titan', name: 'Frost titan', health: 520, glow: 0x7fe0ff,
+    mechanic: { name: 'Frostbite', text: 'Each blow from it chills you. A second blow while chilled freezes you for 2 seconds, and a frozen wizard cannot cast or release. Dodge or Shield its attacks.' },
     story: 'A towering giant of ice, slow and heavy. Fire melts it and stone cracks it. Frost and water do little.',
     attacks: [
       ['Ground slam', 'The ground freezes in a wide ring. Dodge or Shield. Lightning breaks it off.'], ['Ice shards', 'Three fan out, five when it is enraged. Surf washes them away.'],
@@ -55,6 +60,7 @@ export const BOSSES: Record<BossId, Boss> = {
   },
   roc: {
     id: 'roc', name: 'Storm roc', health: 220, glow: 0xffe45c,
+    mechanic: { name: 'Thunder marks', text: 'Every few seconds it marks a ring where each wizard stands. A bolt falls there 1.6 seconds later. Step out of the ring, or dodge as it lands.' },
     story: 'A giant bird of the thunderclouds, fast and hard to pin down. Wind and frost hurt it, and it shrugs off lightning.',
     attacks: [
       ['Lightning beam', 'A narrow, long bolt. A Shield blocks it, and wind, lightning or Surf stops it while it builds.'], ['Feather volley', 'Five fan out, seven when it is enraged. Surf washes them away.'],

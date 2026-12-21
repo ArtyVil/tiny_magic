@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import type { Attack } from '../src/game/golem';
+import { GOLEM_HEALTH, type Attack } from '../src/game/golem';
 import { createWorld, step, type Input, type World } from '../src/game/world';
 import type { SpellKind } from '../src/spells';
 
@@ -63,7 +63,7 @@ test('a rock turned around by wind hurts the golem', () => {
   const w = warning('throw');
   ready(w, 'wind');
   for (let t = 0; t < 4; t += 0.02) step(w, 0.02, { ...still, release: t >= 2 }, () => 0.99);
-  expect(w.golem!.hp).toBeLessThan(460);
+  expect(w.golem!.hp).toBeLessThan(GOLEM_HEALTH);
 });
 
 test('warnings last at least 1.5 seconds, even at half health', () => {

@@ -3,6 +3,7 @@ import { ahead } from '../game/combat';
 import type { GameEvent, World } from '../game/world';
 import type { BossId } from '../game/elements';
 import { BOSSES } from '../game/bosses';
+import { MARK_RADIUS, MARK_WARNING } from '../game/mechanics';
 import { GOLEM_BODY, WARNING, breathOf, slamRadius, type Rock } from '../game/golem';
 import { COLORS, boulder, flat, makeDragon, makeDummy, makeGolem, makeIsland, makeRoc, makeSky, makeTitan } from './models';
 import type { Quality } from './quality';
@@ -65,6 +66,16 @@ export class SceneView {
   };
   private readonly slamMark: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly chargeMark: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  /** The roc's thunder marks: a ring that fills in until the bolt falls, and the bolt itself. */
+  private readonly markViews = Array.from({ length: 8 }, () => {
+    const m = (geo: THREE.BufferGeometry, color: number, opacity: number) => new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
+    const group = new THREE.Group(), ring = m(new THREE.RingGeometry(MARK_RADIUS - 0.2, MARK_RADIUS, 40).rotateX(-Math.PI / 2), 0xffe45c, 0.9);
+    const fill = m(new THREE.CircleGeometry(MARK_RADIUS, 32).rotateX(-Math.PI / 2), 0xffe45c, 0.25), beam = m(new THREE.CylinderGeometry(0.5, 0.9, 18, 8, 1, true).translate(0, 9, 0), 0xfff7b0, 0.9);
+    ring.position.y = fill.position.y = 0.08;
+    group.add(ring, fill, beam);
+    group.visible = false;
+    return { group, fill, beam };
+  });
   private readonly place = new THREE.Object3D();
   private pose: Pose = structuredClone(STANDING);
   private trauma = 0;
@@ -104,7 +115,7 @@ export class SceneView {
     const fill = new THREE.DirectionalLight(0xc9b8ff, 1.1); // lights the side facing the player, away from the sunset
     fill.position.set(-6, 9, 14);
     this.scene.add(this.sky, makeIsland(), this.sun, fill, new THREE.HemisphereLight(0xb9a5e8, 0x6b5a66, 1.9),
-      this.golem.body, this.dragon.body, this.titan.body, this.roc.body, this.dummy, this.rocks, ...Object.values(this.shots), this.slamMark, this.chargeMark, this.breathMark, this.hellglow, this.spells.root);
+      this.golem.body, this.dragon.body, this.titan.body, this.roc.body, this.dummy, this.rocks, ...Object.values(this.shots), ...this.markViews.map(v => v.group), this.slamMark, this.chargeMark, this.breathMark, this.hellglow, this.spells.root);
     this.resize();
   }
 
@@ -206,6 +217,7 @@ export class SceneView {
       this.slamMark.material.color.setHex(glow);
       this.chargeMark.material.color.setHex(glow);
     }
+    this.drawMarks(g.marks ?? []);
     this.breathMark.visible = false;
     if (real && g.boss === 'dragon') { this.drawDragon(w, dt); return; }
     if (real && g.boss === 'roc') { this.drawRoc(w, dt); return; }
@@ -254,8 +266,9 @@ export class SceneView {
     held.visible = g.attack === 'throw' && g.state === 'warn' && warned > 0.25;
 
     // White when hit, blue while slowed, orange while burning.
-    skin.emissive.setHex(g.slowLeft > 0 ? 0x3f7fd0 : g.burnLeft > 0 ? 0xb04010 : 0xffffff);
-    skin.emissiveIntensity = Math.max(this.flinch * 0.7, g.slowLeft > 0 || g.burnLeft > 0 ? 0.45 : 0);
+    const cracked = g.boss === 'golem' && g.crackedLeft > 0; // the golem's stoneskin cracked open, glowing from inside
+    skin.emissive.setHex(cracked ? 0xff7a2a : g.slowLeft > 0 ? 0x3f7fd0 : g.burnLeft > 0 ? 0xb04010 : 0xffffff);
+    skin.emissiveIntensity = Math.max(this.flinch * 0.7, cracked ? 0.6 + Math.sin(this.clock * 8) * 0.2 : g.slowLeft > 0 || g.burnLeft > 0 ? 0.45 : 0);
     eyes.emissiveIntensity = w.phase === 'won' ? 0 : 1 + warned * 2;
 
     this.slamMark.visible = g.attack === 'slam' && g.state === 'warn';
@@ -274,6 +287,21 @@ export class SceneView {
       this.spells.flame(mouth.x, mouth.z, g.angle, dt, { colors: [0xbfeeff, 0xffffff], y: 3.2, spread: 0.9 });
     }
     skin.emissive.setHex(g.soakLeft > 0 && g.boss === 'titan' ? 0x2a7fc0 : skin.emissive.getHex());
+  }
+
+  /** The roc's marks. Each ring fills in as the bolt gets near, and the bolt flashes where it lands. */
+  private drawMarks(marks: { x: number; z: number; t: number }[]) {
+    this.markViews.forEach((v, i) => {
+      const m = marks[i];
+      v.group.visible = !!m;
+      if (!m) return;
+      v.group.position.set(m.x, 0, m.z);
+      const warned = Math.min(1, Math.max(0, 1 - m.t / MARK_WARNING)), struck = m.t <= 0;
+      v.fill.scale.setScalar(Math.max(0.05, warned));
+      v.fill.visible = !struck;
+      v.beam.visible = struck;
+      v.beam.material.opacity = struck ? Math.max(0, 1 + m.t * 3) : 0;
+    });
   }
 
   /** A flat fan on the ground, as wide and long as a boss's breath. */

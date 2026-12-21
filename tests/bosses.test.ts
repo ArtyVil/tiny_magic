@@ -115,6 +115,12 @@ function fight(boss: 'titan' | 'roc', seed: number) {
       dodge: false, release: w.staff.length > 0 && far < 13, releaseAll: false, chanting: w.time > nextCast - 2, drawing: false,
     };
     const nearRock = w.rocks.some(r => distance(r, w.player) < 3);
+    const mark = g.marks.find(m => distance(m, w.player) < 3.2 && m.t > 0);
+    if (mark) { // steps out of a marked ring, away from its middle
+      const away = Math.atan2(w.player.x - mark.x, mark.z - w.player.z);
+      input.moveX = Math.sin(away);
+      input.moveZ = -Math.cos(away);
+    }
     if (reacting && ((g.attack === 'slam' && g.state === 'warn' && g.timer < 0.12) || (g.attack === 'breath' && g.state === 'warn' && g.timer < 0.12)
       || (g.attack === 'charge' && g.state === 'attack' && far < 4.5) || nearRock)) input.dodge = w.time < dodgeAt;
     if (w.time >= nextCast) {

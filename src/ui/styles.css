@@ -175,6 +175,8 @@ a { color: var(--lamp); }
 .boss-card { border: 3px solid var(--spell); border-radius: 1.1rem 0.5rem 1.1rem 0.5rem; padding: 0.7rem 0.9rem; display: flex; flex-direction: column; gap: 0.3rem; line-height: 1.2; }
 .boss-card h3 { color: var(--spell); margin: 0; }
 .boss-card p { margin: 0; font-size: 0.92rem; }
+.boss-card .mechanic { padding: 0.35rem 0.5rem; border-left: 4px solid var(--spell); background: rgb(255 255 255 / 0.06); }
+.boss-card .mechanic b { color: var(--spell); }
 .boss-card .weak b { color: var(--lamp); }
 .boss-card .resists b { color: var(--lilac); }
 .boss-card .good { color: var(--moss); font-weight: 800; }

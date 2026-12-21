@@ -1,4 +1,5 @@
 import { ahead, angleTo, distance, hitPlayer, hurtGolem, standing, turnBetween } from './combat';
+import { crack, emptyMechanics, stepMechanics, type Mark } from './mechanics';
 import { STEAM_RADIUS } from './effects';
 import { BOSSES } from './bosses';
 import type { BossId } from './elements';
@@ -40,6 +41,8 @@ export interface Golem {
   soakLeft: number;
   /** Which boss this is, and whether the dragon has been driven into a rage. */
   boss: BossId; enraged: boolean;
+  /** Boss mechanics: seconds the golem's stoneskin stays cracked, the roc's marked spots and when it marks next. */
+  crackedLeft: number; marks: Mark[]; markIn: number;
   /** The attack it is walking up to make. */
   next: Attack | null;
   /** This attack goes wide, because steam hid its target. */
@@ -55,7 +58,7 @@ export function createGolem(dummy: boolean, wizards = 1, boss: BossId = 'golem')
   const hp = dummy ? DUMMY_HEALTH : healthFor(wizards, boss);
   return {
     x: 0, z: dummy ? -1 : -8, angle: Math.PI, hp, maxHp: hp, target: 1, hurtBy: 0, state: 'rest', attack: null, timer: 2,
-    speedScale: 1, slowLeft: 0, burnLeft: 0, burnPower: 0, sinceHit: 99, soakLeft: 0, boss, enraged: false, next: null, misses: false, passed: [], dummy,
+    speedScale: 1, slowLeft: 0, burnLeft: 0, burnPower: 0, sinceHit: 99, soakLeft: 0, boss, enraged: false, ...emptyMechanics(), next: null, misses: false, passed: [], dummy,
   };
 }
 
@@ -63,6 +66,7 @@ export function stepGolem(w: World, dt: number, random: () => number): void {
   const g = w.golem;
   if (!g) return;
   if (!g.dummy && g.state !== 'held') act(w, g, dt, random);
+  stepMechanics(w, g, dt);
   stepRocks(w, dt);
   if (!w.online) keepApart(w.player, g); // online, each wizard's own computer does this
 }
@@ -177,6 +181,7 @@ function stepRocks(w: World, dt: number) {
     rock.left -= dt;
     if (rock.friendly) {
       if (w.golem && distance(rock, w.golem) <= GOLEM_BODY + 0.5) {
+        crack(w); // a rock turned back splits the golem's stoneskin
         hurtGolem(w, DAMAGE, 'rock', false, rock.by);
         return false;
       }

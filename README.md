@@ -19,6 +19,15 @@ A changed spell takes the average of its two elements. Water casts **Surf**: a w
 
 Each boss has its own sky, look and attacks, and every one has a warning of at least 1.5 seconds. Every attack and its answer is listed under the Bosses tab of the spellbook, and the boss menu shows what each boss is weak to and whether the five you carry can hurt it. All of it comes from one table in `src/game/bosses.ts`.
 
+Each boss also has one mechanic of its own that changes how you fight it (all in `src/game/mechanics.ts`):
+
+| Boss | Mechanic |
+|---|---|
+| Stone golem | **Stoneskin**: takes 40% less from every hit. Turn one of its rocks back at it with Wind to crack the skin for 10 seconds (25% extra damage). |
+| Fire dragon | **Scorching heat**: burns anyone close, wider when enraged. Soaking it with Water puts the fire out. |
+| Frost titan | **Frostbite**: its blows chill you, and a second one while chilled freezes you for 2 seconds so you cannot cast. |
+| Storm roc | **Thunder marks**: rings appear where each wizard stands, and a bolt lands there 1.6 seconds later. Step out or dodge. |
+
 - **Fire dragon** (rears up on its hind legs): a cone of fire, fans of three fireballs (five when enraged), a tail sweep and a dive.
 - **Frost titan**: a ground slam, three ice shards, a wide frost blast and a slow, heavy charge.
 - **Storm roc**: a long, narrow lightning beam, five feathers, a wing gust and a fast dive.

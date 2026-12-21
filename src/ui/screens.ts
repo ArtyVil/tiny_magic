@@ -271,7 +271,7 @@ export class Screens {
     for (const boss of BOSS_LIST) {
       const table = AFFINITY[boss], rows = SPELLS.map(s => s.id).sort((a, b) => table[b] - table[a]);
       body.append(
-        el('h3', {}, BOSSES[boss].name), el('p', {}, BOSSES[boss].story),
+        el('h3', {}, BOSSES[boss].name), el('p', {}, BOSSES[boss].story), el('p', {}, el('b', {}, `${BOSSES[boss].mechanic.name}. `), BOSSES[boss].mechanic.text),
         el('ul', { class: 'affinity' }, ...rows.map(id => el('li', { class: `${table[id] > 1 ? 'weak' : table[id] < 1 ? 'strong' : ''}${mine.includes(id) ? '' : ' dim'}`, style: `--spell:${cssColor(id)}` },
           el('b', {}, nameOf(id)), el('span', {}, table[id] > 1 ? `Weak, ×${table[id]}` : table[id] < 1 ? `Resists, ×${table[id]}` : 'Normal, ×1')))),
         el('ul', { class: 'book' }, ...BOSSES[boss].attacks.map(([name, answer]) => el('li', { class: 'mix' }, el('span', {}, el('b', {}, name), el('small', {}, answer))))));
@@ -303,6 +303,7 @@ export class Screens {
       const weak = ids.filter(x => table[x] > 1), resists = ids.filter(x => table[x] < 1), ready = weak.filter(x => mine.includes(x));
       return el('li', { class: 'boss-card', 'data-testid': `boss-card-${id}`, style: `--spell:#${boss.glow.toString(16).padStart(6, '0')}` },
         el('h3', {}, boss.name), el('p', {}, boss.story),
+        el('p', { class: 'mechanic' }, el('b', {}, `${boss.mechanic.name}. `), boss.mechanic.text),
         el('p', { class: 'weak' }, el('b', {}, 'Weak to '), names(weak)), el('p', { class: 'resists' }, el('b', {}, 'Resists '), names(resists)),
         el('p', { class: ready.length ? 'good' : 'warn' }, ready.length ? `You carry ${names(ready)}, which hurts it.` : 'You carry none of its weaknesses. Change your five in the spellbook.'),
         el('small', {}, `${boss.health} health`),

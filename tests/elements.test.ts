@@ -1,4 +1,5 @@
-import { expect, test } from 'vitest';
+import { beforeEach, expect, test } from 'vitest';
+import { SKIN } from '../src/game/mechanics';
 import { scoreChant, type HeardWord } from '../src/casting/chant';
 import { hurtGolem } from '../src/game/combat';
 import { AFFINITY, multiplier } from '../src/game/elements';
@@ -6,6 +7,7 @@ import { release, stepEffects } from '../src/game/effects';
 import { createWorld, type World } from '../src/game/world';
 import { DEFAULT_LOADOUT, LOADOUT_SIZE, MIX_IDS, MIX_PAIRS, SPELLS, isLoadout, type SpellKind } from '../src/spells';
 
+beforeEach(() => { SKIN.armored = SKIN.cracked = 1; }); // stoneskin is covered in tests/mechanics.test.ts
 const words = (text: string): HeardWord[] => text.split(' ').map(word => ({ word, conf: 1 }));
 const lost = (w: World) => w.golem!.maxHp - w.golem!.hp;
 const hit = (w: World, kind: SpellKind, amount = 10) => { const before = w.golem!.hp; hurtGolem(w, amount, kind); return before - w.golem!.hp; };
