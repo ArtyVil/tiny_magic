@@ -33,7 +33,7 @@ export const BOSSES: Record<BossId, Boss> = {
     },
   },
   dragon: {
-    id: 'dragon', name: 'Fire dragon', health: 280, glow: 0xff5a14,
+    id: 'dragon', name: 'Fire dragon', health: 340, glow: 0xff5a14,
     mechanic: { name: 'Scorching heat', text: 'Anyone within a few steps of it burns, and it burns wider when enraged. Soak it with Water and the fire goes out for 5 seconds.' },
     story: 'A huge, angry dragon. Water and frost hurt it. Fire, which it breathes, barely scratches it.',
     attacks: [
@@ -59,7 +59,7 @@ export const BOSSES: Record<BossId, Boss> = {
     },
   },
   roc: {
-    id: 'roc', name: 'Storm roc', health: 220, glow: 0xffe45c,
+    id: 'roc', name: 'Storm roc', health: 260, glow: 0xffe45c,
     mechanic: { name: 'Thunder marks', text: 'Every few seconds it marks a ring where each wizard stands. A bolt falls there 1.6 seconds later. Step out of the ring, or dodge as it lands.' },
     story: 'A giant bird of the thunderclouds, fast and hard to pin down. Wind and frost hurt it, and it shrugs off lightning.',
     attacks: [

@@ -1,4 +1,4 @@
-import { SPELLS, mixOf, type SpellId, type SpellKind } from '../spells';
+import { SPELLS, mixOf, type MixId, type SpellId, type SpellKind } from '../spells';
 import { ahead, angleTo, distance, hurtGolem, interrupt, pushGolem, standing, turnBetween } from './combat';
 import { GOLEM_BODY } from './golem';
 import { ARENA_RADIUS, keepInside, type Player, type World } from './world';
@@ -31,10 +31,14 @@ const FIRE_SPEED = 16, EXPLOSION_SECONDS = 0.6, BURN_SECONDS = 3, BURN_DAMAGE = 
 /** A soaked boss is slowed this much longer. */
 const SOAKED_FROST = 1.5;
 const SLOW_SECONDS = 4, CASTING_RANGE = 14, DEFAULT_REACH = 8, AIM_HELP = Math.PI / 9;
-/** Wind's chip damage: it mostly shoves, but a boss weak to it feels it. */
-export const WIND_DAMAGE = 4;
+/** What each element does to a boss it is neither strong nor weak against. Fire also burns for a while, and a Shield only throws a little back. */
+export const DAMAGE = { fire: 12, storm: 13, water: 13, frost: 13, wind: 13 };
 /** Team combos: how long after one release another may join it, how near they must land, and the bonus for working together. */
-export const COMBO_WINDOW = 1.2, COMBO_RADIUS = 4.5, COMBO_BONUS = 1.25, COMBO_MAX_POWER = 1.5, COMBO_AIM = Math.PI / 6;
+export const COMBO_WINDOW = 1.2, COMBO_RADIUS = 4.5, COMBO_AIM = Math.PI / 6;
+/** How much stronger two spells are when they become one, whether from one wizard or two. */
+export const MERGE_BONUS = 1.5;
+/** A merged Blast goes off this far short of the boss, instead of right in front of the caster. */
+const BLAST_SHORT = 2;
 const STRIKES = 4, STRIKE_GAP = 0.8, SOAK_SECONDS = 5, SPOUT_SPEED = 3.5;
 const HAILSTONES = 6, HAIL_SECONDS = 2, WHIRL_SPEED = 4, TORNADO_SPEED = 4, HOLD_SECONDS = 1;
 const DUMMY_RECOVERS_AFTER = 2;
@@ -57,8 +61,17 @@ export function release(w: World, aim: number, spell = w.staff[0], p = w.player)
   w.recent = w.recent.filter(r => r !== partner);
   w.effects = w.effects.filter(e => e.id !== partner.effect);
   const kind = mixOf(partner.kind as SpellId, spell.kind as SpellId);
-  send(w, kind, Math.min(COMBO_MAX_POWER, ((partner.power + spell.power) / 2) * COMBO_BONUS), Math.max(partner.size, spell.size), aim, p);
+  merge(w, kind, partner, spell, aim, p);
   w.events.push({ type: 'combo', kind, by: p.id, with: partner.by });
+}
+
+type Part = { power: number; size: number };
+/** Sends out two spells as one mixed spell, stronger than their average. */
+export function merge(w: World, kind: MixId, a: Part, b: Part, aim: number, p: Player): void {
+  const effect = { kind, power: ((a.power + b.power) / 2) * MERGE_BONUS, size: Math.max(a.size, b.size) };
+  if (kind !== 'blast') { send(w, kind, effect.power, effect.size, aim, p); return; }
+  const to = target(w, aim, p), at = ahead(p, aim, Math.max(0, distance(p, to) - BLAST_SHORT));
+  begin(w, { ...effect, angle: aim, x: at.x, z: at.z, by: p.id });
 }
 
 /** Puts a spell where its kind goes: a long way off, in a wall ahead, or where the caster stands. */
@@ -68,6 +81,8 @@ function send(w: World, kind: SpellKind, power: number, size: number, aim: numbe
 }
 
 const ELEMENTS: ReadonlySet<SpellKind> = new Set(SPELLS.map(s => s.id));
+/** Whether this is one of the six elements, and not a mixed spell. */
+export const isElement = (kind: SpellKind) => ELEMENTS.has(kind);
 /** Where a single element lands: on the boss if it points roughly at it, and otherwise a fixed way ahead. */
 function landing(w: World, aim: number, p: Player): { x: number; z: number } {
   const g = w.golem;
@@ -97,11 +112,11 @@ function begin(w: World, e: NewEffect): Effect {
   const { power, size } = e;
   switch (e.kind) {
     case 'storm':
-      if (inLine(w, effect, 14 * size, 0.8 * size)) { hurtGolem(w, 10 * power, 'storm', false, e.by); interrupt(w); }
+      if (inLine(w, effect, 14 * size, 0.8 * size)) { hurtGolem(w, DAMAGE.storm * power, 'storm', false, e.by); interrupt(w); }
       break;
     case 'frost':
       if (inCone(w, effect, 9 * size, 40)) {
-        hurtGolem(w, 4 * power, 'frost', false, e.by);
+        hurtGolem(w, DAMAGE.frost * power, 'frost', false, e.by);
         slow(w, SLOW_SECONDS * power * (w.golem!.soakLeft > 0 ? SOAKED_FROST : 1));
         if (w.golem!.attack === 'charge') interrupt(w);
       }
@@ -109,7 +124,7 @@ function begin(w: World, e: NewEffect): Effect {
     case 'wind':
       if (inCone(w, effect, 8 * size, 60)) {
         if (w.golem!.attack === 'throw' && w.golem!.state === 'warn') interrupt(w);
-        hurtGolem(w, WIND_DAMAGE * power, 'wind', false, e.by);
+        hurtGolem(w, DAMAGE.wind * power, 'wind', false, e.by);
         pushGolem(w, effect, 5 * power);
       }
       break;
@@ -160,7 +175,7 @@ function explode(w: World, e: Effect) {
   e.life = EXPLOSION_SECONDS;
   w.events.push({ type: 'explode', kind: 'fire', x: e.x, z: e.z });
   if (toGolem(w, e) > EXPLOSION * e.size) return;
-  hurtGolem(w, 14 * e.power, 'fire', false, e.by);
+  hurtGolem(w, DAMAGE.fire * e.power, 'fire', false, e.by);
   if (w.golem!.soakLeft > 0) return; // too wet to catch fire
   w.golem!.burnLeft = BURN_SECONDS * e.power;
   w.golem!.burnPower = BURN_DAMAGE;
@@ -245,7 +260,7 @@ function move(w: World, e: Effect, before: number, dt: number) {
       });
       if (g && !e.stage && inWave(g, GOLEM_BODY)) {
         e.stage = 1;
-        hurtGolem(w, 10 * e.power, 'water', false, e.by);
+        hurtGolem(w, DAMAGE.water * e.power, 'water', false, e.by);
         soak(w, SOAK_SECONDS * e.power);
         pushGolem(w, e, 3 * e.power);
         if (g.attack === 'breath' && g.state === 'warn') interrupt(w); // the wave puts out the fire in its throat
@@ -256,14 +271,14 @@ function move(w: World, e: Effect, before: number, dt: number) {
       if (e.stage || e.age < GEYSER_DELAY) break;
       e.stage = 1;
       w.events.push({ type: 'explode', kind: 'geyser', x: e.x, z: e.z });
-      if (toGolem(w, e) <= GEYSER_RADIUS * e.size) { hurtGolem(w, 18 * e.power, 'geyser', false, e.by); soak(w, SOAK_SECONDS * e.power); }
+      if (toGolem(w, e) <= GEYSER_RADIUS * e.size) { hurtGolem(w, 24 * e.power, 'geyser', false, e.by); soak(w, SOAK_SECONDS * e.power); }
       break;
     case 'glacier':
       if (e.stage || e.age < GLACIER_DELAY) break;
       e.stage = 1;
       w.events.push({ type: 'explode', kind: 'glacier', x: e.x, z: e.z });
       if (g && toGolem(w, e) <= GLACIER_RADIUS * e.size) {
-        hurtGolem(w, 6 * e.power, 'glacier', false, e.by);
+        hurtGolem(w, 18 * e.power, 'glacier', false, e.by);
         if (!g.dummy) { interrupt(w); Object.assign(g, { state: 'held', attack: null, timer: HOLD_SECONDS * 1.5 * e.power }); }
       }
       break;
@@ -286,7 +301,7 @@ function move(w: World, e: Effect, before: number, dt: number) {
       while (e.stage < STRIKES && e.age >= (e.stage + 1) * STRIKE_GAP) {
         e.stage++;
         w.events.push({ type: 'explode', kind: 'thunderstorm', x: e.x, z: e.z });
-        if (toGolem(w, e) <= STORM_RADIUS * e.size) hurtGolem(w, 6 * e.power, 'thunderstorm', false, e.by);
+        if (toGolem(w, e) <= STORM_RADIUS * e.size) hurtGolem(w, 5 * e.power, 'thunderstorm', false, e.by);
       }
       break;
     case 'tornado': {

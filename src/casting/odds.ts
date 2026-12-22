@@ -19,6 +19,9 @@ export function oddsFor(quality: number, mixed: boolean): Odds {
     : { work: good, weak: (1 - good) * 0.7, fizzle: (1 - good) * 0.3 };
 }
 
+/** How hard a cast of this accuracy hits: 1 at 80%, up to a quarter more when perfect, and never less than 0.75. */
+export const accuracyPower = (quality: number) => between(Math.min(1, Math.max(0.6, quality)), 0.6, 1, 0.75, 1.25);
+
 /** Picks an outcome. `random` is in [0, 1). */
 export function roll(odds: Odds, random: number): Outcome {
   const entries = Object.entries(odds) as [Outcome, number][];

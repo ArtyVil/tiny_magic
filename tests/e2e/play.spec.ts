@@ -141,7 +141,7 @@ test('two spells are held, shown, and released one by one or together', async ({
   await castTwo();
   await expect(slots.nth(0)).toContainText('Fireball');
   await expect(slots.nth(1)).toContainText('Frost');
-  await expect(page.getByText('Space to release both')).toBeVisible();
+  await expect(page.getByText('Space to merge them into Steam cloud')).toBeVisible();
   await page.mouse.click(640, 360);
   await expect.poll(held).toEqual(['frost']);
   await expect(slots.nth(0)).toContainText('Frost');
@@ -151,5 +151,6 @@ test('two spells are held, shown, and released one by one or together', async ({
   await castTwo();
   await page.keyboard.press('Space');
   await expect.poll(held).toEqual([]);
-  expect((await world(page)).player.castPause).toBeGreaterThan(3); // two recharges, so two spells went out
+  expect((await world(page)).player.castPause).toBeGreaterThan(2.5); // two recharges, so both spells went into it
+  await expect(page.getByTestId('cast')).toContainText('Steam cloud');
 });

@@ -10,7 +10,7 @@ export const DRAGON_HEALTH = BOSSES.dragon.health;
 /** The practice dummy has far more, so it takes a long time to wear down while you try spells. */
 export const DUMMY_HEALTH = 999;
 /** Extra health for each wizard after the first. */
-const HEALTH_EACH = 0.7;
+const HEALTH_EACH = 0.9;
 /** How much faster it gets over an attack for each wizard after the first. It only ever goes for one at a time. */
 const REST_LESS = 0.8;
 export const healthFor = (wizards: number, boss: BossId = 'golem') => BOSSES[boss].health * (1 + HEALTH_EACH * (wizards - 1));

@@ -236,7 +236,7 @@ test('the team picks the dragon in the lobby, which clears everyone’s ready an
   b.say({ t: 'ready', on: true });
   pass(room, 3.1, a, b);
   expect(a.state.w).toMatchObject({ phase: 'fight' });
-  expect(a.state.w.golem).toMatchObject({ dummy: false, boss: 'dragon', maxHp: 280 * 1.7 });
+  expect(a.state.w.golem).toMatchObject({ dummy: false, boss: 'dragon', maxHp: 340 * 1.9 });
 });
 
 test('a boss that does not exist, or a pick in the middle of a fight, changes nothing', () => {

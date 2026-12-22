@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { COMBO_BONUS, COMBO_WINDOW, release } from '../src/game/effects';
+import { COMBO_WINDOW, MERGE_BONUS, release } from '../src/game/effects';
 import { createTeamWorld, stepTeam, type Act, type World } from '../src/game/world';
 import { SPELLS, MIX_PAIRS, type SpellKind } from '../src/spells';
 
@@ -42,7 +42,7 @@ test('a combo is stronger than either spell alone, and the order does not matter
   cast(w, 1, 'water', 0.8);
   cast(w, 0, 'fire', 1);
   expect(w.effects[0].kind).toBe('geyser');
-  expect(w.effects[0].power).toBeCloseTo(0.9 * COMBO_BONUS);
+  expect(w.effects[0].power).toBeCloseTo(0.9 * MERGE_BONUS);
 });
 
 test('a combo needs two different wizards, two different elements and a short wait', () => {

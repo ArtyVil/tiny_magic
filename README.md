@@ -34,9 +34,11 @@ Each boss also has one mechanic of its own that changes how you fight it (all in
 
 Lightning, wind or Surf stops any breath while it builds. A boss becomes enraged at half health.
 
-Every element does something to every boss. Wind chips for 4 and a Shield throws 5 back each time it blocks an attack, both scaled by the boss's weakness, so a boss that is weak to wind or stone really is. Changed spells average their two elements.
+Every element does something to every boss. Against a boss that is neither weak nor resistant, Lightning, Water, Frost and Wind do 13 and Fireball 12 plus 6 from burning. A Shield throws 5 back each time it blocks an attack. All are scaled by the boss's weakness, so a boss that is weak to wind or stone really is. Changed spells average their two elements.
 
-**Team combos.** With friends, if two wizards release different single elements at the boss within about 1.2 seconds of each other, they merge into the changed spell of those two elements (fire and water make a geyser, storm and water a thunderstorm, and so on, all fifteen pairs) with 25% more power than the two average. Neither wizard needs to carry both elements, and the game says who made it.
+**Merging.** Hold two different elements and press Space to merge them into the changed spell of those two, with 50% more power than their average. It costs both recharges. Left click still releases them one at a time.
+
+**Team combos.** With friends, if two wizards release different single elements at the boss within about 1.2 seconds of each other, they merge into the changed spell of those two elements (fire and water make a geyser, storm and water a thunderstorm, and so on, all fifteen pairs) with 50% more power than the two average. Neither wizard needs to carry both elements, and the game says who made it.
 
 ## Run it
 
@@ -54,7 +56,7 @@ npm run dev
 
 Two to four wizards fight a boss together (pick who in the lobby; changing it clears everyone's ready). Choose **Play with friends**, start a game, and send the 4-letter code or the link. The fight starts when everyone is ready.
 
-- The boss has 70% more health for each extra wizard, rests less between attacks, and goes for whoever hurt it last.
+- The boss has 90% more health for each extra wizard, rests less between attacks, and goes for whoever hurt it last.
 - A wizard at 0 health falls. Stand beside them for 3 seconds to help them up. The team loses when everyone is down.
 - Time doesn't slow while you draw, and menus don't pause the fight.
 - If someone loses their connection, their place is kept for 30 seconds.
@@ -71,7 +73,7 @@ This needs the match server. To try it on one computer, run `npm run server` bes
 | Chant | Hold E and speak, then let go |
 | Draw a rune | Hold the right mouse button, draw one line, let go |
 | Release the first held spell | Left click |
-| Release both held spells at once | Space |
+| Merge both held spells (or release both, if they can't merge) | Space |
 | Spellbook, pause | Tab, Esc |
 
 ## How casting works
@@ -83,7 +85,11 @@ This needs the match server. To try it on one computer, run `npm run server` bes
 | Words swapped from another spell | The two spells may mix into a different one |
 | Nothing clear was heard or drawn | Free retry |
 
-The staff holds two spells for 12 seconds each, and a third cast replaces the oldest. Every spell released adds 2.5 seconds of recharge, so two at once cost 5 seconds. The odds are in `src/casting/odds.ts`, the recharge is `RECHARGE` and the number of held spells is `STAFF_SLOTS` in `src/game/world.ts`, and the golem is in `src/game/golem.ts`.
+The staff holds two spells for 12 seconds each, and a third cast replaces the oldest. Every spell released adds 2.5 seconds of recharge, so two at once cost 5 seconds.
+
+A cleaner cast also hits harder: 100% accuracy hits 25% harder than 80%, and 60% or less hits 25% softer. Each cast of 90% or more in a row takes 0.4 seconds off every recharge, up to three casts. A weak cast, a fizzle or a misfire ends the streak, and a free retry doesn't.
+
+The odds and strength are in `src/casting/odds.ts`, the recharge is `RECHARGE` and the number of held spells is `STAFF_SLOTS` in `src/game/world.ts`, and the golem is in `src/game/golem.ts`.
 
 ## Privacy
 

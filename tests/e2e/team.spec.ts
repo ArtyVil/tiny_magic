@@ -43,7 +43,7 @@ test('wrong codes, full games and started fights are explained', async ({ browse
   await late.page.getByRole('button', { name: 'Join', exact: true }).click();
   await expect(late.page.getByText('already has four wizards')).toBeVisible();
   await startFight(pages);
-  expect((await world(pages[3])).golem.maxHp).toBe(868);
+  expect((await world(pages[3])).golem.maxHp).toBe(1036);
   await late.page.getByRole('button', { name: 'Join', exact: true }).click();
   await expect(late.page.getByText('already started')).toBeVisible();
   expect(all.flatMap(c => c.problems)).toEqual([]);

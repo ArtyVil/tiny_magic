@@ -18,7 +18,7 @@ function run(w: World, seconds: number, input: Partial<Input> = {}) {
 test('a good cast waits on the staff for 12 seconds', () => {
   const w = createWorld('practice');
   expect(cast(w, score(1), never)).toMatchObject({ outcome: 'work', kind: 'fire' });
-  expect(w.staff[0]).toMatchObject({ kind: 'fire', power: 1, size: 1, great: false, readyIn: 0, left: 12 });
+  expect(w.staff[0]).toMatchObject({ kind: 'fire', power: 1.25, size: 1, great: false, readyIn: 0, left: 12 });
   run(w, 11.9);
   expect(w.staff).not.toEqual([]);
   expect(run(w, 0.2)).toContain('expired');
@@ -37,7 +37,7 @@ test('a click releases the ready spell once', () => {
 test('a great spell is 50% stronger and larger but needs one more second', () => {
   const w = createWorld('practice');
   cast(w, score(1, { great: true }), never);
-  expect(w.staff[0]).toMatchObject({ power: 1.5, size: 1.5, readyIn: 1, left: 12 });
+  expect(w.staff[0]).toMatchObject({ power: 1.25 * 1.5, size: 1.5, readyIn: 1, left: 12 });
   run(w, 0.9, { release: true });
   expect(w.staff).not.toEqual([]);
   run(w, 0.2, { release: true });
@@ -46,8 +46,8 @@ test('a great spell is 50% stronger and larger but needs one more second', () =>
 
 test('a weak cast has half power', () => {
   const w = createWorld('practice');
-  expect(cast(w, score(0.75), () => 0.8).outcome).toBe('weak');
-  expect(w.staff[0]).toMatchObject({ kind: 'fire', power: 0.5, size: 1 });
+  expect(cast(w, score(0.8), () => 0.9).outcome).toBe('weak');
+  expect(w.staff[0]).toMatchObject({ kind: 'fire', power: 0.5, size: 1, weak: true });
 });
 
 test('a changed cast becomes the mixed spell and is discovered once', () => {
@@ -186,11 +186,11 @@ test('the staff holds two spells, and clicks release them in the order they were
   expect(w.effects.map(e => e.kind)).toEqual(['fire', 'frost']);
 });
 
-test('both spells can be released at the same moment', () => {
+test('both spells released at the same moment become one', () => {
   const w = two();
-  expect(run(w, 0.02, { releaseAll: true }).filter(t => t === 'release')).toHaveLength(2);
+  expect(run(w, 0.02, { releaseAll: true }).filter(t => t === 'release')).toHaveLength(1);
   expect(held(w)).toEqual([]);
-  expect(w.effects.map(e => e.kind)).toEqual(['fire', 'frost']);
+  expect(w.effects.map(e => e.kind)).toEqual(['steam']);
 });
 
 test('releasing both with one spell held just releases that one', () => {
@@ -202,6 +202,7 @@ test('releasing both with one spell held just releases that one', () => {
 
 test('each release adds its own recharge, so two at once cost the same as two in a row', () => {
   const both = two(), inTurn = two();
+  both.player.streak = inTurn.player.streak = 0;
   run(both, 0.02, { releaseAll: true });
   run(inTurn, 0.02, { release: true });
   run(inTurn, 0.02, { release: true });

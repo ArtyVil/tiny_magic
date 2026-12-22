@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from 'vitest';
 import { AFFINITY } from '../src/game/elements';
 import { SKIN } from '../src/game/mechanics';
 import { blocked, hitPlayer, hurtGolem } from '../src/game/combat';
-import { release, stepEffects } from '../src/game/effects';
+import { DAMAGE, release, stepEffects } from '../src/game/effects';
 import { DUMMY_HEALTH, GOLEM_HEALTH } from '../src/game/golem';
 import { createWorld, type World } from '../src/game/world';
 import type { SpellKind } from '../src/spells';
@@ -38,10 +38,10 @@ test('fire flies out, explodes, then burns', () => {
   run(w, 0.2);
   expect(lost(w)).toBe(0);
   run(w, 0.4);
-  expect(lost(w)).toBeGreaterThanOrEqual(14);
-  expect(lost(w)).toBeLessThan(15);
+  expect(lost(w)).toBeGreaterThanOrEqual(DAMAGE.fire);
+  expect(lost(w)).toBeLessThan(DAMAGE.fire + 1);
   run(w, 4);
-  expect(lost(w)).toBeCloseTo(20, 0);
+  expect(lost(w)).toBeCloseTo(DAMAGE.fire + 6, 0);
 });
 
 test('stone blocks from the front only, for 5 seconds, and follows where the player looks', () => {
@@ -79,7 +79,7 @@ test('frost slows for 4 seconds and stops a charge', () => {
   const w = arena(5);
   Object.assign(w.golem!, { state: 'attack', attack: 'charge', timer: 1 });
   run(use(w, 'frost'), 0.1);
-  expect(lost(w)).toBe(4);
+  expect(lost(w)).toBe(DAMAGE.frost);
   expect(w.golem).toMatchObject({ speedScale: 0.5, attack: null });
   run(w, 3.8);
   expect(w.golem!.speedScale).toBe(0.5);
@@ -91,7 +91,7 @@ test('storm hits at once and interrupts a warning', () => {
   const w = arena(12);
   Object.assign(w.golem!, { state: 'warn', attack: 'slam', timer: 1 });
   use(w, 'storm');
-  expect(lost(w)).toBe(10);
+  expect(lost(w)).toBe(DAMAGE.storm);
   expect(w.golem).toMatchObject({ state: 'rest', attack: null });
   expect(types(w)).toContain('interrupted');
 });
@@ -182,8 +182,8 @@ test.each(['frost', 'storm', 'blast', 'lavawall', 'blizzard', 'hail', 'rocks', '
   });
 
 test('half power halves damage, duration and push', () => {
-  expect(lost(use(arena(4), 'storm', { power: 0.5 }))).toBe(5);
-  expect(lost(run(use(arena(4), 'fire', { power: 0.5 }), 5))).toBeCloseTo(10);
+  expect(lost(use(arena(4), 'storm', { power: 0.5 }))).toBe(DAMAGE.storm / 2);
+  expect(lost(run(use(arena(4), 'fire', { power: 0.5 }), 5))).toBeCloseTo((DAMAGE.fire + 6) / 2);
   expect(blocked(run(use(arena(), 'stone', { power: 0.5 }), 2.6), { x: 0, z: 0 })).toBe(false);
   expect(away(run(use(arena(4), 'wind', { power: 0.5 }), 1))).toBeCloseTo(6.5, 0);
 });

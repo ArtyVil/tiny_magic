@@ -1,7 +1,7 @@
 import type { CastScore } from '../casting/chant';
-import { oddsFor, roll, type Odds, type Outcome } from '../casting/odds';
-import type { MixId, SpellKind } from '../spells';
-import { misfire, release, stepEffects, type Effect } from './effects';
+import { accuracyPower, oddsFor, roll, type Odds, type Outcome } from '../casting/odds';
+import { mixOf, type MixId, type SpellId, type SpellKind } from '../spells';
+import { isElement, merge, misfire, release, stepEffects, type Effect } from './effects';
 import { checkLost, distance, standing, stepBlows } from './combat';
 import type { BossId } from './elements';
 import { createGolem, healthFor, stepGolem, type Golem, type Rock } from './golem';
@@ -15,6 +15,10 @@ const WALK_SPEED = 5, CHANT_SPEED = 0.6, DRAW_TIME_SCALE = 0.3;
 const DODGE_DISTANCE = 4, DODGE_SECONDS = 0.25, DODGE_WAIT = 1.2;
 /** Keeps drawing, which slows time, from being far faster than speaking. */
 const RECHARGE = 2.5;
+/** A streak of accurate casts takes this much off each recharge, for up to this many casts. */
+const STREAK_SAVES = 0.4, STREAK_ACCURACY = 0.9;
+export const LONGEST_STREAK = 3;
+export const rechargeFor = (streak: number) => RECHARGE - STREAK_SAVES * Math.min(streak, LONGEST_STREAK);
 const FIZZLE_PAUSE = 1, GREAT = 1.5, GREAT_DELAY = 1, WEAK = 0.5, MISFIRE = 0.25, MISFIRE_HURT = 5;
 const LONGEST_FRAME = 0.1;
 /** Bringing a fallen friend back: how close, how long, and the health they get. */
@@ -22,7 +26,7 @@ export const HELP_RANGE = 1.8;
 const HELP_SECONDS = 3, HELPED_HEALTH = 40;
 
 export type { Effect, Golem, Rock };
-export interface ReadySpell { kind: SpellKind; power: number; size: number; great: boolean; readyIn: number; left: number }
+export interface ReadySpell { kind: SpellKind; power: number; size: number; great: boolean; /** Came out weak. */ weak?: boolean; readyIn: number; left: number }
 export interface CastResult { score: CastScore; odds: Odds | null; outcome: Outcome | null; kind: SpellKind | null; /** The held spell that made room for this one. */ replaced: SpellKind | null }
 /** moveZ 1 is forward and moveX 1 is right, seen from the player. `aim` 0 looks along -z and grows clockwise. */
 export interface Input { moveX: number; moveZ: number; aim: number; dodge: boolean; /** Releases the spell held longest. */ release: boolean; /** Releases every held spell at once. */ releaseAll: boolean; chanting: boolean; drawing: boolean }
@@ -36,6 +40,8 @@ export interface Player extends Who {
   dodge: { x: number; z: number; left: number }; dodgeWait: number;
   /** Spells held on the staff, oldest first. */
   staff: ReadySpell[];
+  /** Accurate casts in a row, up to LONGEST_STREAK. Each makes the staff recharge faster. */
+  streak: number;
   stats: Stats;
   /** Has fallen, and how far a friend has got with helping them up, from 0 to 1. */
   down: boolean; help: number;
@@ -86,7 +92,7 @@ function newWorld(phase: 'practice' | 'fight', players: Player[], online: boolea
 export function newPlayer({ id, slot, name }: Who): Player {
   return {
     id, slot, name, x: [0, 2.6, -2.6, 5.2][slot], z: 7, aim: 0, hp: PLAYER_HEALTH, castPause: 0, dodge: { x: 0, z: 0, left: 0 }, dodgeWait: 0,
-    staff: [], stats: { casts: 0, qualitySum: 0, retriesInRow: 0, found: [] }, down: false, help: 0, away: false, chill: 0, frozen: 0, heat: 0,
+    staff: [], streak: 0, stats: { casts: 0, qualitySum: 0, retriesInRow: 0, found: [] }, down: false, help: 0, away: false, chill: 0, frozen: 0, heat: 0,
   };
 }
 
@@ -117,6 +123,8 @@ export function cast(w: World, score: CastScore, random: () => number, p = w.pla
   const odds = oddsFor(score.quality, score.mix !== null), outcome = roll(odds, random());
   const kind = score.mix ?? score.spell;
   let replaced: SpellKind | null = null;
+  if (outcome === 'work' || outcome === 'altered') { if (score.quality >= STREAK_ACCURACY) p.streak = Math.min(LONGEST_STREAK, p.streak + 1); }
+  else p.streak = 0;
   if (outcome === 'fizzle') p.castPause = FIZZLE_PAUSE;
   else if (outcome === 'misfire') {
     misfire(w, kind, MISFIRE, p);
@@ -125,13 +133,17 @@ export function cast(w: World, score: CastScore, random: () => number, p = w.pla
     const great = score.great ? GREAT : 1;
     if (p.staff.length === STAFF_SLOTS) replaced = p.staff.shift()!.kind;
     p.staff.push({
-      kind, great: score.great, size: great, power: great * (outcome === 'weak' ? WEAK : 1),
+      kind, great: score.great, size: great, weak: outcome === 'weak', power: great * accuracyPower(score.quality) * (outcome === 'weak' ? WEAK : 1),
       readyIn: score.great ? GREAT_DELAY : 0, left: READY_SECONDS,
     });
-    if (outcome === 'altered' && !p.stats.found.includes(score.mix!)) p.stats.found.push(score.mix!);
+    if (outcome === 'altered') discover(p, score.mix!);
   }
   if (w.online) w.events.push({ type: 'cast', who: p.id, outcome, kind });
   return { score, odds, outcome, kind, replaced };
+}
+
+function discover(p: Player, mix: MixId) {
+  if (!p.stats.found.includes(mix)) p.stats.found.push(mix);
 }
 
 export function step(w: World, realSeconds: number, input: Input, random: () => number): GameEvent[] {
@@ -213,11 +225,18 @@ function stepStaff(w: World, p: Player, dt: number, act?: Act) {
   p.castPause = Math.max(0, p.castPause - dt);
   const waiting = p.frozen > 0 ? [] : p.staff.filter(s => s.readyIn <= 0); // a frozen wizard cannot release
   const going = act?.releaseAll ? waiting : act?.release ? waiting.slice(0, 1) : [];
-  for (const spell of going) {
+  const [a, b] = going;
+  if (b && a.kind !== b.kind && isElement(a.kind) && isElement(b.kind)) { // two different elements let go together become one mixed spell
+    const kind = mixOf(a.kind as SpellId, b.kind as SpellId);
+    p.staff = p.staff.filter(s => s !== a && s !== b);
+    w.events.push({ type: 'release', kind, who: p.id }, { type: 'merge', kind, who: p.id });
+    merge(w, kind, a, b, act!.aim, p);
+    discover(p, kind);
+  } else for (const spell of going) {
     w.events.push({ type: 'release', kind: spell.kind, who: p.id });
     release(w, act!.aim, spell, p);
-    p.castPause += RECHARGE; // each spell costs its own recharge, however they are released
   }
+  p.castPause += going.length * rechargeFor(p.streak); // each spell costs its own recharge, however they are released
   for (const spell of p.staff) {
     if (spell.readyIn > 0) spell.readyIn = Math.max(0, spell.readyIn - dt);
     else if ((spell.left -= dt) <= 0) w.events.push({ type: 'expired', kind: spell.kind, who: p.id });

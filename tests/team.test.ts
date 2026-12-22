@@ -25,7 +25,7 @@ function place(w: World, ...spots: [number, number][]) {
   Object.assign(w.golem!, { x: 0, z: 0 });
 }
 
-test.each([[1, 1], [2, 1.7], [3, 2.4], [4, 3.1]])('with %i wizards the golem has %f times the health', (n, times) => {
+test.each([[1, 1], [2, 1.9], [3, 2.8], [4, 3.7]])('with %i wizards the golem has %f times the health', (n, times) => {
   const g = team(n).golem!;
   expect(g.hp).toBeCloseTo(GOLEM_HEALTH * times);
   expect(g.maxHp).toBe(g.hp);
@@ -222,8 +222,8 @@ test('when someone leaves, the golem keeps the same share of its smaller health'
   w.golem!.target = 3;
   removePlayer(w, 3);
   expect(w.players.map(q => q.id)).toEqual([1, 2]);
-  expect(w.golem!.maxHp).toBeCloseTo(GOLEM_HEALTH * 1.7);
-  expect(w.golem!.hp).toBeCloseTo((GOLEM_HEALTH * 1.7) / 2);
+  expect(w.golem!.maxHp).toBeCloseTo(GOLEM_HEALTH * 1.9);
+  expect(w.golem!.hp).toBeCloseTo((GOLEM_HEALTH * 1.9) / 2);
   run(w, 1, new Map(), false); // its target is gone, and nothing breaks
 });
 

@@ -2,12 +2,13 @@ import { mode } from './touch';
 import { BOSSES } from '../game/bosses';
 import type { BossId } from '../game/elements';
 import type { CastScore, RetryReason } from '../casting/chant';
-import type { Outcome } from '../casting/odds';
+import { accuracyPower, type Outcome } from '../casting/odds';
 import type { Point } from '../casting/rune';
 import { distance, standing } from '../game/combat';
 import { GOLEM_HEALTH } from '../game/golem';
-import { HELP_RANGE, PLAYER_HEALTH, READY_SECONDS, STAFF_SLOTS, type CastResult, type GameEvent, type World } from '../game/world';
-import { DEFAULT_LOADOUT, SPELLS, nameOf, type SpellId, type SpellKind } from '../spells';
+import { isElement } from '../game/effects';
+import { HELP_RANGE, LONGEST_STREAK, PLAYER_HEALTH, READY_SECONDS, STAFF_SLOTS, type CastResult, type GameEvent, type World } from '../game/world';
+import { DEFAULT_LOADOUT, SPELLS, mixOf, nameOf, type SpellId, type SpellKind } from '../spells';
 import { cssColor } from '../view/spell-colors';
 import { el, runeIcon } from './dom';
 import { TeamHud, type Team } from './team-hud';
@@ -40,6 +41,18 @@ function outcomeText({ outcome, kind, score }: CastResult): string {
   }
 }
 
+/** What releasing both held spells would make, or null if they would stay two spells. */
+function mergeOf(w: World): SpellKind | null {
+  const [a, b] = w.staff;
+  if (!a || !b || a.readyIn > 0 || b.readyIn > 0 || a.kind === b.kind || !isElement(a.kind) || !isElement(b.kind)) return null;
+  return mixOf(a.kind as SpellId, b.kind as SpellId);
+}
+/** How much harder or softer a cast of this accuracy hits, in words. */
+function strength(quality: number): string {
+  const change = Math.round((accuracyPower(quality) - 1) * 100);
+  return change ? `Hits ${Math.abs(change)}% ${change > 0 ? 'harder' : 'softer'}` : '';
+}
+
 /** Everything shown over the arena while playing. */
 export class Hud {
   readonly root = el('div');
@@ -67,7 +80,10 @@ export class Hud {
     return { name, left, time, root: el('div', { class: 'slot', 'data-testid': 'slot' }, name, left, el('div', { class: 'time' }, time)) };
   });
   private readonly readyHint = el('p');
-  private readonly ready = el('div', { class: 'hud hud-ready', 'data-hud': 'ready' }, ...this.slots.map(s => s.root), this.readyHint);
+  /** Fills up with each accurate cast in a row. */
+  private readonly streakText = el('span');
+  private readonly streak = el('div', { class: 'streak', 'data-testid': 'streak' }, this.streakText, ...Array.from({ length: LONGEST_STREAK }, () => el('i')));
+  private readonly ready = el('div', { class: 'hud hud-ready', 'data-hud': 'ready' }, this.streak, ...this.slots.map(s => s.root), this.readyHint);
   private readonly cast = el('div', { class: 'hud hud-cast', 'data-hud': 'cast', 'data-testid': 'cast', role: 'status' });
   private readonly lessons = el('ul');
   private readonly lessonHint = el('p');
@@ -162,6 +178,7 @@ export class Hud {
       if (e.type === 'cracked') this.note('Its stoneskin cracks! Hit it now');
       if (e.type === 'marked') this.note('Thunder marks! Step out of the rings');
       if (e.who !== undefined && e.who !== w.me) continue; // it happened to a friend
+      if (e.type === 'merge') this.note(`Your spells merge into ${nameOf(e.kind as SpellKind)}`);
       if (e.type === 'chilled') this.note('Chilled. One more blow freezes you');
       if (e.type === 'frozen') this.note('Frozen! You cannot cast for 2 seconds');
       if (e.type === 'player-hit') this.flashLeft = 1;
@@ -212,6 +229,7 @@ export class Hud {
     const spoken = score.hits.length > 0, missed = spell.chant.filter((_, i) => spoken && !score.hits[i]);
     const details = [
       `Accuracy ${percent(score.quality)}`,
+      outcome === 'work' || outcome === 'altered' ? strength(score.quality) : '',
       missed.length ? `Missed ${quoted(missed)}` : '',
       score.swapped.length ? `Heard ${quoted(score.swapped)} instead` : '',
       !spoken && score.mix ? 'Halfway between two runes' : '',
@@ -241,10 +259,14 @@ export class Hud {
       const s = w.staff[i];
       root.classList.toggle('empty', !s);
       root.style.setProperty('--spell', s ? cssColor(s.kind) : 'transparent');
-      set(name, s ? `${s.power < 1 ? 'Weak ' : s.great ? 'Great ' : ''}${nameOf(s.kind)}` : 'Empty');
+      set(name, s ? `${s.weak ? 'Weak ' : s.great ? 'Great ' : ''}${nameOf(s.kind)}` : 'Empty');
       set(left, !s ? '' : s.readyIn > 0 ? 'Gathering' : `${Math.ceil(s.left)} s`);
       time.style.transform = `scaleX(${s ? (s.readyIn > 0 ? 1 - s.readyIn : s.left / READY_SECONDS) : 0})`;
     });
+    const run = w.player.streak;
+    this.streak.hidden = !run;
+    set(this.streakText, run >= LONGEST_STREAK ? 'Fastest recharge' : 'Faster recharge');
+    [...this.streak.querySelectorAll('i')].forEach((pip, i) => pip.classList.toggle('on', i < run));
     set(this.readyHint, this.hint(w, waiting));
   }
 
@@ -254,7 +276,10 @@ export class Hud {
     if (near && standing(w.player)) return `Stay close to ${near.name}`;
     if (waiting && recharging) return `${waiting.mix ? 'Changed spell' : nameOf(waiting.spell)} is next, when the staff has recharged`;
     const tap = mode.touch;
-    if (w.staff.length > 1) return tap ? 'Tap Cast to release the top one, Both to release both' : 'Click to release the top one, Space to release both';
+    if (w.staff.length > 1) {
+      const mix = mergeOf(w), what = mix ? `merge them into ${nameOf(mix)}` : 'release both';
+      return tap ? `Tap Cast to release the top one, Both to ${what}` : `Click to release the top one, Space to ${what}`;
+    }
     if (w.staff.length) return recharging ? (tap ? 'Tap Cast to release. Staff is recharging…' : 'Click to release. Staff is recharging…') : tap ? 'Tap Cast to release, or cast another to hold both' : 'Click to release, or cast another to hold both';
     return recharging ? 'Staff is recharging…' : tap ? 'Hold Chant to speak, or tap Rune and draw' : 'Hold E to chant, or the right mouse button to draw';
   }
@@ -269,7 +294,7 @@ export class Hud {
     const all = mine.every(s => this.learned.has(s.id));
     this.lessonHint.textContent = this.online
       ? `${all ? 'You know all five.' : 'Say the words or draw the shape.'} Press Enter when you are ready to fight.`
-      : all ? 'You know all five. Try holding two and pressing Space. Press Enter to fight the golem.'
+      : all ? 'You know all five. Hold two different spells and press Space to merge them. Press Enter to fight the golem.'
         : 'Say the words or draw the shape. Press Enter to skip to the fight.';
   }
 

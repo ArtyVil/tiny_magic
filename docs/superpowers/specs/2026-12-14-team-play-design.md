@@ -6,7 +6,7 @@ Approved in conversation on 14 December 2026. Two to four friends fight the ston
 - **Joining.** *Play with friends* on the title gives a 4-letter code and a link. No accounts, no strangers. A fight that has started can't be joined.
 - **Lobby.** Everyone shares the practice arena. The fight starts 3 seconds after everyone is ready, with at least two players. Opening a menu takes your ready back, so nobody starts inside a menu.
 - **Wizards.** Each has a robe colour and a name overhead. Friends' health and held spells are at the edge of the screen.
-- **Golem.** 70% more health for each extra wizard. Goes for whoever hurt it last, choosing only between attacks. If its target falls or drops out, it picks the nearest wizard standing.
+- **Golem.** 90% more health for each extra wizard (70% until merging was added). Goes for whoever hurt it last, choosing only between attacks. If its target falls or drops out, it picks the nearest wizard standing.
 - **Spells.** Never hurt friends. A misfire hurts only its caster. Walls and areas help everyone. Shield covers only its caster.
 - **Down, not out.** At 0 health a wizard falls and loses held spells. A friend standing within 1.8 m for 3 seconds brings them back with 40 health. The team loses when everyone is down.
 - **Drawing** doesn't slow time online. It slows walking to the chanting speed.

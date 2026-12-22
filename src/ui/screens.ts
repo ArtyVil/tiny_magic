@@ -17,7 +17,7 @@ const SPELL_TEXT: Record<SpellId, string> = {
 };
 const MIX_TEXT: Record<MixId, string> = {
   steam: 'Hides you, so attacks miss more.', lavawall: 'A wall that burns what touches it.', firewhirl: 'A column of fire that moves forward.',
-  blast: 'A large explosion right in front of you.', icewall: 'A wall that slows the golem and stops rocks.', blizzard: 'Slows and hurts everything in an area.',
+  blast: 'A large explosion right in front of you, or at the boss when two spells merge.', icewall: 'A wall that slows the golem and stops rocks.', blizzard: 'Slows and hurts everything in an area.',
   hail: 'Six small hits from above.', sandstorm: 'Pushes back and stops an attack.', rocks: 'Heavy damage in a marked circle, after a moment.',
   tornado: 'Pulls the golem in and holds it.',
   geyser: 'Scalding water bursts under the target after a moment. Soaks.', glacier: 'Freezes the boss in place for a moment.',
@@ -179,7 +179,7 @@ export class Screens {
     const bar = (label: string, value: number, max: number, cls: string) => el('div', { class: `meter ${cls}` },
       el('span', {}, label), el('progress', { max, value: Math.max(0, Math.round(value)), 'aria-label': label }), el('b', {}, `${Math.max(0, Math.round(value))} / ${Math.round(max)}`));
     const time = `${Math.floor(s.seconds / 60)}:${String(Math.floor(s.seconds % 60)).padStart(2, '0')}`;
-    const keys: [string, string][] = mode.touch ? [['Left stick', 'Move'], ['Drag right side', 'Look around'], ['Dodge', 'Dodge'], ['Hold Chant', 'Chant'], ['Rune, then drag', 'Draw a rune'], ['Cast', 'Release one spell'], ['Both', 'Release both']] : [['W A S D', 'Move'], ['Shift', 'Dodge'], ['Hold E', 'Chant'], ['Hold right mouse', 'Draw a rune'], ['Click', 'Release one spell'], ['Space', 'Release both']];
+    const keys: [string, string][] = mode.touch ? [['Left stick', 'Move'], ['Drag right side', 'Look around'], ['Dodge', 'Dodge'], ['Hold Chant', 'Chant'], ['Rune, then drag', 'Draw a rune'], ['Cast', 'Release one spell'], ['Both', 'Merge both']] : [['W A S D', 'Move'], ['Shift', 'Dodge'], ['Hold E', 'Chant'], ['Hold right mouse', 'Draw a rune'], ['Click', 'Release one spell'], ['Space', 'Merge both']];
     this.show('pause', this.panel('Paused',
       el('div', { class: 'status', 'data-testid': 'pause-status' },
         el('div', { class: 'foe', style: `--spell:#${boss.glow.toString(16).padStart(6, '0')}` }, el('b', {}, boss.name), el('small', {}, `${s.practice ? 'Practice' : 'Fight'} · ${time}`)),
@@ -246,6 +246,7 @@ export class Screens {
       el('h3', {}, `Carrying ${mine.length} of ${SPELLS.length} elements`),
       el('p', { role: 'status' }, locked ? 'The fight has started, so your five are locked. Change them between fights.' : `You always carry exactly ${LOADOUT_SIZE}. ${pending}`),
       el('div', { class: 'chips' }, ...SPELLS.map(s => chip(s.id))),
+      el('p', {}, 'The more accurate your cast, the harder it hits. Casts of 90% or more in a row make the staff recharge faster, until one goes wrong.'),
       el('h3', {}, 'What each one does'),
       el('ul', { class: 'book' }, ...SPELLS.map(s => el('li', { style: `--spell:${cssColor(s.id)}`, class: mine.includes(s.id) ? '' : 'dim' }, runeIcon(s.rune),
         el('span', {}, el('b', {}, s.name), ` ${s.chant.join(' ')}`, el('small', {}, SPELL_TEXT[s.id]),
@@ -284,7 +285,7 @@ export class Screens {
     const { found, loadout } = this.saved;
     body.append(
       el('h3', {}, `Changed spells, ${found.length} of ${MIX_IDS.length} found`),
-      el('p', {}, 'Swap a word for one from another spell, and the two may mix. You can only mix two elements you are carrying.'),
+      el('p', {}, `Hold two different elements and ${mode.touch ? 'tap Both' : 'press Space'} to merge them, which costs both recharges. Or swap a word for one from another spell, and the two may mix in a single cast. You can only mix two elements you are carrying.`),
       el('p', {}, 'With friends, two wizards who release different elements at the boss within about a second of each other make the mixed spell together, and it is stronger than either alone. Neither needs to carry both elements.'),
       el('ul', { class: 'book' }, ...MIX_IDS.map(m => {
         const can = MIX_PAIRS[m].every(id => loadout.includes(id));
@@ -367,7 +368,7 @@ export class Screens {
         ...stat('Average accuracy', casts ? `${Math.round((qualitySum / casts) * 100)}%` : 'None')),
       el('p', {}, found.length
         ? `Changed spells you made: ${found.map(m => MIX_NAMES[m] + (isNew.includes(m) ? ' (new)' : '')).join(', ')}.`
-        : 'You made no changed spells. Try swapping one word of a chant for a word from another spell.'),
+        : `You made no changed spells. Try holding two different elements and ${mode.touch ? 'tapping Both' : 'pressing Space'}.`),
       !won && el('p', {}, lobby ? 'Help fallen friends between attacks, and draw the golem away from them.' : ADVICE[boss]),
       lobby ? el('div', { class: 'row' }, button('Back to the lobby', lobby, true), button('Spellbook', () => this.book()), button('Leave the game', this.act.leave))
         : el('div', { class: 'row' }, button('Try again', () => this.act.fightBoss(boss), true), button('Practice', () => this.act.practiseBoss(boss)), button('Other bosses', () => this.bossMenu()), button('Spellbook', () => this.book()))));

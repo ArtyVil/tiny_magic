@@ -256,8 +256,11 @@ function show(result: CastResult) {
     view.spells.puff(w.player, outcome === 'fizzle' ? null : kind);
   }
   hud.showCast(result, game.match ? game.retries : w.stats.retriesInRow);
-  if (outcome !== 'altered') return;
-  const mix = kind as MixId;
+  if (outcome === 'altered') discover(kind as MixId);
+}
+
+/** Remembers a changed spell in the spellbook the first time it is made. */
+function discover(mix: MixId) {
   if (saved.found.includes(mix)) return;
   saved.found.push(mix);
   game.isNew.push(mix);
@@ -288,6 +291,7 @@ function playEvents(events: GameEvent[]) {
       if (friend) view.spells.puff(friend, e.outcome === 'fizzle' ? null : e.kind as SpellKind);
     }
     if (e.who !== undefined && e.who !== me && !SHARED.has(e.type)) continue;
+    if (e.type === 'merge') discover(e.kind as MixId);
     if (e.type === 'warn' && world.golem && world.golem.boss !== 'golem') playSound('roar');
     else if (e.type === 'release' || e.type === 'combo') playSound(e.kind as SoundName);
     else if (e.type === 'golem-hit' && !e.steady) playSound('thud');

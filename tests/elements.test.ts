@@ -3,7 +3,7 @@ import { SKIN } from '../src/game/mechanics';
 import { scoreChant, type HeardWord } from '../src/casting/chant';
 import { hurtGolem } from '../src/game/combat';
 import { AFFINITY, multiplier } from '../src/game/elements';
-import { release, stepEffects } from '../src/game/effects';
+import { DAMAGE, release, stepEffects } from '../src/game/effects';
 import { createWorld, type World } from '../src/game/world';
 import { DEFAULT_LOADOUT, LOADOUT_SIZE, MIX_IDS, MIX_PAIRS, SPELLS, isLoadout, type SpellKind } from '../src/spells';
 
@@ -106,7 +106,7 @@ test('water is the dragon’s answer: it puts out the breath that is building', 
 });
 
 test.each([
-  ['geyser', 18 * 1.075], ['glacier', 6 * 0.825], ['thunderstorm', 6 * 1.075 * 1.5 * 4], // the rain soaks it before each strike ['mudpit', 0], ['waterspout', 0],
+  ['geyser', 24 * 1.075], ['glacier', 18 * 0.825], ['thunderstorm', 5 * 1.075 * 1.5 * 4], // the rain soaks it before each strike ['mudpit', 0], ['waterspout', 0],
 ] as const)('the new mix %s works on a golem in front of it', (kind, damage) => {
   const w = arena('golem', 6);
   use(w, kind);
@@ -157,10 +157,10 @@ test('surf is a wave: it reaches the boss after a moment, hits once, pushes, and
   run(w, 0.1);
   expect(lost(w)).toBe(0); // still rolling
   run(w, 0.4);
-  expect(lost(w)).toBeCloseTo(10 * 0.65);
+  expect(lost(w)).toBeCloseTo(DAMAGE.water * 0.65);
   expect(w.golem!.z).toBeLessThan(6 - 8); // shoved back
   run(w, 1);
-  expect(lost(w)).toBeCloseTo(10 * 0.65); // only once
+  expect(lost(w)).toBeCloseTo(DAMAGE.water * 0.65); // only once
   const aside = arena('golem', 8);
   Object.assign(aside.golem!, { x: 9 });
   use(aside, 'water');
