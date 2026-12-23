@@ -151,6 +151,6 @@ test('two spells are held, shown, and released one by one or together', async ({
   await castTwo();
   await page.keyboard.press('Space');
   await expect.poll(held).toEqual([]);
-  expect((await world(page)).player.castPause).toBeGreaterThan(2.5); // two recharges, so both spells went into it
+  expect((await world(page)).player.castPause).toBeGreaterThan(1.5); // two recharges of 1.3 after four clean casts, so both spells went into it
   await expect(page.getByTestId('cast')).toContainText('Steam cloud');
 });

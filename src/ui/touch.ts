@@ -25,7 +25,7 @@ export class TouchPad {
   private origin = { x: 0, y: 0 };
   private last = { x: 0, y: 0 };
 
-  constructor(private readonly controls: Controls, act: { pause(): void; book(): void }) {
+  constructor(private readonly controls: Controls, act: { pause(): void; book(): void; page(): void }) {
     const left = el('div', { class: 'zone zone-move' }), right = el('div', { class: 'zone zone-look' });
     this.hold(left, {
       down: e => { this.stickId = e.pointerId; this.origin = { x: e.clientX, y: e.clientY }; this.base.style.left = `${e.clientX}px`; this.base.style.top = `${e.clientY}px`; this.base.hidden = false; this.stick(e); },
@@ -66,7 +66,7 @@ export class TouchPad {
       press('Chant', 'chant', () => controls.chant(true), () => controls.chant(false)),
       this.rune);
     const top = el('div', { class: 'top-buttons' },
-      small('Menu', 'Pause menu', act.pause), small('Book', 'Spellbook', act.book),
+      small('Menu', 'Pause menu', act.pause), small('Book', 'Spellbook', act.book), small('Spells', 'More spells', act.page),
       small('Full', 'Full screen', () => void goFullscreen()));
     const turn = el('div', { class: 'turn' }, el('div', {}, el('b', {}, 'Turn your phone sideways'), el('p', {}, 'The game plays best in landscape.')));
     this.root.append(left, right, this.base, buttons, top, turn);

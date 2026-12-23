@@ -5,27 +5,11 @@ import { angleTo, distance } from '../src/game/combat';
 import { AFFINITY, BOSS_LIST, isBoss, multiplier, type BossId } from '../src/game/elements';
 import { WARNING, healthFor, type Attack } from '../src/game/golem';
 import { cast, createWorld, step, type Input, type World } from '../src/game/world';
-import { SPELLS, type SpellKind } from '../src/spells';
+import { type SpellKind } from '../src/spells';
 import { seeded } from './helpers';
 
 const still: Input = { moveX: 0, moveZ: 0, aim: 0, dodge: false, release: false, releaseAll: false, chanting: false, drawing: false };
 const NEW = ['titan', 'roc'] as const;
-
-test('every boss is weak to two elements, resists two, and takes normal damage from two', () => {
-  for (const boss of BOSS_LIST) {
-    const v = Object.values(AFFINITY[boss]);
-    expect(v.filter(x => x > 1), boss).toHaveLength(2);
-    expect(v.filter(x => x < 1), boss).toHaveLength(2);
-    expect(v.filter(x => x === 1), boss).toHaveLength(2);
-  }
-});
-
-test('every element is a weakness for one boss and a resistance for another, so none is always best', () => {
-  for (const { id } of SPELLS) {
-    expect(BOSS_LIST.some(b => AFFINITY[b][id] > 1), id).toBe(true);
-    expect(BOSS_LIST.some(b => AFFINITY[b][id] < 1), id).toBe(true);
-  }
-});
 
 test('the boss list is the bosses table, and only those ids are bosses', () => {
   expect([...BOSS_LIST].sort()).toEqual(Object.keys(BOSSES).sort());

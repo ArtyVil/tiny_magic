@@ -1,4 +1,4 @@
-import { distance, hurtPlayer, standing } from './combat';
+import { distance, hurtPlayer, popBubble, standing } from './combat';
 import type { Golem } from './golem';
 import type { World } from './world';
 
@@ -27,11 +27,11 @@ export function defence(g: Golem): number {
   return g.crackedLeft > 0 ? SKIN.cracked : SKIN.armored;
 }
 
-/** A rock thrown back at the golem splits its skin for a while. */
-export function crack(w: World): void {
+/** A rock thrown back at the golem, or a Boulder, splits its skin for a while. */
+export function crack(w: World, seconds = CRACKED_SECONDS): void {
   const g = w.golem;
   if (!g || g.boss !== 'golem' || g.dummy) return;
-  g.crackedLeft = CRACKED_SECONDS;
+  g.crackedLeft = Math.max(g.crackedLeft, seconds);
   w.events.push({ type: 'cracked' });
 }
 
@@ -83,7 +83,7 @@ function marks(w: World, g: Golem, dt: number): void {
     if (m.t > 0 || m.struck) continue;
     m.struck = true;
     w.events.push({ type: 'bolt', x: m.x, z: m.z });
-    for (const p of w.players) if (standing(p) && p.dodge.left <= 0 && distance(p, m) <= MARK_RADIUS) hurtPlayer(w, MARK_DAMAGE, p);
+    for (const p of w.players) if (standing(p) && p.dodge.left <= 0 && distance(p, m) <= MARK_RADIUS && !popBubble(w, p)) hurtPlayer(w, MARK_DAMAGE, p);
   }
   g.marks = g.marks.filter(m => m.t > -MARK_AFTER);
 }

@@ -1,5 +1,5 @@
 import type { CastScore } from '../casting/chant';
-import { MIX_PAIRS, SPELLS, type MixId } from '../spells';
+import { MIX_PAIRS, SPELLS, spellOf, type MixId } from '../spells';
 import { isBoss, type BossId } from '../game/elements';
 import type { CastResult, GameEvent, Stats, World } from '../game/world';
 
@@ -63,7 +63,7 @@ export function readScore(v: unknown): Extract<CastScore, { kind: 'judged' }> | 
   const spell = SPELLS.find(k => k.id === s.spell)?.id;
   if (!spell) return null;
   const mix = s.mix === null ? null : Object.hasOwn(MIX_PAIRS, String(s.mix)) ? (s.mix as MixId) : undefined;
-  if (mix === undefined || (mix && !MIX_PAIRS[mix].includes(spell))) return null;
+  if (mix === undefined || (mix && !MIX_PAIRS[mix].includes(spellOf(spell).element))) return null;
   const list = (x: unknown): unknown[] => (Array.isArray(x) ? x.slice(0, 8) : []);
   return {
     kind: 'judged', spell, quality: s.quality, mix, great: s.great === true,

@@ -17,7 +17,7 @@ function both(...staff: ReadySpell[]) {
 }
 
 test('releasing two different elements together makes their mixed spell, for every pair', () => {
-  for (const { id: a } of SPELLS) for (const { id: b } of SPELLS) if (a !== b) expect(both(held(a), held(b)).kinds, `${a}+${b}`).toEqual([mixOf(a, b)]);
+  for (const { id: a, element: x } of SPELLS) for (const { id: b, element: y } of SPELLS) if (x !== y) expect(both(held(a), held(b)).kinds, `${a}+${b}`).toEqual([mixOf(a, b)]);
 });
 
 test('a merge is stronger than its two spells’ average, costs both recharges and is discovered', () => {

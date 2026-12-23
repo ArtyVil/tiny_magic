@@ -1,8 +1,8 @@
 import type { CastScore } from '../casting/chant';
 import { accuracyPower, oddsFor, roll, type Odds, type Outcome } from '../casting/odds';
-import { mixOf, type MixId, type SpellId, type SpellKind } from '../spells';
-import { isElement, merge, misfire, release, stepEffects, type Effect } from './effects';
-import { checkLost, distance, standing, stepBlows } from './combat';
+import { isSpell, mixOf, type MixId, type SpellKind } from '../spells';
+import { OVERCHARGED, merge, misfire, release, stepEffects, type Effect } from './effects';
+import { checkLost, distance, end, standing, stepBlows, swiftness, wearing } from './combat';
 import type { BossId } from './elements';
 import { createGolem, healthFor, stepGolem, type Golem, type Rock } from './golem';
 
@@ -150,7 +150,7 @@ export function step(w: World, realSeconds: number, input: Input, random: () => 
   if (w.paused || w.phase === 'won' || w.phase === 'lost') return [];
   const dt = Math.min(realSeconds, LONGEST_FRAME) * (input.drawing ? DRAW_TIME_SCALE : 1);
   w.time += dt;
-  if (movePlayer(w.player, dt, input)) w.events.push({ type: 'dodge', who: w.player.id });
+  if (movePlayer(w.player, dt, input, false, swiftness(w, w.player))) w.events.push({ type: 'dodge', who: w.player.id });
   stepStaff(w, w.player, dt, input);
   return stepArena(w, dt, random);
 }
@@ -188,11 +188,11 @@ function stepHelp(w: World, dt: number) {
   }
 }
 
-/** Walks and dodges. Returns true when a dodge begins. With `slowDrawing`, drawing slows the feet, for when it can't slow time. */
-export function movePlayer(p: Player, dt: number, input: Input, slowDrawing = false): boolean {
+/** Walks and dodges. Returns true when a dodge begins. With `slowDrawing`, drawing slows the feet, for when it can't slow time. `swift` is more than 1 with a Tailwind. */
+export function movePlayer(p: Player, dt: number, input: Input, slowDrawing = false, swift = 1): boolean {
   let dodged = false;
   p.aim = input.aim;
-  p.dodgeWait = Math.max(0, p.dodgeWait - dt);
+  p.dodgeWait = Math.max(0, p.dodgeWait - dt * (swift > 1 ? 2 : 1)); // light feet dodge twice as often
   const size = Math.hypot(input.moveX, input.moveZ), scale = size > 1 ? 1 / size : 1;
   const sin = Math.sin(input.aim), cos = Math.cos(input.aim);
   const x = (input.moveX * cos + input.moveZ * sin) * scale, z = (input.moveX * sin - input.moveZ * cos) * scale;
@@ -204,7 +204,7 @@ export function movePlayer(p: Player, dt: number, input: Input, slowDrawing = fa
     dodged = true;
   }
   const dodging = Math.min(p.dodge.left, dt), walking = dt - dodging;
-  const speed = WALK_SPEED * (input.chanting || (slowDrawing && input.drawing) ? CHANT_SPEED : 1);
+  const speed = WALK_SPEED * swift * (input.chanting || (slowDrawing && input.drawing) ? CHANT_SPEED : 1);
   p.dodge.left -= dodging;
   p.x += p.dodge.x * dodging * (DODGE_DISTANCE / DODGE_SECONDS) + x * speed * walking;
   p.z += p.dodge.z * dodging * (DODGE_DISTANCE / DODGE_SECONDS) + z * speed * walking;
@@ -225,14 +225,22 @@ function stepStaff(w: World, p: Player, dt: number, act?: Act) {
   p.castPause = Math.max(0, p.castPause - dt);
   const waiting = p.frozen > 0 ? [] : p.staff.filter(s => s.readyIn <= 0); // a frozen wizard cannot release
   const going = act?.releaseAll ? waiting : act?.release ? waiting.slice(0, 1) : [];
-  const [a, b] = going;
-  if (b && a.kind !== b.kind && isElement(a.kind) && isElement(b.kind)) { // two different elements let go together become one mixed spell
-    const kind = mixOf(a.kind as SpellId, b.kind as SpellId);
+  const [a, b] = going, kind = b && isSpell(a.kind) && isSpell(b.kind) ? mixOf(a.kind, b.kind) : null;
+  /** An Overcharge goes into the next spell that isn't one itself. */
+  const charge = (spells: ReadySpell[]) => {
+    const extra = wearing(w, p, 'overcharge');
+    if (!extra || spells.every(s => s.kind === 'overcharge')) return;
+    end(w, extra);
+    for (const s of spells) s.power *= OVERCHARGED;
+  };
+  if (kind) { // two different elements let go together become one mixed spell
+    charge(going);
     p.staff = p.staff.filter(s => s !== a && s !== b);
     w.events.push({ type: 'release', kind, who: p.id }, { type: 'merge', kind, who: p.id });
     merge(w, kind, a, b, act!.aim, p);
     discover(p, kind);
   } else for (const spell of going) {
+    charge([spell]);
     w.events.push({ type: 'release', kind: spell.kind, who: p.id });
     release(w, act!.aim, spell, p);
   }

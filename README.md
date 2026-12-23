@@ -2,28 +2,54 @@
 
 A wizard game for the browser. Speak a chant or draw a rune to cast. The better you cast it, the likelier it is to work, and a chant with changed words can turn into a different spell.
 
-It has a practice area, four bosses (a stone golem, a fire dragon, a frost titan and a storm roc), six elements and fifteen changed spells. Choose who to fight from **Choose a boss** on the title or pause screen, alone or with up to three friends.
+It has a practice area, four bosses (a stone golem, a fire dragon, a frost titan and a storm roc), seven elements with three spells each, and twenty-one changed spells. Choose who to fight from **Choose a boss** on the title or pause screen, alone or with up to three friends.
 
 ## Elements
 
-There are six elements: Fire, Shield (stone), Wind, Lightning, Frost and Water. You carry exactly five. Open the spellbook and swap one element for another (pick one, then the one to swap it with). You can't carry more or fewer than five, and the five are locked while a fight is on. Only the elements you carry can be chanted or drawn, and a changed spell needs both of its elements.
+There are seven elements, and every wizard carries all of them. Each has three spells, and every spell has its own chant and its own one-line rune.
+
+| Element | Spell | Chant | What it does |
+|---|---|---|---|
+| Fire | Fireball | rise bright flame and burn | Flies straight, bursts and burns |
+|  | Fire wisps | dance little ember and chase | Three sparks that find the boss by themselves |
+|  | Phoenix | awaken golden phoenix and soar | Gets you back up if you fall within 15 seconds |
+| Stone | Shield | stand strong stone and guard | Blocks what comes from the front and throws 5 back |
+|  | Boulder | roll heavy boulder and crush | Smashes rocks, shoves the boss, cracks the golem's skin |
+|  | Quake | shake ancient mountain and crumble | Hits all around you and stops a slam or charge |
+| Wind | Wind | blow wild wind and push | Pushes the boss and turns rocks around |
+|  | Tailwind | run nimble arrow and hurry | You and friends nearby run faster and dodge twice as often |
+|  | Wind blade | spin silver feather and return | Cuts going out and coming back |
+| Frost | Frost | fall cold frost and freeze | Slows, and stops a charge |
+|  | Ice lance | throw crystal icicle and pierce | 1.9 times the damage to a slowed boss |
+|  | Snowman | build jolly snowman and laugh | The boss attacks it instead of you |
+| Lightning | Lightning | strike swift storm and break | Instant, and breaks off a slam |
+|  | Ball lightning | float humming thunder and crackle | Drifts along, zapping a boss near it |
+|  | Overcharge | gather restless power and unleash | The next spell hits 75% harder, for friends beside you too |
+| Water | Surf | pour deep water and drown | A wide wave that soaks and shoves |
+|  | Bubble | drift gentle bubble and protect | Takes one hit from any side |
+|  | Water jet | spray mighty river and splash | A stream you aim for 2 seconds |
+| Nature | Thorn vines | climb tangled ivy and grip | Holds the boss to the spot for 3 seconds |
+|  | Healing bloom | open tender blossom and heal | Heals everyone near it for 6 seconds |
+|  | Sprout | plant tiny acorn and flourish | Throws acorns; any Water spell grows it into a tree |
+
+Practice teaches them in three lessons of seven, one spell from each element at a time. Press Q to turn the page.
 
 | Boss | Weak to (×1.5) | Resists (×0.65) |
 |---|---|---|
-| Stone golem | Fire, Lightning | Water, Wind |
-| Fire dragon | Water, Frost | Fire, Shield |
-| Frost titan | Fire, Shield | Frost, Water |
-| Storm roc | Wind, Frost | Shield, Lightning |
+| Stone golem | Fire, Lightning, Nature | Water, Wind |
+| Fire dragon | Water, Frost | Fire, Stone, Nature |
+| Frost titan | Fire, Stone | Frost, Water |
+| Storm roc | Wind, Frost | Stone, Lightning |
 
-A changed spell takes the average of its two elements. Water casts **Surf**: a wide wave rolls forward from you, hits the boss once as it passes, shoves it back, and washes away rocks and fireballs in its path. It leaves a boss **soaked** for 5 seconds: Lightning hits it 1.5 times harder, Frost slows it 1.5 times longer, and fire can't burn it. The numbers are in `src/game/elements.ts`.
+Every spell counts as its element, and a changed spell takes the average of its two. **Surf** is a wide wave that rolls forward from you, hits the boss once as it passes, shoves it back, and washes away rocks and fireballs in its path. It leaves a boss **soaked** for 5 seconds: Lightning hits it 1.5 times harder, Frost slows it 1.5 times longer, and fire can't burn it. The numbers are in `src/game/elements.ts`.
 
-Each boss has its own sky, look and attacks, and every one has a warning of at least 1.5 seconds. Every attack and its answer is listed under the Bosses tab of the spellbook, and the boss menu shows what each boss is weak to and whether the five you carry can hurt it. All of it comes from one table in `src/game/bosses.ts`.
+Each boss has its own sky, look and attacks, and every one has a warning of at least 1.5 seconds. Every attack and its answer is listed under the Bosses tab of the spellbook, and the boss menu shows what each boss is weak to. All of it comes from one table in `src/game/bosses.ts`.
 
 Each boss also has one mechanic of its own that changes how you fight it (all in `src/game/mechanics.ts`):
 
 | Boss | Mechanic |
 |---|---|
-| Stone golem | **Stoneskin**: takes 40% less from every hit. Turn one of its rocks back at it with Wind to crack the skin for 10 seconds (25% extra damage). |
+| Stone golem | **Stoneskin**: takes 40% less from every hit. Turn one of its rocks back at it with Wind to crack the skin for 10 seconds (25% extra damage), or with a Boulder for 5. |
 | Fire dragon | **Scorching heat**: burns anyone close, wider when enraged. Soaking it with Water puts the fire out. |
 | Frost titan | **Frostbite**: its blows chill you, and a second one while chilled freezes you for 2 seconds so you cannot cast. |
 | Storm roc | **Thunder marks**: rings appear where each wizard stands, and a bolt lands there 1.6 seconds later. Step out or dodge. |
@@ -34,11 +60,11 @@ Each boss also has one mechanic of its own that changes how you fight it (all in
 
 Lightning, wind or Surf stops any breath while it builds. A boss becomes enraged at half health.
 
-Every element does something to every boss. Against a boss that is neither weak nor resistant, Lightning, Water, Frost and Wind do 13 and Fireball 12 plus 6 from burning. A Shield throws 5 back each time it blocks an attack. All are scaled by the boss's weakness, so a boss that is weak to wind or stone really is. Changed spells average their two elements.
+The damage of every spell is in the `DAMAGE` table in `src/game/effects.ts`. All of it is scaled by the boss's weakness.
 
-**Merging.** Hold two different elements and press Space to merge them into the changed spell of those two, with 50% more power than their average. It costs both recharges. Left click still releases them one at a time.
+**Merging.** Hold spells of two different elements and press Space to merge them into the changed spell of those elements, with 50% more power than their average. It costs both recharges. Left click still releases them one at a time.
 
-**Team combos.** With friends, if two wizards release different single elements at the boss within about 1.2 seconds of each other, they merge into the changed spell of those two elements (fire and water make a geyser, storm and water a thunderstorm, and so on, all fifteen pairs) with 50% more power than the two average. Neither wizard needs to carry both elements, and the game says who made it.
+**Team combos.** With friends, if two wizards release different single elements at the boss within about 1.2 seconds of each other, they merge into the changed spell of those two elements (fire and water make a geyser, storm and water a thunderstorm, and so on, all twenty-one pairs) with 50% more power than the two average. Healing and protecting spells are never used up this way. The game says who made it.
 
 ## Run it
 
@@ -74,6 +100,7 @@ This needs the match server. To try it on one computer, run `npm run server` bes
 | Draw a rune | Hold the right mouse button, draw one line, let go |
 | Release the first held spell | Left click |
 | Merge both held spells (or release both, if they can't merge) | Space |
+| Show more spells | Q |
 | Spellbook, pause | Tab, Esc |
 
 ## How casting works
@@ -82,7 +109,7 @@ This needs the match server. To try it on one computer, run `npm run server` bes
 |---|---|
 | 90% or more | Always works |
 | Below 90% | The odds drop. A miss can be weak, fizzle or misfire. |
-| Words swapped from another spell | The two spells may mix into a different one |
+| Words swapped from a spell of another element | The two elements may mix into a changed spell |
 | Nothing clear was heard or drawn | Free retry |
 
 The staff holds two spells for 12 seconds each, and a third cast replaces the oldest. Every spell released adds 2.5 seconds of recharge, so two at once cost 5 seconds.

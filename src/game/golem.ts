@@ -36,7 +36,7 @@ export interface Golem {
   /** Seconds left in this state. */
   timer: number;
   /** 1 normally, 0.5 while slowed. */
-  speedScale: number; slowLeft: number; burnLeft: number; burnPower: number; sinceHit: number;
+  speedScale: number; slowLeft: number; /** Seconds left of being held to the spot by vines. It can still attack. */ rootLeft: number; burnLeft: number; burnPower: number; sinceHit: number;
   /** Seconds left of being soaked by Water: Lightning hits harder and fire can't burn. */
   soakLeft: number;
   /** Which boss this is, and whether the dragon has been driven into a rage. */
@@ -58,7 +58,7 @@ export function createGolem(dummy: boolean, wizards = 1, boss: BossId = 'golem')
   const hp = dummy ? DUMMY_HEALTH : healthFor(wizards, boss);
   return {
     x: 0, z: dummy ? -1 : -8, angle: Math.PI, hp, maxHp: hp, target: 1, hurtBy: 0, state: 'rest', attack: null, timer: 2,
-    speedScale: 1, slowLeft: 0, burnLeft: 0, burnPower: 0, sinceHit: 99, soakLeft: 0, boss, enraged: false, ...emptyMechanics(), next: null, misses: false, passed: [], dummy,
+    speedScale: 1, slowLeft: 0, rootLeft: 0, burnLeft: 0, burnPower: 0, sinceHit: 99, soakLeft: 0, boss, enraged: false, ...emptyMechanics(), next: null, misses: false, passed: [], dummy,
   };
 }
 
@@ -72,7 +72,7 @@ export function stepGolem(w: World, dt: number, random: () => number): void {
 }
 
 function act(w: World, g: Golem, dt: number, random: () => number) {
-  const p = choosing(w, g), prof = PROFILE[g.boss], haste = g.hp <= g.maxHp / 2 ? prof.haste : 1;
+  const p = decoy(w) ?? choosing(w, g), prof = PROFILE[g.boss], haste = g.hp <= g.maxHp / 2 ? prof.haste : 1;
   if (haste > 1 && !g.enraged) { g.enraged = true; w.events.push({ type: 'enrage', boss: g.boss }); }
   if (p && g.state !== 'attack') g.angle = angleTo(g, p);
   if (!p && (g.state === 'rest' || g.state === 'walk')) return rest(g); // nobody to fight
@@ -108,6 +108,9 @@ function act(w: World, g: Golem, dt: number, random: () => number) {
       break;
   }
 }
+
+/** A Snowman that still stands draws the boss away from the wizards. */
+const decoy = (w: World) => w.effects.find(e => e.kind === 'snowman' && !e.stage);
 
 /** The wizard it is after. Between attacks it turns to whoever hurt it last, or else the nearest. */
 function choosing(w: World, g: Golem): Player | undefined {
@@ -170,7 +173,7 @@ function rest(g: Golem) {
 
 /** Walks the way it faces. Returns true at the arena's edge. */
 function move(g: Golem, far: number): boolean {
-  Object.assign(g, ahead(g, g.angle, far));
+  Object.assign(g, ahead(g, g.angle, g.rootLeft > 0 ? 0 : far));
   return keepInside(g, GOLEM_BODY);
 }
 

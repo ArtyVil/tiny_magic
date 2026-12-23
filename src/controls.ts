@@ -18,6 +18,8 @@ export class Controls {
   /** Called when the game should pause: Esc, a hidden tab or a lost window. */
   onPause: () => void = () => {};
   onBook: () => void = () => {};
+  /** Shows the next page of spells. */
+  onPage: () => void = () => {};
   onEnter: () => void = () => {};
 
   /** On a phone or tablet: no mouse to capture, so the touch pad drives the game instead. */
@@ -177,6 +179,7 @@ export class Controls {
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.dodge = true;
     if (e.code === 'Space') this.releasingAll = true;
     if (e.code === 'Tab') this.onBook();
+    if (e.code === 'KeyQ') this.onPage();
     if (e.code === 'Enter') this.onEnter();
     if (e.code === 'Escape') this.letGo();
     if (e.code === 'KeyE' && !this.stroke) {

@@ -39,7 +39,6 @@ body { overflow: hidden; height: 100vh; user-select: none; }
 .hud-ready { left: 1.5rem; bottom: 1.2rem; width: 15rem; font-size: 1.15rem; line-height: 1.2; }
 .hud-ready p { margin: 0.4rem 0 0; font-size: 0.9rem; }
 .streak { display: flex; align-items: center; gap: 0.35rem; font-size: 0.9rem; }
-.streak[hidden] { display: none; }
 .streak i { width: 0.7rem; height: 0.7rem; border: 2px solid var(--cream); border-radius: 50%; background: rgb(43 34 87 / 0.75); }
 .streak i:first-of-type { margin-left: 0.25rem; }
 .streak i.on { background: var(--lamp); }
@@ -77,11 +76,14 @@ body { overflow: hidden; height: 100vh; user-select: none; }
 .hud-lessons.reminder p { display: none; }
 .hud-lessons.reminder li.done { opacity: 1; }
 .hud-lessons p { font-size: 0.9rem; max-width: 17rem; }
+/* While drawing, the strip shows every rune, so the list makes room for it. */
+.hud-runes:not([hidden]) ~ .hud-lessons { visibility: hidden; }
 .rune { width: 2rem; height: 2rem; fill: none; stroke: var(--spell, var(--cream)); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; overflow: visible; filter: drop-shadow(0 1px 1px rgb(43 34 87 / 0.8)); }
 .rune circle { fill: var(--cream); stroke: none; }
 
-.hud-runes { left: 50%; top: 1.1rem; transform: translateX(-50%); display: flex; gap: 1.1rem; font-size: 0.8rem; text-align: center; }
-.hud-runes .rune { display: block; margin: 0 auto 0.2rem; width: 1.7rem; height: 1.7rem; }
+.hud-runes { left: 50%; top: 4.2rem; transform: translateX(-50%); display: flex; gap: 0.9rem; padding: 0.6rem 1rem; font-size: 0.8rem; background: rgb(43 34 87 / 0.6); border-radius: 1rem; }
+.hud-runes span { display: flex; align-items: center; gap: 0.4rem; white-space: nowrap; padding: 0.15rem 0; }
+.hud-runes .rune { width: 1.4rem; height: 1.4rem; }
 
 /* --- Friends --- */
 .dot { display: inline-block; width: 0.8em; height: 0.8em; margin-right: 0.4em; border: 2px solid var(--cream); border-radius: 50%; vertical-align: -0.05em; }
@@ -138,17 +140,9 @@ a { color: var(--lamp); }
 .book small { display: block; font-weight: 500; font-size: 0.9rem; }
 .book .mix { grid-template-columns: 1fr; }
 .book .unknown { color: var(--lilac); }
-.book .dim, .affinity .dim { opacity: 0.5; }
-.book .odds-note { color: var(--lilac); }
+.odds-note { color: var(--lilac); }
 .tabs { margin: 0.6rem 0; }
 .tabs button[aria-selected='false'] { opacity: 0.8; }
-.chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: 0.6rem; margin: 0.5rem 0 1rem; }
-.chip { display: grid; justify-items: center; gap: 0.15rem; padding: 0.6rem 0.4rem; border: 3px solid var(--spell); }
-.chip b { color: var(--spell); }
-.chip small { font-size: 0.8rem; }
-.chip.off { opacity: 0.6; border-style: dashed; }
-.chip.picked { outline: 4px solid var(--lamp); outline-offset: 2px; opacity: 1; }
-.chip:disabled { cursor: not-allowed; }
 .affinity { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: 0.3rem 1rem; margin: 0.5rem 0; }
 .affinity li { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0.2rem 0.5rem; border-left: 5px solid var(--spell); }
 .affinity .weak span { color: var(--lamp); font-weight: 850; }
@@ -158,9 +152,12 @@ a { color: var(--lamp); }
 .stats dd { font-size: 2.3rem; font-weight: 900; line-height: 1.1; color: var(--lamp); }
 
 @media (max-height: 640px) {
-  .hud-lessons { top: 3.9rem; }
-  .hud-lessons li { padding: 0.05rem 0; }
-  .hud-lessons li small { font-size: 0.8rem; }
+  .hud-lessons { top: 3.7rem; }
+  .hud-lessons ul { margin: 0.2rem 0; }
+  .hud-lessons li { padding: 0; line-height: 1.05; }
+  .hud-lessons p { font-size: 0.8rem; line-height: 1.15; }
+  .hud-lessons li small { font-size: 0.76rem; }
+  .hud-lessons .rune { width: 1.4rem; height: 1.4rem; }
   .rune { width: 1.6rem; height: 1.6rem; }
   .panel { padding: 1rem 1.4rem; }
 }
@@ -184,8 +181,6 @@ a { color: var(--lamp); }
 .boss-card .mechanic b { color: var(--spell); }
 .boss-card .weak b { color: var(--lamp); }
 .boss-card .resists b { color: var(--lilac); }
-.boss-card .good { color: var(--moss); font-weight: 800; }
-.boss-card .warn { color: var(--lamp); }
 .boss-card .row { margin-top: auto; padding-top: 0.5rem; }
 
 /* --- Pause menu --- */
@@ -200,8 +195,6 @@ a { color: var(--lamp); }
 .meter.you progress::-webkit-progress-value { background: var(--moss); border-radius: 1rem; }
 .meter.boss progress::-moz-progress-bar { background: #ff8a5c; }
 .meter.you progress::-moz-progress-bar { background: var(--moss); }
-.carried { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.2rem; }
-.carried span { font-size: 0.8rem; font-weight: 800; color: var(--spell); border: 2px solid var(--spell); border-radius: 0.8rem; padding: 0.05rem 0.55rem; }
 .panel .row button.main { flex: 1; font-size: 1.25rem; padding: 0.7rem 1.1rem; }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-top: 0.7rem; }
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; margin-top: 1.1rem; padding-top: 0.9rem; border-top: 2px dashed var(--lilac); font-size: 0.92rem; }
@@ -236,9 +229,11 @@ a { color: var(--lamp); }
 @media (max-height: 520px) {
   .touch .hud-you, .touch .hud-foe { top: 0.5rem; }
   .touch .hud-you { left: 0.8rem; } .touch .hud-foe { right: 0.8rem; }
-  .touch .hud-lessons { left: 0.8rem; top: 2.6rem; width: 14rem; }
+  .touch .hud-lessons { left: 0.8rem; top: 3rem; width: 14rem; }
   .touch .hud-lessons li small, .touch .hud-lessons p { display: none; }
   .touch .hud-lessons li { padding: 0; }
+  .hud-runes { top: 2.8rem; gap: 0.6rem; font-size: 0.68rem; padding: 0.4rem 0.6rem; }
+  .hud-runes .rune { width: 1rem; height: 1rem; }
   .touch .hud-ready { left: 0.8rem; bottom: 0.5rem; width: 11rem; font-size: 0.95rem; }
   .touch .hud-ready p { display: none; }
   .touch .hud-cast { bottom: 0.4rem; }

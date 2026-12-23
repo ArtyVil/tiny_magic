@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { newCode, readCode, readName, readScore, type State, type ToClient, type ToServer } from '../src/online/messages';
 import { Room } from '../src/online/room';
+import { SPELLS } from '../src/spells';
 
 const SCORE = { kind: 'judged', spell: 'fire', quality: 1, mix: null, great: false, hits: [], swapped: [] } as const;
 /** Someone's connection to a room. */
@@ -116,6 +117,42 @@ test('dodging can’t be repeated faster than a real dodge', () => {
   expect(dodge()).toBe(0);
   pass(room, 1);
   expect(dodge()).toBeGreaterThan(0);
+});
+
+test('a tailwind lets a wizard run faster online, and one without it is pulled back', () => {
+  const run = (windy: boolean) => {
+    const { room, a, b } = fight();
+    pass(room, 1.4, a, b);
+    if (windy) {
+      a.say({ t: 'cast', score: { ...SCORE, spell: 'tailwind', hits: [], swapped: [] } });
+      pass(room, 0.05);
+      a.say({ t: 'move', x: 0, z: 7, aim: 0, release: true });
+      pass(room, 0.05);
+      expect(b.state.w.effects.some(e => e.kind === 'tailwind' && e.by === a.id)).toBe(true);
+    }
+    let x = me(a).x, way = 1;
+    for (let t = 0; t < 6; t += 0.05) { // back and forth, as fast as a tailwind allows
+      if (Math.abs(x + way * 0.42) > 6) way = -way;
+      x += way * 0.42;
+      a.say({ t: 'move', x, z: 7, aim: 0 });
+      pass(room, 0.05, b);
+    }
+    return a.last('put');
+  };
+  expect(run(true)).toBeUndefined();
+  expect(run(false)).toBeDefined();
+});
+
+test('every spell can be cast and released online', () => {
+  for (const { id } of SPELLS) {
+    const { room, a, b } = fight();
+    a.say({ t: 'cast', score: { ...SCORE, spell: id, hits: [], swapped: [] } });
+    pass(room, 0.05);
+    a.say({ t: 'move', x: me(a).x, z: 7, aim: 0, release: true });
+    pass(room, 0.05);
+    expect(b.state.events.some(e => e.type === 'release' && e.kind === id) || b.state.w.effects.some(e => e.kind === id), id).toBe(true);
+    expect(() => pass(room, 3, a, b)).not.toThrow();
+  }
 });
 
 test.each([

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { drawRune, open, practise, world, type W } from './game';
-import { DEFAULT_LOADOUT, MIX_NAMES, SPELLS } from '../../src/spells';
+import { MIX_NAMES, SPELLS, spellsOf, ELEMENTS } from '../../src/spells';
 
 /** Replaces the microphone with words of our choosing. */
 const fakeVoice = (page: Page) => page.evaluate(() => {
@@ -79,11 +79,19 @@ test('practice ticks off each spell and leads to the fight', async ({ page }) =>
   await open(page);
   await practise(page);
   const steps = page.getByTestId('lesson');
-  await expect(steps).toHaveCount(5);
-  for (const spell of SPELLS.filter(s => DEFAULT_LOADOUT.includes(s.id))) {
-    await drawRune(page, spell.rune);
-    await expect(steps.filter({ hasText: spell.name })).toContainText('Learned');
+  await expect(steps).toHaveCount(7);
+  const list = page.locator('[data-hud=lessons]');
+  for (const lesson of [0, 1, 2]) {
+    await expect(list).toContainText(`Lesson ${lesson + 1} of 3`);
+    for (const { id } of ELEMENTS) {
+      const spell = spellsOf(id)[lesson];
+      await drawRune(page, spell.rune);
+      await expect.poll(async () => (await world(page)).staff.at(-1)?.kind).toBe(spell.id);
+    }
   }
+  await expect(list).toContainText('You know every spell');
+  await page.keyboard.press('KeyQ'); // back to the first page
+  await expect(steps.filter({ hasText: 'Fireball' })).toContainText('Learned');
   await page.keyboard.press('Enter');
   await expect.poll(async () => (await world(page)).phase).toBe('fight');
   await expect(page.getByTestId('golem-health')).toBeVisible();
@@ -103,8 +111,7 @@ test('the spellbook hides mixes until they are found, and remembers them', async
   const book = page.getByRole('dialog', { name: 'Spellbook' });
   for (const s of SPELLS) await expect(book).toContainText(s.chant.join(' '));
   await book.getByRole('tab', { name: 'Changed spells' }).click();
-  await expect(book.getByText('Not found yet')).toHaveCount(10); // the other five need Water, which is not in the default five
-  await expect(book.getByText('Needs Water')).toHaveCount(5);
+  await expect(book.getByText('Not found yet')).toHaveCount(21);
   for (const name of Object.values(MIX_NAMES)) await expect(book).not.toContainText(name);
   expect((await world(page)).paused).toBe(true);
   await expect(page.getByTestId('voice')).toBeHidden(); // it would cover the book
@@ -120,7 +127,7 @@ test('the spellbook hides mixes until they are found, and remembers them', async
   await page.getByRole('button', { name: 'Spellbook' }).click();
   await book.getByRole('tab', { name: 'Changed spells' }).click();
   await expect(book).toContainText('Steam cloud');
-  await expect(book.getByText('Not found yet')).toHaveCount(9);
+  await expect(book.getByText('Not found yet')).toHaveCount(20);
 });
 
 test('voice progress is shown in megabytes, a failure is explained, and retry works', async ({ page }) => {

@@ -1,14 +1,12 @@
 import { beforeEach, expect, test } from 'vitest';
 import { SKIN } from '../src/game/mechanics';
-import { scoreChant, type HeardWord } from '../src/casting/chant';
 import { hurtGolem } from '../src/game/combat';
-import { AFFINITY, multiplier } from '../src/game/elements';
+import { AFFINITY, BOSS_LIST, multiplier } from '../src/game/elements';
 import { DAMAGE, release, stepEffects } from '../src/game/effects';
 import { createWorld, type World } from '../src/game/world';
-import { DEFAULT_LOADOUT, LOADOUT_SIZE, MIX_IDS, MIX_PAIRS, SPELLS, isLoadout, type SpellKind } from '../src/spells';
+import { ELEMENTS, MIX_IDS, MIX_PAIRS, type SpellKind } from '../src/spells';
 
 beforeEach(() => { SKIN.armored = SKIN.cracked = 1; }); // stoneskin is covered in tests/mechanics.test.ts
-const words = (text: string): HeardWord[] => text.split(' ').map(word => ({ word, conf: 1 }));
 const lost = (w: World) => w.golem!.maxHp - w.golem!.hp;
 const hit = (w: World, kind: SpellKind, amount = 10) => { const before = w.golem!.hp; hurtGolem(w, amount, kind); return before - w.golem!.hp; };
 const arena = (boss: 'golem' | 'dragon', distance = 3): World => {
@@ -23,12 +21,12 @@ function use(w: World, kind: SpellKind) {
 }
 function run(w: World, seconds: number) { for (let t = 0; t < seconds - 1e-6; t += 0.02) stepEffects(w, 0.02); }
 
-test('each boss is weak to two elements, resists two, and takes normal damage from two', () => {
-  for (const boss of ['golem', 'dragon'] as const) {
+test('each boss is weak to at least two elements and resists at least two', () => {
+  for (const boss of BOSS_LIST) {
     const values = Object.values(AFFINITY[boss]);
-    expect(values.filter(v => v > 1)).toHaveLength(2);
-    expect(values.filter(v => v < 1)).toHaveLength(2);
-    expect(values.filter(v => v === 1)).toHaveLength(2);
+    expect(values).toHaveLength(ELEMENTS.length);
+    expect(values.filter(v => v > 1).length).toBeGreaterThanOrEqual(2);
+    expect(values.filter(v => v < 1).length).toBeGreaterThanOrEqual(2);
   }
 });
 
@@ -51,12 +49,11 @@ test('a mixed spell takes the average of its two elements', () => {
   expect(multiplier('dragon', 'rock')).toBe(1);
 });
 
-test('every element is the best choice against some boss, and none is best against both', () => {
-  for (const s of SPELLS) {
-    const best = (['golem', 'dragon'] as const).filter(b => AFFINITY[b][s.id] > 1);
-    expect(best.length, s.id).toBeLessThanOrEqual(1);
+test('every element is a weakness of some boss and a resistance of another', () => {
+  for (const { id } of ELEMENTS) {
+    expect(BOSS_LIST.some(b => AFFINITY[b][id] > 1), id).toBe(true);
+    expect(BOSS_LIST.some(b => AFFINITY[b][id] < 1), id).toBe(true);
   }
-  expect(SPELLS.filter(s => AFFINITY.golem[s.id] > 1 || AFFINITY.dragon[s.id] > 1)).toHaveLength(4);
 });
 
 test('water soaks: lightning hits a soaked boss harder, and it cannot burn', () => {
@@ -120,35 +117,6 @@ test('a glacier holds the boss still for a moment', () => {
   use(w, 'glacier');
   run(w, 0.7);
   expect(w.golem!.state).toBe('held');
-});
-
-test('exactly five different elements make a loadout', () => {
-  expect(isLoadout(DEFAULT_LOADOUT)).toBe(true);
-  expect(DEFAULT_LOADOUT).toHaveLength(LOADOUT_SIZE);
-  expect(isLoadout(['fire', 'water', 'wind', 'frost', 'storm'])).toBe(true);
-  expect(isLoadout(['fire', 'fire', 'wind', 'frost', 'storm'])).toBe(false);
-  expect(isLoadout(['fire', 'wind', 'frost', 'storm'])).toBe(false);
-  expect(isLoadout(['fire', 'stone', 'wind', 'frost', 'storm', 'water'])).toBe(false);
-  expect(isLoadout(['fire', 'stone', 'wind', 'frost', 'mud'])).toBe(false);
-  expect(isLoadout('fire')).toBe(false);
-});
-
-test('a chant of an element left at home is not heard as that element', () => {
-  const noFrost = ['fire', 'stone', 'wind', 'storm', 'water'] as const;
-  const s = scoreChant(words('fall cold frost and freeze'), 10, [...noFrost]);
-  expect(s.kind === 'judged' ? s.quality : 0).toBeLessThan(0.3); // none of its words belong to anything carried
-  const water = scoreChant(words('pour deep water and drown'), 10, [...noFrost]);
-  expect(water).toMatchObject({ kind: 'judged', spell: 'water', quality: 1, mix: null });
-});
-
-test('words of a left-behind element never make a changed spell', () => {
-  const noFrost = ['fire', 'stone', 'wind', 'storm', 'water'] as const;
-  const s = scoreChant(words('rise bright frost and burn'), 10, [...noFrost]);
-  expect(s).toMatchObject({ kind: 'judged', spell: 'fire', mix: null });
-  const withFrost = scoreChant(words('rise bright frost and burn'), 10, DEFAULT_LOADOUT);
-  expect(withFrost).toMatchObject({ kind: 'judged', spell: 'fire', mix: 'steam' });
-  const geyser = scoreChant(words('rise bright water and burn'), 10, [...noFrost]);
-  expect(geyser).toMatchObject({ kind: 'judged', spell: 'fire', mix: 'geyser' });
 });
 
 test('surf is a wave: it reaches the boss after a moment, hits once, pushes, and misses what is beside it', () => {

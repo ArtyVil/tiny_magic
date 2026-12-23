@@ -1,12 +1,10 @@
 import { expect, test } from 'vitest';
-import { RUNE_SHAPES, scoreRune as score, type Point } from '../src/casting/rune';
+import { RUNE_SHAPES, scoreRune, type Point } from '../src/casting/rune';
 import type { CastScore } from '../src/casting/chant';
 import { SPELLS, type RuneId } from '../src/spells';
 import { seeded } from './helpers';
 
 const SCREEN = 720;
-/** These tests look at every rune, so they carry all six elements. */
-const scoreRune = (stroke: Point[], height: number) => score(stroke, height, SPELLS.map(s => s.id));
 const RUNES = SPELLS.map(s => [s.rune, s.id] as const);
 
 /** The shape drawn `width` pixels wide, with `count` points spread evenly along the line. */

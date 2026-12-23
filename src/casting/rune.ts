@@ -1,4 +1,4 @@
-import { DEFAULT_LOADOUT, SPELLS, mixOf, type RuneId, type SpellId } from '../spells';
+import { SPELLS, mixOf, type RuneId } from '../spells';
 import type { CastScore } from './chant';
 
 export type Point = [number, number];
@@ -21,6 +21,11 @@ const ring = (sides: number, skip = 1): Point[] => Array.from({ length: sides + 
   return [Math.cos(a), Math.sin(a)];
 });
 
+/** `count` points along a curve, where `at` takes 0 to 1. */
+const curve = (count: number, at: (t: number) => Point): Point[] => Array.from({ length: count + 1 }, (_, i) => at(i / count));
+const TURN = 2 * Math.PI;
+
+/** Every rune is one stroke, and looks a little like what it does. */
 export const RUNE_SHAPES: Record<RuneId, Point[]> = {
   triangle: ring(3),
   circle: ring(48),
@@ -32,8 +37,38 @@ export const RUNE_SHAPES: Record<RuneId, Point[]> = {
     const t = i / 72, a = t * 3 * Math.PI, r = 1 - 0.8 * t;
     return [Math.cos(a) * r, Math.sin(a) * r];
   }),
+  // A vine climbing a wall.
+  snake: curve(60, t => [0.7 * Math.sin(t * TURN), t * 2 - 1]),
+  // Three wisps in a row.
+  loops: curve(120, t => [t * 2.6 - 0.42 * Math.sin(t * 3 * TURN), 0.5 * Math.cos(t * 3 * TURN)]),
+  // A bird with its wings up.
+  wings: [[0, 1], [0.25, 0], [0.5, 0.65], [0.75, 0], [1, 1]],
+  // A boulder rolling along the ground.
+  roll: curve(60, t => [t * 2 - 0.62 * Math.sin(t * TURN), 0.5 * Math.cos(t * TURN)]),
+  // Ground broken into blocks.
+  battlement: [[0, 0.6], [0, 0], [0.5, 0], [0.5, 0.6], [1, 0.6], [1, 0], [1.5, 0], [1.5, 0.6]],
+  arrow: [[0, 0.4], [1.3, 0.4], [0.8, 0], [1.3, 0.4], [0.8, 0.8]],
+  boomerang: [[0, 0], [0.8, 0.5], [0, 1]],
+  spear: [[0, 1], [0.4, 0], [0.8, 1]],
+  // A snowman's two balls of snow.
+  eight: curve(80, t => [0.5 * Math.sin(2 * t * TURN), -Math.cos(t * TURN)]),
+  // A ball with a spark trailing off it.
+  six: curve(80, t => {
+    if (t < 0.35) return [0.55 - 0.9 * Math.sin((t / 0.35) * (TURN / 4)), -1.2 + 1.5 * (t / 0.35)];
+    const a = Math.PI - ((t - 0.35) / 0.65) * TURN * 0.95;
+    return [0.1 + 0.45 * Math.cos(a), 0.3 + 0.45 * Math.sin(a)];
+  }),
+  up: [[0.5, 1.4], [0.5, 0], [0, 0.5], [0.5, 0], [1, 0.5]],
+  cup: curve(40, t => [(t * 2 - 1) * 0.75, -(Math.abs(t * 2 - 1) ** 3) * 1.1]),
+  // A tap.
+  hook: [...curve(24, t => [0.4 - 0.4 * Math.cos(Math.PI * t), -0.4 * Math.sin(Math.PI * t)]), [0.8, 1.2]],
+  heart: curve(80, t => {
+    const a = t * TURN;
+    return [Math.sin(a) ** 3, -(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) / 16];
+  }),
+  seedling: [[0.5, 1.2], [0.5, 0.5], [0, 0], [0.5, 0.5], [1, 0]],
 };
-const CLOSED: ReadonlySet<RuneId> = new Set(['triangle', 'circle', 'star']);
+const CLOSED: ReadonlySet<RuneId> = new Set(['triangle', 'circle', 'star', 'eight', 'heart']);
 
 /** Points spread evenly along a line. */
 function resample(p: Point[], count = COUNT): Point[] {
@@ -84,13 +119,12 @@ const TEMPLATES = SPELLS.map(spell => {
   return { spell, ways, length: lengthOf(normalise(shape)) };
 });
 
-/** `active` is the five elements this wizard has chosen. Other runes are not looked for. */
-export function scoreRune(stroke: Point[], screenHeight: number, active: SpellId[] = DEFAULT_LOADOUT): CastScore {
+export function scoreRune(stroke: Point[], screenHeight: number): CastScore {
   if (stroke.length < MIN_POINTS || lengthOf(stroke) < MIN_LENGTH) return { kind: 'retry', reason: 'too-short' };
   const line = resample(smooth(resample(stroke, 128)));
   const tilted = TILTS.map(a => normalise(turn(line, a)));
   const length = lengthOf(normalise(line));
-  const ranked = TEMPLATES.filter(t => active.includes(t.spell.id)).map(t => {
+  const ranked = TEMPLATES.map(t => {
     let off = Infinity;
     for (const p of tilted) for (const way of t.ways) {
       let sum = 0;

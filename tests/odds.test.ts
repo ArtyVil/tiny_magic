@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { oddsFor, roll } from '../src/casting/odds';
-import { MIX_NAMES, SPELLS, VOCAB, mixOf } from '../src/spells';
+import { ELEMENTS, MIX_NAMES, SPELLS, VOCAB, mixOf, type MixId } from '../src/spells';
 
 test.each([
   [0.95, false, { work: 1 }],
@@ -35,13 +35,13 @@ test('a roll lands in each outcome by its share', () => {
   expect(roll(odds, 0.94)).toBe('fizzle');
 });
 
-test('fifteen distinct mixes, same in either order, all named', () => {
-  const ids = SPELLS.map(s => s.id), seen = new Set<string>();
+test('twenty-one distinct mixes, same in either order, all named', () => {
+  const ids = ELEMENTS.map(e => e.id), seen = new Set<MixId>();
   for (const a of ids) for (const b of ids) if (a !== b) {
     expect(mixOf(a, b)).toBe(mixOf(b, a));
-    seen.add(mixOf(a, b));
+    seen.add(mixOf(a, b)!);
   }
-  expect(seen.size).toBe(15);
+  expect(seen.size).toBe(21);
   expect(Object.keys(MIX_NAMES).sort()).toEqual([...seen].sort());
 });
 

@@ -56,7 +56,7 @@ const game = {
 };
 game.world.paused = true;
 
-const pad = new TouchPad(controls, { pause: () => controls.letGo(), book: () => controls.onBook() });
+const pad = new TouchPad(controls, { pause: () => controls.letGo(), book: () => controls.onBook(), page: () => controls.onPage() });
 const screens = new Screens({
   practise: () => begin('practice', game.world.golem?.boss),
   fight: () => begin('fight', game.world.golem?.boss),
@@ -64,7 +64,6 @@ const screens = new Screens({
   status: () => { const w = game.world, g = w.golem!; return { boss: g.boss, practice: g.dummy, bossHp: g.hp, bossMax: g.maxHp, hp: w.player.hp, seconds: w.time }; },
   practiseBoss: boss => begin('practice', boss),
   fightBoss: boss => begin('fight', boss),
-  loadout: () => { saveStore(saved); hud.setLoadout(saved.loadout); },
   chooseBoss: boss => game.match?.setBoss(boss),
   resume: () => void resume(),
   allowMicrophone: () => listener.prepare(),
@@ -113,7 +112,6 @@ function fresh(world: World, match: Match | null = null) {
   const old = hud;
   hud = new Hud(match !== null);
   hud.flashes = saved.settings.flashes;
-  hud.setLoadout(saved.loadout);
   hud.project = (x, y, z) => { const s = view.project(x, y, z); return s.seen ? [s.x, s.y] : null; };
   old.root.replaceWith(hud.root);
   controls.aim = controls.pitch = 0;
@@ -186,13 +184,14 @@ controls.onPause = () => {
   } else if (!paused && (phase === 'practice' || phase === 'fight')) stopFor(() => screens.pause());
 };
 controls.onBook = () => stopFor(() => screens.book());
+controls.onPage = () => hud.turnPage();
 controls.onEnter = () => {
   const { match, world } = game;
   if (world.phase !== 'practice') return;
   if (match) match.setReady(!match.ready.includes(world.me));
   else begin('fight');
 };
-controls.onStroke(stroke => submit(scoreRune(stroke, window.innerHeight, saved.loadout)));
+controls.onStroke(stroke => submit(scoreRune(stroke, window.innerHeight)));
 
 // Starting and stopping the microphone takes a moment, so they run strictly one after another.
 let microphone: Promise<unknown> = Promise.resolve();
@@ -212,7 +211,7 @@ controls.onChant(() => {
   microphone = microphone.then(async () => {
     const { heard, clarity } = await listener.stop();
     if (cancelled) hud.clearCast();
-    else if (listener.microphone && game.world === world) submit(scoreChant(heard, clarity, saved.loadout));
+    else if (listener.microphone && game.world === world) submit(scoreChant(heard, clarity));
   });
 });
 
@@ -279,7 +278,7 @@ function loadVoice() {
 
 const SOUND_OF: Record<string, SoundName> = {
   warn: 'warn', slam: 'slam', throw: 'dodge', charge: 'warn', dodge: 'dodge', 'player-hit': 'hit', blocked: 'blocked', deflected: 'blocked',
-  interrupted: 'thud', explode: 'explode', breath: 'breath', enrage: 'roar', bolt: 'storm', cracked: 'thud', marked: 'warn', frozen: 'frost', expired: 'fizzle', won: 'win', lost: 'lose', down: 'lose', revived: 'work',
+  interrupted: 'thud', explode: 'explode', breath: 'breath', enrage: 'roar', bolt: 'storm', cracked: 'thud', marked: 'warn', frozen: 'frost', expired: 'fizzle', won: 'win', lost: 'lose', down: 'lose', revived: 'work', popped: 'bubble', reborn: 'phoenix', shattered: 'frost', grown: 'nature',
 };
 /** Things that friends hear too. The rest is only for the wizard it happens to. */
 const SHARED = new Set(['release', 'down', 'revived', 'deflected']);
@@ -303,7 +302,6 @@ let last = performance.now();
 function frame(now: number) {
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000)), w = game.world;
   const { match } = game;
-  screens.loadoutLocked = w.phase === 'fight'; // no swapping the right counter in mid-fight
   if (!w.paused) {
     if (saved.settings.quality === 'auto') setQuality(quality.sample(now - last));
     judgeWaiting();

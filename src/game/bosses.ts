@@ -24,9 +24,9 @@ export interface Boss {
 export const BOSSES: Record<BossId, Boss> = {
   golem: {
     id: 'golem', name: 'Stone golem', health: 280, glow: 0xff6a3d,
-    mechanic: { name: 'Stoneskin', text: 'Its skin turns away 40% of every hit. Turn one of its rocks back at it with Wind to crack the skin: for 10 seconds it takes 25% extra damage.' },
-    story: 'A slow giant of rock. It is weak to fire and lightning, and water and wind slide off it.',
-    attacks: [['Slam', 'Dodge it, or hold a Shield. Lightning breaks it off.'], ['Rock throw', 'Wind turns the rock around. A Shield stops it.'], ['Charge', 'Frost stops it. Dodge through it.']],
+    mechanic: { name: 'Stoneskin', text: 'Its skin turns away 40% of every hit. Turn one of its rocks back at it with Wind to crack the skin: for 10 seconds it takes 25% extra damage. A Boulder cracks it for 5.' },
+    story: 'A slow giant of rock. Fire and lightning hurt it and roots split it, but water and wind slide off it.',
+    attacks: [['Slam', 'Dodge it, or hold a Shield. Lightning breaks it off.'], ['Rock throw', 'Wind turns the rock around. A Shield stops it.'], ['Charge', 'Frost or Thorn vines stop it. Dodge through it.']],
     fight: {
       walk: 2.2, rest: 3.3, haste: 1.25, chargeSpeed: 10, hurt: { slam: 20, throw: 20, charge: 20, breath: 0 }, slam: 4,
       breath: { range: 0, half: 0 }, volley: { count: 1, enraged: 1, fan: 0, look: 'rock' }, picks: null,
@@ -35,7 +35,7 @@ export const BOSSES: Record<BossId, Boss> = {
   dragon: {
     id: 'dragon', name: 'Fire dragon', health: 340, glow: 0xff5a14,
     mechanic: { name: 'Scorching heat', text: 'Anyone within a few steps of it burns, and it burns wider when enraged. Soak it with Water and the fire goes out for 5 seconds.' },
-    story: 'A huge, angry dragon. Water and frost hurt it. Fire, which it breathes, barely scratches it.',
+    story: 'A huge, angry dragon. Water and frost hurt it. Fire, which it breathes, barely scratches it, and plants burn up.',
     attacks: [
       ['Fire breath', 'A cone of fire. Surf, lightning or wind stops it while it builds. A Shield blocks it.'], ['Fireballs', 'Three fan out, five when it is enraged. Surf washes them away, wind turns them back.'],
       ['Tail sweep', 'A wide circle all around it. Dodge or Shield.'], ['Dive', 'It rushes across the arena. Frost stops it.'], ['Rage', 'Below half health it moves and attacks much faster.'],
@@ -48,7 +48,7 @@ export const BOSSES: Record<BossId, Boss> = {
   titan: {
     id: 'titan', name: 'Frost titan', health: 520, glow: 0x7fe0ff,
     mechanic: { name: 'Frostbite', text: 'Each blow from it chills you. A second blow while chilled freezes you for 2 seconds, and a frozen wizard cannot cast or release. Dodge or Shield its attacks.' },
-    story: 'A towering giant of ice, slow and heavy. Fire melts it and stone cracks it. Frost and water do little.',
+    story: 'A towering giant of ice, slow and heavy. Fire melts it and boulders crack it. Frost and water do little.',
     attacks: [
       ['Ground slam', 'The ground freezes in a wide ring. Dodge or Shield. Lightning breaks it off.'], ['Ice shards', 'Three fan out, five when it is enraged. Surf washes them away.'],
       ['Frost blast', 'A wide cone of freezing air. A Shield blocks it, and lightning, wind or Surf stops it while it builds.'], ['Avalanche rush', 'It charges slowly but hits hard. Dodge through it.'], ['Rage', 'Below half health it speeds up.'],

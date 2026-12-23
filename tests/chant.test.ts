@@ -41,7 +41,7 @@ test('right words in the wrong order score badly', () => {
 });
 
 test.each(SPELLS)('$name scores 100% for its own chant', spell => {
-  expect(judged(scoreChant(words(spell.chant.join(' ')), 10, SPELLS.map(s => s.id)))).toMatchObject({ spell: spell.id, quality: 1, mix: null });
+  expect(judged(scoreChant(words(spell.chant.join(' ')), 10))).toMatchObject({ spell: spell.id, quality: 1, mix: null });
 });
 
 test('with several swaps the element decides, then the final word, then the first heard', () => {

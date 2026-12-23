@@ -6,9 +6,8 @@ import { accuracyPower, type Outcome } from '../casting/odds';
 import type { Point } from '../casting/rune';
 import { distance, standing } from '../game/combat';
 import { GOLEM_HEALTH } from '../game/golem';
-import { isElement } from '../game/effects';
 import { HELP_RANGE, LONGEST_STREAK, PLAYER_HEALTH, READY_SECONDS, STAFF_SLOTS, type CastResult, type GameEvent, type World } from '../game/world';
-import { DEFAULT_LOADOUT, SPELLS, mixOf, nameOf, type SpellId, type SpellKind } from '../spells';
+import { ELEMENTS, SPELLS, SPELLS_EACH, isSpell, mixOf, nameOf, spellsOf, type Spell, type SpellId, type SpellKind } from '../spells';
 import { cssColor } from '../view/spell-colors';
 import { el, runeIcon } from './dom';
 import { TeamHud, type Team } from './team-hud';
@@ -25,6 +24,7 @@ const ODDS_TEXT: Record<Outcome, string> = { work: 'Works', altered: 'Changes', 
 const NOTES: Record<string, string> = {
   blocked: 'Blocked', deflected: 'The rock turns around', interrupted: 'You stopped its attack',
   expired: 'A held spell faded', 'player-hit': 'You were hit',
+  popped: 'Your bubble took the hit', reborn: 'The phoenix brings you back!', shattered: 'Shattered! Extra damage', grown: 'Your sprout grows into a tree',
 };
 
 const quoted = (words: string[]) => words.map(w => `“${w}”`).join(', ');
@@ -44,8 +44,8 @@ function outcomeText({ outcome, kind, score }: CastResult): string {
 /** What releasing both held spells would make, or null if they would stay two spells. */
 function mergeOf(w: World): SpellKind | null {
   const [a, b] = w.staff;
-  if (!a || !b || a.readyIn > 0 || b.readyIn > 0 || a.kind === b.kind || !isElement(a.kind) || !isElement(b.kind)) return null;
-  return mixOf(a.kind as SpellId, b.kind as SpellId);
+  if (!a || !b || a.readyIn > 0 || b.readyIn > 0 || !isSpell(a.kind) || !isSpell(b.kind)) return null;
+  return mixOf(a.kind, b.kind);
 }
 /** How much harder or softer a cast of this accuracy hits, in words. */
 function strength(quality: number): string {
@@ -87,15 +87,15 @@ export class Hud {
   private readonly cast = el('div', { class: 'hud hud-cast', 'data-hud': 'cast', 'data-testid': 'cast', role: 'status' });
   private readonly lessons = el('ul');
   private readonly lessonHint = el('p');
-  private readonly lessonTitle = el('span', {}, 'Cast each spell once');
+  private readonly lessonTitle = el('span');
+  /** Which spell of every element the list shows: the first, second or third. */
+  private page = 0;
   private readonly practice = el('div', { class: 'hud hud-lessons', 'data-hud': 'lessons' }, this.lessonTitle, this.lessons, this.lessonHint);
   private readonly runes = el('div', { class: 'hud hud-runes' });
   private readonly friends = new TeamHud();
   private readonly stroke = el('canvas', { id: 'stroke' });
   private readonly flash = el('div', { id: 'flash' });
   private readonly pen = this.stroke.getContext('2d')!;
-  /** The five elements this wizard carries. */
-  private loadout: SpellId[] = [...DEFAULT_LOADOUT];
   private castLeft = 0;
   private flashLeft = 0;
   private drewStroke = false;
@@ -103,22 +103,22 @@ export class Hud {
   /** `online` is for playing with friends. */
   constructor(private readonly online = false) {
     const you = el('div', { class: 'hud hud-you', 'data-hud': 'you' }, 'You ', this.healthText, el('div', { class: 'bar five' }, this.health));
-    this.showRunes();
+    this.runes.append(...ELEMENTS.map(e => el('div', {}, ...spellsOf(e.id).map(s => el('span', { style: `--spell:${cssColor(s.id)}` }, runeIcon(s.rune), s.name)))));
     this.root.append(this.flash, this.stroke, you, this.foe, el('div', { class: 'hud hud-aim' }), this.runes, this.practice, this.ready, this.cast);
     if (online) this.root.append(this.friends.root);
     this.cast.hidden = this.runes.hidden = true;
     this.showLessons();
   }
 
-  /** Shows only the runes and chants of the elements this wizard carries. */
-  setLoadout(loadout: SpellId[]): void {
-    this.loadout = [...loadout];
-    this.showRunes();
+  /** Shows the next spell of every element. */
+  turnPage(): void {
+    this.page = (this.page + 1) % SPELLS_EACH;
     this.showLessons();
   }
 
-  private showRunes() {
-    this.runes.replaceChildren(...SPELLS.filter(s => this.loadout.includes(s.id)).map(s => el('span', { style: `--spell:${cssColor(s.id)}` }, runeIcon(s.rune), s.name)));
+  private titleLessons(practising: boolean) {
+    const at = `${this.page + 1} of ${SPELLS_EACH}`, more = mode.touch ? '' : ', Q for more', text = practising ? `Lesson ${at}${more}` : `Spells ${at}${more}`;
+    if (this.lessonTitle.textContent !== text) this.lessonTitle.textContent = text;
   }
 
   /** Called every frame. */
@@ -135,7 +135,7 @@ export class Hud {
     const practising = w.phase === 'practice';
     this.practice.hidden = w.phase !== 'practice' && w.phase !== 'fight';
     this.practice.classList.toggle('reminder', !practising);
-    this.lessonTitle.textContent = practising ? 'Cast each spell once' : 'Spells';
+    this.titleLessons(practising);
     this.showReady(w, waiting?.kind === 'judged' ? waiting : null);
     this.drawStroke(stroke);
     if (team) this.friends.update(w, team);
@@ -249,6 +249,8 @@ export class Hud {
     this.castLeft = SHOW_SECONDS;
     if (outcome === 'work' || outcome === 'weak') {
       this.learned.add(score.spell);
+      const lesson = this.lesson();
+      if (lesson.some(s => s.id === score.spell) && lesson.every(s => this.learned.has(s.id)) && this.page < SPELLS_EACH - 1) this.page++;
       this.showLessons();
     }
   }
@@ -284,18 +286,18 @@ export class Hud {
     return recharging ? 'Staff is recharging…' : tap ? 'Hold Chant to speak, or tap Rune and draw' : 'Hold E to chant, or the right mouse button to draw';
   }
 
+  /** The spells on the page that is showing, one for each element. */
+  private lesson(): Spell[] { return ELEMENTS.map(e => spellsOf(e.id)[this.page]); }
+
   private showLessons() {
-    const mine = SPELLS.filter(s => this.loadout.includes(s.id));
-    this.lessons.replaceChildren(...mine.map(s => {
+    this.lessons.replaceChildren(...this.lesson().map(s => {
       const done = this.learned.has(s.id);
       return el('li', { class: done ? 'done' : '', 'data-testid': 'lesson', style: `--spell:${cssColor(s.id)}` },
         runeIcon(s.rune), el('span', {}, s.name, done && el('span', { class: 'learned' }, ' ✓ Learned'), el('small', {}, s.chant.join(' '))));
     }));
-    const all = mine.every(s => this.learned.has(s.id));
-    this.lessonHint.textContent = this.online
-      ? `${all ? 'You know all five.' : 'Say the words or draw the shape.'} Press Enter when you are ready to fight.`
-      : all ? 'You know all five. Hold two different spells and press Space to merge them. Press Enter to fight the golem.'
-        : 'Say the words or draw the shape. Press Enter to skip to the fight.';
+    const all = SPELLS.every(s => this.learned.has(s.id)), known = all ? 'You know every spell.' : 'Cast each one: say the words or draw the shape.';
+    this.lessonHint.textContent = this.online ? `${known} Press Enter when you are ready to fight.`
+      : all ? `${known} Hold two different elements and press Space to merge them. Press Enter to fight.` : `${known} Press Enter to skip to the fight.`;
   }
 
   private drawStroke(stroke: Point[]) {

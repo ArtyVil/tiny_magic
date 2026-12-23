@@ -1,5 +1,7 @@
 import { createTeamWorld, movePlayer, type GameEvent, type Input, type Player, type Stats, type World } from '../game/world';
 import { keepApart } from '../game/golem';
+import { swiftness } from '../game/combat';
+import { WORN } from '../game/effects';
 import type { CastScore } from '../casting/chant';
 import type { CastResult } from '../game/world';
 import type { BossId } from '../game/elements';
@@ -200,12 +202,12 @@ export class Match {
     const me = this.own!;
     let dodge = false;
     if (input && !me.down && !this.lost) {
-      dodge = movePlayer(me, dt, input, true);
+      dodge = movePlayer(me, dt, input, true, swiftness(world, me));
       if (world.golem) keepApart(me, { ...world.golem }); // a copy, because the golem isn't ours to move
       this.tell(me, dt, input, dodge);
     } else if (input) me.aim = input.aim;
     world.players = world.players.some(p => p.id === me.id) ? world.players.map(p => (p.id === me.id ? me : p)) : [...world.players, me];
-    for (const e of world.effects) if (e.kind === 'stone' && e.by === me.id) Object.assign(e, { x: me.x, z: me.z, angle: me.aim });
+    for (const e of world.effects) if (WORN.has(e.kind) && e.by === me.id) Object.assign(e, { x: me.x, z: me.z, angle: me.aim });
     return dodge;
   }
 

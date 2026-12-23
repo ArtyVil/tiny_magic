@@ -1,4 +1,4 @@
-import { standing } from '../game/combat';
+import { standing, swiftness } from '../game/combat';
 import type { BossId } from '../game/elements';
 import { createGolem } from '../game/golem';
 import { cast, createTeamWorld, keepInside, newPlayer, removePlayer, stepTeam, type Act, type GameEvent, type World } from '../game/world';
@@ -82,8 +82,9 @@ export class Room {
     }
     for (const seat of [...this.seats]) {
       seat.quiet += seconds;
-      seat.reach = Math.min(MOST_REACH, seat.reach + FASTEST * seconds);
-      seat.dodgeWait -= seconds;
+      const p = this.player(seat), swift = p ? swiftness(this.world, p) : 1;
+      seat.reach = Math.min(MOST_REACH, seat.reach + FASTEST * swift * seconds);
+      seat.dodgeWait -= seconds * (swift > 1 ? 2 : 1);
       if (seat.line && seat.quiet >= SILENT) { const { line } = seat; this.lose(seat); line.close(); }
       else if (!seat.line && seat.quiet >= HOLD_PLACE) this.remove(seat);
     }

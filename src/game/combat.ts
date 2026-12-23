@@ -2,7 +2,8 @@ import type { SpellKind } from '../spells';
 import { multiplier } from './elements';
 import { chill, defence } from './mechanics';
 import { GOLEM_BODY } from './golem';
-import { keepInside, type Player, type World } from './world';
+import { rebirth, type Effect } from './effects';
+import { PLAYER_HEALTH, keepInside, type Player, type World } from './world';
 
 interface Spot { x: number; z: number }
 
@@ -24,9 +25,30 @@ export const turnBetween = (a: number, b: number) => Math.abs(Math.atan2(Math.si
 /** Whether a wizard can act, be hit and be followed. */
 export const standing = (p: Player) => !p.down && !p.away;
 
+/** A lasting spell a wizard has on them, such as a Bubble. */
+export const wearing = (w: Pick<World, 'effects'>, p: Player, kind: SpellKind): Effect | undefined => w.effects.find(e => e.kind === kind && e.by === p.id);
+export const end = (w: World, e: Effect) => { w.effects = w.effects.filter(other => other !== e); };
+
+/** How much faster a wizard moves with a Tailwind. */
+const TAILWIND = 1.4;
+export const swiftness = (w: Pick<World, 'effects'>, p: Player) => (wearing(w, p, 'tailwind') ? TAILWIND : 1);
+
+export function heal(p: Player, amount: number): void {
+  if (standing(p)) p.hp = Math.min(PLAYER_HEALTH, p.hp + amount);
+}
+
+/** A Bubble takes one blow, whatever its size or side. Gives whether there was one. */
+export function popBubble(w: World, p: Player): boolean {
+  const bubble = wearing(w, p, 'bubble');
+  if (!bubble) return false;
+  end(w, bubble);
+  w.events.push({ type: 'popped', who: p.id });
+  return true;
+}
+
 /** Whether a wizard's own Shield stops something coming from this spot. */
 export function blocked(w: World, from: Spot, p = w.player): boolean {
-  return w.effects.some(e => e.kind === 'stone' && e.by === p.id) && turnBetween(angleTo(p, from), p.aim) <= SHIELD_HALF_ANGLE;
+  return wearing(w, p, 'stone') !== undefined && turnBetween(angleTo(p, from), p.aim) <= SHIELD_HALF_ANGLE;
 }
 
 /** Hurts a wizard unless they are dodging or shielded from that side. Online, the blow waits a moment for an answer already on its way. */
@@ -40,7 +62,7 @@ function avoided(w: World, from: Spot, p: Player): boolean {
   const how = p.dodge.left > 0 ? 'dodged' : blocked(w, from, p) ? 'blocked' : null;
   if (how) w.events.push({ type: how, who: p.id });
   if (how === 'blocked') hurtGolem(w, SHIELD_REBOUND, 'stone', false, p.id); // so a boss weak to stone really is
-  return how !== null;
+  return how !== null || popBubble(w, p);
 }
 
 /** Lands the blows whose time is up, unless they were dodged or blocked while they waited. */
@@ -60,7 +82,7 @@ export function hurtPlayer(w: World, amount: number, p: Player, cold = false) {
   p.hp = Math.max(0, p.hp - amount);
   w.events.push({ type: 'player-hit', amount, who: p.id });
   if (cold && p.hp > 0) chill(w, p);
-  if (p.hp > 0) return;
+  if (p.hp > 0 || rebirth(w, p)) return;
   p.down = true;
   p.help = 0;
   if (!checkLost(w)) {
@@ -77,11 +99,14 @@ export function checkLost(w: World): boolean {
   return true;
 }
 
+/** Lightning that a soaked boss feels more. */
+const CONDUCTS: ReadonlySet<string> = new Set(['storm', 'thunderstorm', 'orb', 'stormbees']);
+
 /** `steady` is damage over time, which the game shows without a hit reaction each frame. `by` is the wizard who did it. */
 export function hurtGolem(w: World, amount: number, kind: SpellKind | 'rock', steady = false, by?: number): void {
   const g = w.golem;
   if (!g || w.phase === 'won' || w.phase === 'lost') return;
-  const wet = g.soakLeft > 0 && (kind === 'storm' || kind === 'thunderstorm');
+  const wet = g.soakLeft > 0 && CONDUCTS.has(kind);
   const scale = multiplier(g.boss, kind) * (wet ? SOAKED_LIGHTNING : 1);
   amount *= scale * defence(g);
   g.hp = Math.max(g.dummy ? 1 : 0, g.hp - amount);

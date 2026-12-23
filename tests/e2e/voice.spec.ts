@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { CastScore } from '../../src/casting/chant';
+import { SPELLS } from '../../src/spells';
 
-const CHANTS = { fire: 'fire', stone: 'stone', wind: 'wind', frost: 'frost', storm: 'storm', great: 'fire' };
+const CHANTS: Record<string, string> = { ...Object.fromEntries(SPELLS.map(s => [s.id, s.id])), great: 'fire' };
 const FULL = ['0', '1'].flatMap(voice => Object.entries(CHANTS).map(([clip, spell]) => ({ file: `${voice}-${clip}`, spell, great: clip === 'great' })));
 type Heard = { ms: number; clarity: number; text: string; score: CastScore };
 type W = Record<string, any>;
@@ -27,34 +28,33 @@ test('loads with real progress and is ready', async () => {
   expect(progress[1]).toBeGreaterThan(40e6);
 });
 
-for (const [name, level] of [['quiet', 0], ['moderate noise', 0.05]] as const)
-  test(`${name}: every full chant is read correctly and quickly`, async () => {
+// Clips play at their real speed, so each speaker gets a test of their own.
+for (const [name, level] of [['quiet', 0], ['moderate noise', 0.05]] as const) for (const voice of ['0', '1'])
+  test(`${name}, speaker ${voice}: every full chant is read correctly and quickly`, async () => {
     await noise(level);
-    for (const { file, spell, great } of FULL) {
+    for (const { file, spell, great } of FULL.filter(f => f.file.startsWith(voice))) {
       const h = await hear(file);
       expect(h.score, `${file} heard "${h.text}"`).toMatchObject({ kind: 'judged', spell, great });
       expect((h.score as { quality: number }).quality, `${file} heard "${h.text}"`).toBeGreaterThanOrEqual(0.9);
       expect(h.ms).toBeLessThan(1000);
     }
-    for (const voice of ['0', '1']) {
-      expect((await hear(`${voice}-swap`)).score).toMatchObject({ kind: 'judged', mix: 'steam' });
-      const half = (await hear(`${voice}-half`)).score as { quality: number };
-      expect(half.quality).toBeGreaterThanOrEqual(0.3);
-      expect(half.quality).toBeLessThan(0.6);
-      expect((await hear(`${voice}-chat`)).score.kind).toBe('retry');
-    }
+    expect((await hear(`${voice}-swap`)).score).toMatchObject({ kind: 'judged', mix: 'steam' });
+    const half = (await hear(`${voice}-half`)).score as { quality: number };
+    expect(half.quality).toBeGreaterThanOrEqual(0.3);
+    expect(half.quality).toBeLessThan(0.6);
+    expect((await hear(`${voice}-chat`)).score.kind).toBe('retry');
   });
 
-test('loud noise: a chant works or is a free retry, never a punishment', async () => {
+for (const voice of ['0', '1']) test(`loud noise, speaker ${voice}: a chant works or is a free retry, never a punishment`, async () => {
   await noise(0.2);
-  for (const { file, spell } of FULL) {
+  for (const { file, spell } of FULL.filter(f => f.file.startsWith(voice))) {
     const { score, text } = await hear(file);
     if (score.kind === 'judged') {
       expect(score.spell, `${file} heard "${text}"`).toBe(spell);
       expect(score.quality, `${file} heard "${text}"`).toBeGreaterThanOrEqual(0.9);
     }
   }
-  for (const file of ['0-swap', '1-swap', '0-half', '1-half', '0-chat', '1-chat'])
+  for (const file of [`${voice}-swap`, `${voice}-half`, `${voice}-chat`])
     expect((await hear(file)).score.kind, file).toBe('retry');
   await noise(0);
 });

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { COMBO_WINDOW, MERGE_BONUS, release } from '../src/game/effects';
 import { createTeamWorld, stepTeam, type Act, type World } from '../src/game/world';
-import { SPELLS, MIX_PAIRS, type SpellKind } from '../src/spells';
+import { ELEMENTS, MIX_PAIRS, type SpellKind } from '../src/spells';
 
 /** Two wizards side by side, a few steps from a boss that is straight ahead of both. */
 function pair(): World {
@@ -26,7 +26,7 @@ test('two wizards casting different elements at the boss together make the mixed
 });
 
 test('every pair of elements has a combo, and it is the mix that both elements make', () => {
-  const ids = SPELLS.map(s => s.id);
+  const ids = ELEMENTS.map(e => e.id);
   for (const a of ids) for (const b of ids) {
     if (a >= b) continue;
     const w = pair();
