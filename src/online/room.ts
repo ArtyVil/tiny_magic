@@ -82,7 +82,7 @@ export class Room {
     }
     for (const seat of [...this.seats]) {
       seat.quiet += seconds;
-      const p = this.player(seat), swift = p ? swiftness(this.world, p) : 1;
+      const p = this.player(seat), swift = p ? Math.max(1, swiftness(this.world, p)) : 1; // wading is left to their own computer
       seat.reach = Math.min(MOST_REACH, seat.reach + FASTEST * swift * seconds);
       seat.dodgeWait -= seconds * (swift > 1 ? 2 : 1);
       if (seat.line && seat.quiet >= SILENT) { const { line } = seat; this.lose(seat); line.close(); }

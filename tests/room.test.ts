@@ -282,7 +282,38 @@ test('a boss that does not exist, or a pick in the middle of a fight, changes no
   pass(room, 0.1, a);
   expect(a.state.boss).toBe('golem');
   const lobby = new Room('BCDF'), c = connect(lobby);
-  c.raw(JSON.stringify({ t: 'boss', boss: 'kraken' }));
+  c.raw(JSON.stringify({ t: 'boss', boss: 'unicorn' }));
   pass(lobby, 0.1, c);
   expect(c.state.boss).toBe('golem');
+});
+
+test('the team can pick the tree or the kraken, and everyone sees its saplings or its tide', () => {
+  for (const boss of ['tree', 'kraken'] as const) {
+    const room = new Room('BCDF'), a = connect(room), b = connect(room);
+    a.say({ t: 'boss', boss });
+    pass(room, 0.1, a, b);
+    a.say({ t: 'ready', on: true });
+    b.say({ t: 'ready', on: true });
+    pass(room, 3.3, a, b);
+    expect(b.state.w.golem).toMatchObject({ boss, dummy: false, maxHp: 400 * 1.9 });
+    Object.assign(room.world.golem!, { plantIn: 0.01, tideIn: 0.01 });
+    pass(room, 0.3, a, b);
+    if (boss === 'tree') expect(b.state.w.golem!.saplings.length).toBeGreaterThan(0);
+    else expect(b.state.w.golem!.tide).toBeGreaterThan(0);
+  }
+});
+
+test('a wizard whose screen has not shown the tide yet is not pulled back for walking at full speed', () => {
+  const { room, a, b } = fight();
+  Object.assign(room.world.golem!, { boss: 'kraken', state: 'rest', timer: 99, tide: 99, tideIn: 99 });
+  pass(room, 1.4, a, b);
+  room.world.golem!.tide = 6.9;
+  let x = me(a).x, way = 1;
+  for (let t = 0; t < 6; t += 0.05) {
+    if (Math.abs(x + way * 0.25) > 6) way = -way;
+    x += way * 0.25; // 5 a second, a normal walk
+    a.say({ t: 'move', x, z: 7, aim: 0 });
+    pass(room, 0.05, b);
+  }
+  expect(a.last('put')).toBeUndefined();
 });

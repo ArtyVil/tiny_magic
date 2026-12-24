@@ -28,8 +28,8 @@ const noise = (x: number, y: number, z: number) => {
 };
 
 /** A rough boulder. Corners shared between faces move together, so it has no gaps. */
-export function boulder(radius: number, rough = 0.25, seed = 1): THREE.BufferGeometry {
-  const shape = new THREE.DodecahedronGeometry(radius, 0), at = shape.attributes.position;
+export function boulder(radius: number, rough = 0.25, seed = 1, shape: THREE.BufferGeometry = new THREE.DodecahedronGeometry(radius, 0)): THREE.BufferGeometry {
+  const at = shape.attributes.position;
   for (let i = 0; i < at.count; i++) {
     const [x, y, z] = [at.getX(i), at.getY(i), at.getZ(i)].map(v => Math.round(v * 100) / 100);
     const k = 1 - rough / 2 + rough * noise(x + seed, y, z);

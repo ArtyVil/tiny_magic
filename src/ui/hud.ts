@@ -159,7 +159,7 @@ export class Hud {
     if (!visible || amount < 1) return;
     const pop = el('span', { class: `hud hud-damage ${side}`, 'data-testid': 'damage' }, `${side === 'you' ? '-' : ''}${amount}`);
     // Like in an action game, the number appears over the head of whoever was hurt, a little off centre so they do not stack.
-    const who = side === 'foe' ? w.golem! : w.player, high = side === 'you' ? 2.4 : w.golem!.dummy ? 2.4 : ({ golem: 3.6, dragon: 5, titan: 4.6, roc: 5.2 })[w.golem!.boss];
+    const who = side === 'foe' ? w.golem! : w.player, high = side === 'you' ? 2.4 : w.golem!.dummy ? 2.4 : ({ golem: 3.6, dragon: 5, titan: 4.6, roc: 5.2, tree: 4.8, kraken: 4.6 })[w.golem!.boss];
     const spot = this.project?.(who.x, high, who.z);
     if (!spot) return;
     pop.style.left = `${spot[0] + (Math.random() - 0.5) * 70}px`;
@@ -177,6 +177,9 @@ export class Hud {
       }
       if (e.type === 'cracked') this.note('Its stoneskin cracks! Hit it now');
       if (e.type === 'marked') this.note('Thunder marks! Step out of the rings');
+      if (e.type === 'planted') this.note('Saplings! Walk over them before they heal it');
+      if (e.type === 'tide') this.note('High tide! Frost freezes it, and lightning runs through it');
+      if (e.type === 'tidefrozen') this.note('The tide freezes and drains away');
       if (e.who !== undefined && e.who !== w.me) continue; // it happened to a friend
       if (e.type === 'merge') this.note(`Your spells merge into ${nameOf(e.kind as SpellKind)}`);
       if (e.type === 'chilled') this.note('Chilled. One more blow freezes you');
@@ -184,7 +187,7 @@ export class Hud {
       if (e.type === 'player-hit') this.flashLeft = 1;
       if (e.type === 'golem-hit' && !e.steady && this.castLeft <= 1 && (e.scale as number) !== 1) this.note((e.scale as number) > 1 ? 'Weak to that! Extra damage' : 'It resists that element');
       else if (e.type === 'golem-hit' && e.armored && !e.steady && this.castLeft <= 1) this.note('Stoneskin takes the edge off. Turn a rock back at it');
-      if (e.type === 'enrage') this.note(({ golem: 'The golem is furious!', dragon: 'The dragon roars with rage!', titan: 'The titan howls and the air freezes!', roc: 'The roc screams and the sky crackles!' })[e.boss as BossId]);
+      if (e.type === 'enrage') this.note(({ golem: 'The golem is furious!', dragon: 'The dragon roars with rage!', titan: 'The titan howls and the air freezes!', roc: 'The roc screams and the sky crackles!', tree: 'The tree groans and its roots writhe!', kraken: 'The kraken thrashes and the sea rises!' })[e.boss as BossId]);
       const said = NOTES[e.type];
       if (said && this.castLeft <= 1) this.note(said); // never cover a cast result that is still being read
     }

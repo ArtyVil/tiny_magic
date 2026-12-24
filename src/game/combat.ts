@@ -1,7 +1,7 @@
 import type { SpellKind } from '../spells';
 import { multiplier } from './elements';
-import { chill, defence } from './mechanics';
-import { GOLEM_BODY } from './golem';
+import { WADING, chill, defence, flooded } from './mechanics';
+import { GOLEM_BODY, rooted } from './golem';
 import { rebirth, type Effect } from './effects';
 import { PLAYER_HEALTH, keepInside, type Player, type World } from './world';
 
@@ -29,9 +29,9 @@ export const standing = (p: Player) => !p.down && !p.away;
 export const wearing = (w: Pick<World, 'effects'>, p: Player, kind: SpellKind): Effect | undefined => w.effects.find(e => e.kind === kind && e.by === p.id);
 export const end = (w: World, e: Effect) => { w.effects = w.effects.filter(other => other !== e); };
 
-/** How much faster a wizard moves with a Tailwind. */
+/** How much faster a wizard moves with a Tailwind, which also carries them over the kraken's tide, or slower wading through it. */
 const TAILWIND = 1.4;
-export const swiftness = (w: Pick<World, 'effects'>, p: Player) => (wearing(w, p, 'tailwind') ? TAILWIND : 1);
+export const swiftness = (w: Pick<World, 'effects' | 'golem'>, p: Player) => (wearing(w, p, 'tailwind') ? TAILWIND : flooded(w.golem) ? WADING : 1);
 
 export function heal(p: Player, amount: number): void {
   if (standing(p)) p.hp = Math.min(PLAYER_HEALTH, p.hp + amount);
@@ -129,10 +129,10 @@ export function interrupt(w: World): void {
   w.events.push({ type: 'interrupted' });
 }
 
-/** Moves the golem directly away from a spot. The arena's edge stops it. */
+/** Moves the golem directly away from a spot. The arena's edge stops it. A rooted boss stays put. */
 export function pushGolem(w: World, from: Spot, far: number): void {
   const g = w.golem;
-  if (!g || g.dummy) return;
+  if (!g || g.dummy || rooted(g.boss)) return;
   const to = ahead(g, angleTo(from, g), far);
   g.x = to.x;
   g.z = to.z;

@@ -12,7 +12,7 @@ export default defineConfig({
     // Takes screenshots for a person to look at: npx playwright test --project=look
     { name: 'look', testMatch: 'look/{arena,menus,speed,staff,team}.ts', use: { channel: 'chrome' } },
     { name: 'mouse', testMatch: 'look/mouse.ts' },
-    { name: 'game', testMatch: ['play.spec.ts', 'interface.spec.ts', 'spells.spec.ts', 'team.spec.ts'], use: { channel: 'chrome' } },
+    { name: 'game', testMatch: ['play.spec.ts', 'interface.spec.ts', 'spells.spec.ts', 'team.spec.ts', 'bosses.spec.ts'], use: { channel: 'chrome' } },
     { name: 'release', testMatch: 'release.spec.ts', use: { channel: 'chrome' } },
     { name: 'edge', testMatch: 'smoke.spec.ts', use: { channel: 'msedge' } },
     // Firefox needs a test copy first: npx playwright install firefox

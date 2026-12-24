@@ -4,12 +4,14 @@ import type { GameEvent, World } from '../game/world';
 import type { BossId } from '../game/elements';
 import { BOSSES } from '../game/bosses';
 import { MARK_RADIUS, MARK_WARNING } from '../game/mechanics';
-import { GOLEM_BODY, WARNING, breathOf, slamRadius, type Rock } from '../game/golem';
+import { GOLEM_BODY, WARNING, breathOf, slamRadius, type Golem, type Rock } from '../game/golem';
 import { COLORS, boulder, flat, makeDragon, makeDummy, makeGolem, makeIsland, makeRoc, makeSky, makeTitan } from './models';
 import type { Quality } from './quality';
 import { SpellView } from './spell-view';
 import { colorOf } from './spell-colors';
 import type { SpellKind } from '../spells';
+import { KrakenView } from './kraken';
+import { TreeView } from './tree';
 import { WizardView } from './wizard-view';
 
 /** Behind the player and a little to the right, turned so that the middle of the screen is where spells go. */
@@ -19,6 +21,7 @@ const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 /** The colour each boss's skin turns toward as it loses health. */
 const HURT_TONE: Record<BossId, THREE.Color> = {
   golem: new THREE.Color(0xe0805a), dragon: new THREE.Color(0xff7a2a), titan: new THREE.Color(0x3f7ae0), roc: new THREE.Color(0xe8c24a),
+  tree: new THREE.Color(0x3d2a22), kraken: new THREE.Color(0xd8487a),
 };
 
 /** How far the roc's wings are held above flat, before they beat. */
@@ -31,6 +34,8 @@ const MOODS: Record<BossId, { top: number; middle: number; horizon: number; sun:
   dragon: { top: 0x1c0610, middle: 0x6a1c24, horizon: 0xff4a1a, sun: 0xff7a3a, fog: 0x5a1a22, light: 0xff5a2a },
   titan: { top: 0x0d1f3a, middle: 0x2f5f8f, horizon: 0xcfeeff, sun: 0xe8f8ff, fog: 0x7fa8c8, light: 0xcfe8ff },
   roc: { top: 0x0e1020, middle: 0x2f3a62, horizon: 0x9aa4c8, sun: 0xffe880, fog: 0x4a5272, light: 0xd8dcff },
+  tree: { top: 0x12303a, middle: 0x3f7d62, horizon: 0xf0e08a, sun: 0xfff4b8, fog: 0x6f9a70, light: 0xffe6a8 },
+  kraken: { top: 0x061530, middle: 0x10506e, horizon: 0x5fd6cc, sun: 0xd4fff4, fog: 0x226478, light: 0xb4f0ff },
 };
 
 /** How the golem holds itself: torso lean and twist, arm angles and leg angles. */
@@ -54,6 +59,8 @@ export class SceneView {
   private readonly dragon = makeDragon();
   private readonly titan = makeTitan();
   private readonly roc = makeRoc();
+  private readonly tree = new TreeView();
+  private readonly kraken = new KrakenView();
   private rocPose = { flap: 0.3, lean: 0, lift: 0, beak: 0.05, roll: 0 };
   private readonly sky = makeSky();
   /** A coloured light under the boss, in the colour of its element. */
@@ -63,11 +70,13 @@ export class SceneView {
   private markBoss: BossId = 'golem';
   private dragonPose = { rise: 0, jaw: 0.35, amp: 1.2, speed: 1.4, twist: 0, roll: 0 };
   private readonly rocks = new THREE.InstancedMesh(boulder(0.55, 0.35, 21), flat(COLORS.rock), 8);
-  /** What each boss throws besides rocks: fireballs, shards of ice and crackling feathers. */
-  private readonly shots: Record<'fire' | 'ice' | 'feather', THREE.InstancedMesh> = {
+  /** What each boss throws besides rocks: fireballs, shards of ice, crackling feathers, thorny seeds and blobs of ink. */
+  private readonly shots: Record<NonNullable<Rock['look']>, THREE.InstancedMesh> = {
     fire: new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.6, 1), new THREE.MeshBasicMaterial({ color: 0xff7a1a }), 12),
     ice: new THREE.InstancedMesh(new THREE.ConeGeometry(0.35, 1.4, 5).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xbfeeff }), 12),
     feather: new THREE.InstancedMesh(new THREE.ConeGeometry(0.16, 1.5, 4).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xfff27a }), 12),
+    seed: new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.42).scale(0.75, 0.75, 1.5), new THREE.MeshBasicMaterial({ color: 0xd8ff5a }), 12),
+    ink: new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.55, 1), new THREE.MeshBasicMaterial({ color: 0x9a5cff }), 12),
   };
   private readonly slamMark: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly chargeMark: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
@@ -126,7 +135,7 @@ export class SceneView {
     const fill = new THREE.DirectionalLight(0xc9b8ff, 1.1); // lights the side facing the player, away from the sunset
     fill.position.set(-6, 9, 14);
     this.scene.add(this.sky, makeIsland(), this.sun, fill, new THREE.HemisphereLight(0xb9a5e8, 0x6b5a66, 1.9),
-      this.golem.body, this.dragon.body, this.titan.body, this.roc.body, this.dummy, this.rocks, ...Object.values(this.shots), ...this.markViews.map(v => v.group), this.slamMark, this.chargeMark, this.breathMark, this.hellglow, this.spells.root);
+      this.golem.body, this.dragon.body, this.titan.body, this.roc.body, this.tree.root, this.kraken.root, this.dummy, this.rocks, ...Object.values(this.shots), ...this.markViews.map(v => v.group), this.slamMark, this.chargeMark, this.breathMark, this.hellglow, this.spells.root);
     this.resize();
   }
 
@@ -147,11 +156,12 @@ export class SceneView {
 
   /** Reacts to things that happen in an instant. `me` is the wizard on this computer. */
   react(events: GameEvent[], me: number): void {
+    this.kraken.react(events);
     for (const e of events) {
       if (e.type === 'player-hit' && e.who === me) this.trauma = 1;
       if (e.type === 'slam' || (e.type === 'blocked' && e.who === me)) this.trauma = Math.max(this.trauma, 0.5);
       if (e.type === 'enrage') this.trauma = 1;
-      if (e.type === 'breath') this.trauma = Math.max(this.trauma, 0.7);
+      if (e.type === 'breath' || e.type === 'roots' || e.type === 'breach') this.trauma = Math.max(this.trauma, 0.7);
       if (e.type === 'warn' && e.attack === 'breath') this.trauma = Math.max(this.trauma, 0.4); // the roar shakes the screen
       if (e.type === 'explode') this.trauma = Math.max(this.trauma, e.kind === 'rocks' ? 0.6 : 0.3);
       if (e.type === 'golem-hit' && !e.steady) {
@@ -217,6 +227,8 @@ export class SceneView {
     this.titan.body.visible = real && g.boss === 'titan';
     this.dragon.body.visible = real && g.boss === 'dragon';
     this.roc.body.visible = real && g.boss === 'roc';
+    this.tree.root.visible = real && g.boss === 'tree';
+    this.kraken.root.visible = real && g.boss === 'kraken';
     const glow = BOSSES[g.boss].glow;
     this.hellglow.color.setHex(glow);
     this.hellglow.intensity = real && g.boss !== 'golem' ? (g.boss === 'roc' ? 7 + Math.max(0, Math.sin(this.clock * 31)) * 9 : 9 + Math.sin(this.clock * 9) * 2 + Math.sin(this.clock * 23) * 1.5) : 0;
@@ -232,15 +244,24 @@ export class SceneView {
       this.chargeMark.material.color.setHex(glow);
     }
     this.drawMarks(g.marks ?? []);
-    this.breathMark.visible = false;
-    if (real && g.boss === 'dragon') { this.drawDragon(w, dt); return; }
-    if (real && g.boss === 'roc') { this.drawRoc(w, dt); return; }
+    const warned = g.attack && g.state === 'warn' ? 1 - Math.max(0, g.timer) / WARNING[g.attack] : 0;
+    this.drawWarnings(g, warned);
     this.flinch = Math.max(0, this.flinch - dt * 4);
     this.wobble = Math.max(0, this.wobble - dt * 1.1);
+    if (real && (g.boss === 'tree' || g.boss === 'kraken')) {
+      const look = this[g.boss];
+      look.draw({ g, dt, clock: this.clock, warned, flinch: this.flinch, won: w.phase === 'won', paused: w.paused, spells: this.spells });
+      this.tone(look.skin, g);
+      const wet = g.soakLeft > 0 || g.slowLeft > 0;
+      look.skin.emissive.setHex(g.slowLeft > 0 ? 0x3f7fd0 : g.burnLeft > 0 ? 0xb04010 : g.soakLeft > 0 ? 0x2a7fc0 : g.enraged ? 0x701808 : this.hitColor);
+      look.skin.emissiveIntensity = Math.max(this.flinch * 0.6, wet || g.burnLeft > 0 ? 0.3 : g.enraged ? 0.35 + Math.sin(this.clock * 10) * 0.15 : 0);
+      return;
+    }
+    if (real && g.boss === 'dragon') { this.drawDragon(w, dt); return; }
+    if (real && g.boss === 'roc') { this.drawRoc(w, dt); return; }
     if (g.dummy) {
       this.dummy.position.set(g.x, 0, g.z);
       this.dummy.rotation.set(-Math.sin(this.wobble * 22) * this.wobble * 0.28, 0, 0);
-      this.slamMark.visible = this.chargeMark.visible = false;
       return;
     }
     const speed = Math.hypot(g.x - this.last.gx, g.z - this.last.gz) / Math.max(dt, 1e-3);
@@ -248,7 +269,6 @@ export class SceneView {
     this.last.gz = g.z;
     const swing = Math.min(1, speed / 3) * Math.sin(this.clock * (speed > 5 ? 16 : 6));
     const to: Pose = { ...STANDING, left: 0.15 + swing * 0.5, right: 0.15 - swing * 0.5, legs: [swing * 0.6, -swing * 0.6] };
-    const warned = g.attack && g.state === 'warn' ? 1 - Math.max(0, g.timer) / WARNING[g.attack] : 0;
 
     if (w.phase === 'won') Object.assign(to, { lean: -1.35, drop: 0.75, left: -0.6, right: -0.6, spread: 0.9 });
     else if (g.state === 'held') Object.assign(to, { left: 1.4, right: 1.4, spread: 1.1, lean: Math.sin(this.clock * 9) * 0.2 });
@@ -286,22 +306,23 @@ export class SceneView {
     skin.emissiveIntensity = Math.max(this.flinch * 0.7, cracked ? 0.6 + Math.sin(this.clock * 8) * 0.2 : g.slowLeft > 0 || g.burnLeft > 0 ? 0.45 : 0);
     eyes.emissiveIntensity = w.phase === 'won' ? 0 : 1 + warned * 2;
 
-    this.slamMark.visible = g.attack === 'slam' && g.state === 'warn';
-    this.slamMark.position.set(g.x, 0.07, g.z);
-    this.slamMark.material.opacity = 0.35 + warned * 0.6;
-    this.chargeMark.visible = g.attack === 'charge' && g.state === 'warn';
-    this.chargeMark.position.set(g.x, 0.06, g.z);
-    this.chargeMark.rotation.y = -g.angle;
-    this.chargeMark.material.opacity = 0.12 + warned * 0.3;
-    this.breathMark.visible = g.attack === 'breath' && g.state === 'warn';
-    this.breathMark.position.set(g.x, 0.06, g.z);
-    this.breathMark.rotation.y = -g.angle;
-    this.breathMark.material.opacity = 0.14 + warned * 0.32;
     if (g.attack === 'breath' && g.state === 'attack' && !w.paused && w.phase !== 'won') {
       const mouth = ahead(g, g.angle, 2.6);
       this.spells.flame(mouth.x, mouth.z, g.angle, dt, { colors: [0xbfeeff, 0xffffff], y: 3.2, spread: 0.9 });
     }
     skin.emissive.setHex(g.soakLeft > 0 && g.boss === 'titan' ? 0x2a7fc0 : skin.emissive.getHex());
+  }
+
+  /** Marks on the ground that show where a slam, a charge or a breath will land. The kraken's tide lifts them to the top of the water. */
+  private drawWarnings(g: Golem, warned: number) {
+    const up = g.boss === 'kraken' && this.kraken.level > 0.02 ? this.kraken.level + 0.08 : 0, rises = { slam: 0.07, charge: 0.06, breath: 0.06 };
+    const opacity = { slam: 0.35 + warned * 0.6, charge: 0.12 + warned * 0.3, breath: 0.14 + warned * 0.32 };
+    for (const [attack, mark] of [['slam', this.slamMark], ['charge', this.chargeMark], ['breath', this.breathMark]] as const) {
+      mark.visible = !g.dummy && g.attack === attack && g.state === 'warn';
+      mark.position.set(g.x, up + rises[attack], g.z);
+      mark.rotation.y = -g.angle;
+      mark.material.opacity = opacity[attack];
+    }
   }
 
   /** The roc's marks. Each ring fills in as the bolt gets near, and the bolt flashes where it lands. */
@@ -382,17 +403,6 @@ export class SceneView {
     d.mouth.intensity = g.attack === 'breath' ? (striking ? 14 : warned * 8) : 0;
 
     // A cone of red on the ground shows where the breath will land, and the fire pours out when it does.
-    this.breathMark.visible = g.attack === 'breath' && warning;
-    this.breathMark.position.set(g.x, 0.06, g.z);
-    this.breathMark.rotation.y = -g.angle;
-    this.breathMark.material.opacity = 0.14 + warned * 0.32;
-    this.slamMark.visible = g.attack === 'slam' && warning;
-    this.slamMark.position.set(g.x, 0.07, g.z);
-    this.slamMark.material.opacity = 0.35 + warned * 0.6;
-    this.chargeMark.visible = g.attack === 'charge' && warning;
-    this.chargeMark.position.set(g.x, 0.06, g.z);
-    this.chargeMark.rotation.y = -g.angle;
-    this.chargeMark.material.opacity = 0.12 + warned * 0.3;
     if (!w.paused && w.phase !== 'won') {
       if (g.attack === 'breath' && striking) { d.chain[0].getWorldPosition(this.mouthAt); this.spells.flame(this.mouthAt.x, this.mouthAt.z, g.angle, dt, { y: this.mouthAt.y }); }
       this.spells.embers(g.x, g.z, dt);
@@ -415,9 +425,9 @@ export class SceneView {
       mesh.instanceMatrix.needsUpdate = true;
     };
     put(this.rocks, stones, true);
-    for (const look of ['fire', 'ice', 'feather'] as const) {
+    for (const look of Object.keys(this.shots) as (keyof typeof this.shots)[]) {
       const list = w.rocks.filter(r => r.look === look).slice(0, 12);
-      put(this.shots[look], list, look === 'fire');
+      put(this.shots[look], list, look === 'fire' || look === 'ink');
       if (look === 'fire') for (const ball of list) this.spells.embers(ball.x, ball.z, 0.03);
     }
     this.place.scale.setScalar(1);
@@ -454,17 +464,6 @@ export class SceneView {
     r.eyes.emissiveIntensity = w.phase === 'won' ? 0 : 1.2 + warned * 2 + angry * 2;
     r.bolt.emissiveIntensity = 0.6 + Math.max(0, Math.sin(this.clock * 27)) * (1 + warned * 2);
     r.mouth.intensity = g.attack === 'breath' ? (striking ? 14 : warned * 8) : 0;
-    this.breathMark.visible = g.attack === 'breath' && warning;
-    this.breathMark.position.set(g.x, 0.06, g.z);
-    this.breathMark.rotation.y = -g.angle;
-    this.breathMark.material.opacity = 0.14 + warned * 0.32;
-    this.slamMark.visible = g.attack === 'slam' && warning;
-    this.slamMark.position.set(g.x, 0.07, g.z);
-    this.slamMark.material.opacity = 0.35 + warned * 0.6;
-    this.chargeMark.visible = g.attack === 'charge' && warning;
-    this.chargeMark.position.set(g.x, 0.06, g.z);
-    this.chargeMark.rotation.y = -g.angle;
-    this.chargeMark.material.opacity = 0.12 + warned * 0.3;
     if (!w.paused && w.phase !== 'won' && g.attack === 'breath' && striking) {
       const mouth = ahead(g, g.angle, 3.4);
       this.spells.flame(mouth.x, mouth.z, g.angle, dt, { colors: [0xfff27a, 0xffffff], y: 2.2, spread: 0.2 });

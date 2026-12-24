@@ -11,13 +11,13 @@ import { robeColor, waitingFor } from './team-hud';
 
 const SPELL_TEXT: Record<SpellId, string> = {
   fire: 'Explodes on impact, then burns.', stone: 'Blocks what comes from the front for 5 seconds.',
-  wind: 'Pushes the golem back and turns rocks around.', frost: 'Slows the golem for 4 seconds and stops a charge.',
+  wind: 'Pushes the boss back, turns rocks around and stops a breath while it builds.', frost: 'Slows the boss for 4 seconds and stops a charge or a breach.',
   storm: 'Hits at once and stops an attack being prepared.',
   water: 'A wide wave rolls forward, hurts, soaks and pushes the boss, and washes away rocks and fireballs. A soaked boss takes more from Lightning and Frost, and fire cannot burn it.',
   wisps: 'Three sparks that find the boss by themselves and set it alight.',
   phoenix: 'For 15 seconds, if you would fall, you get back up in a burst of fire.',
   boulder: 'Rolls ahead, breaks rocks in its way and shoves the boss. It cracks the golem’s stoneskin.',
-  quake: 'Shakes the ground all around you. It trips a boss that is about to slam or charge.',
+  quake: 'Shakes the ground all around you. It trips a boss that is about to slam, charge or send up roots.',
   tailwind: 'You and friends beside you run faster and dodge twice as often for 8 seconds.',
   windblade: 'A blade that flies out and comes back, cutting both ways.',
   icelance: 'A fast spear of ice. If the boss is slowed, it shatters for nearly double damage.',
@@ -26,7 +26,7 @@ const SPELL_TEXT: Record<SpellId, string> = {
   overcharge: 'The next spell from you, and from friends beside you, hits 75% harder.',
   bubble: 'Takes one hit for you, from any side.',
   jet: 'A stream of water for 2 seconds. Keep it aimed to soak the boss and push it back.',
-  nature: 'Vines burst up and hold the boss to the spot for 3 seconds. They stop a charge.',
+  nature: 'Vines burst up and hold the boss to the spot for 3 seconds. They stop a charge or a breach.',
   bloom: 'A flower that heals everyone standing near it for 6 seconds.',
   sprout: 'A little plant that throws acorns at the boss. Cast any Water spell to grow it into a tree.',
 };
@@ -48,8 +48,10 @@ const ADVICE: Record<BossId, string> = {
   dragon: 'Use Water and Frost. Fire and Nature barely hurt it.',
   titan: 'Use Fire, and roll a Boulder at it. Lightning, wind or Surf stops its frost blast while it builds.',
   roc: 'It is quick. Wind and Frost hurt it, and lightning barely does. Dodge its dive.',
+  tree: 'Use Fire and Wind, and walk over its saplings before they heal it. Stand between the root lanes.',
+  kraken: 'Use Lightning and Nature. When its ring stops, step out or dodge. Any Frost spell ends the tide.',
 };
-const WINNER: Record<BossId, string> = { golem: 'The golem', dragon: 'The dragon', titan: 'The titan', roc: 'The roc' };
+const WINNER: Record<BossId, string> = { golem: 'The golem', dragon: 'The dragon', titan: 'The titan', roc: 'The roc', tree: 'The ancient tree', kraken: 'The kraken' };
 
 export interface Actions {
   practise(): void;
@@ -76,6 +78,8 @@ export interface Actions {
 export interface Lobby { code: string; link: string; players: Player[]; me: number; ready: number[]; starting: number | null; boss: BossId }
 type Name = 'title' | 'friends' | 'lobby' | 'menu' | 'pause' | 'microphone' | 'result' | 'book' | 'settings' | 'credits' | 'bosses';
 
+/** Joins names the way a sentence does: a, b and c. */
+const NAMES = new Intl.ListFormat('en-GB');
 const button = (label: string, act: () => void, main = false) => el('button', { type: 'button', class: main ? 'main' : '', onclick: act }, label);
 
 /** The menus. One is open at a time, and Esc goes back. */
@@ -165,7 +169,7 @@ export class Screens {
   /** Keeps the open lobby up to date. */
   update({ players, me, ready, starting, boss }: Lobby): void {
     const picks = BOSS_LIST.map(b => {
-      const pick = el('button', { type: 'button', class: b === boss ? 'main' : '', 'aria-pressed': b === boss, 'data-testid': `boss-${b}`, onclick: () => this.act.chooseBoss(b) }, BOSSES[b].name);
+      const pick = el('button', { type: 'button', class: b === boss ? 'main' : '', 'aria-pressed': String(b === boss), 'data-testid': `boss-${b}`, onclick: () => this.act.chooseBoss(b) }, BOSSES[b].name);
       return pick;
     });
     const shown = `${boss}`;
@@ -228,7 +232,7 @@ export class Screens {
   book(): void {
     const body = el('div', { class: 'book-body' });
     const tab = (id: 'elements' | 'bosses' | 'mixes', label: string) => {
-      const b = el('button', { type: 'button', role: 'tab', class: this.bookTab === id ? 'main' : '', 'aria-selected': this.bookTab === id, onclick: () => { this.bookTab = id; this.book(); } }, label);
+      const b = el('button', { type: 'button', role: 'tab', class: this.bookTab === id ? 'main' : '', 'aria-selected': String(this.bookTab === id), onclick: () => { this.bookTab = id; this.book(); } }, label);
       return b;
     };
     const panel = this.panel('Spellbook',
@@ -257,7 +261,7 @@ export class Screens {
 
   /** Which bosses an element is good and bad against, in words. */
   private against(id: ElementId): string {
-    const list = (which: (v: number) => boolean) => BOSS_LIST.filter(b => which(AFFINITY[b][id])).map(b => BOSSES[b].name.toLowerCase()).join(' and ');
+    const list = (which: (v: number) => boolean) => NAMES.format(BOSS_LIST.filter(b => which(AFFINITY[b][id])).map(b => BOSSES[b].name.toLowerCase()));
     return `Strong against the ${list(v => v > 1)}. Weak against the ${list(v => v < 1)}.`;
   }
 

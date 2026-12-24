@@ -1,7 +1,7 @@
 import type { BossId } from './elements';
 
 /** How a thrown volley looks and how many there are. `fan` is the angle between neighbours. */
-export interface Volley { count: number; enraged: number; fan: number; look: 'rock' | 'fire' | 'ice' | 'feather' }
+export interface Volley { count: number; enraged: number; fan: number; look: 'rock' | 'fire' | 'ice' | 'feather' | 'seed' | 'ink' }
 export interface Boss {
   id: BossId; name: string; health: number; story: string;
   /** The one rule that sets this boss apart from the others. */
@@ -9,7 +9,10 @@ export interface Boss {
   /** The attack names a player sees, each with its answer. */
   attacks: [string, string][];
   fight: {
+    /** Walking speed. 0 is a boss that is rooted to its spot: nothing pushes or pulls it either. */
     walk: number; rest: number; haste: number; chargeSpeed: number;
+    /** What it does instead of a charge, for as much harm as `hurt.charge`. */
+    rush?: 'roots' | 'breach';
     hurt: { slam: number; throw: number; charge: number; breath: number };
     slam: number;
     breath: { range: number; half: number };
@@ -69,6 +72,34 @@ export const BOSSES: Record<BossId, Boss> = {
     fight: {
       walk: 3.0, rest: 3.4, haste: 1.25, chargeSpeed: 11, hurt: { slam: 12, throw: 5, charge: 16, breath: 18 }, slam: 5.5,
       breath: { range: 14, half: 0.18 }, volley: { count: 5, enraged: 7, fan: 0.2, look: 'feather' }, picks: { closeBreath: 0.5, farBreath: 0.3, farVolley: 0.35 },
+    },
+  },
+  tree: {
+    id: 'tree', name: 'Ancient tree', health: 400, glow: 0xb6f04a,
+    mechanic: { name: 'Saplings', text: 'It plants saplings around the arena, and each one heals it. Walk over them, or hit them with a Fireball, Boulder, Wind blade or Quake. While the tree burns, nothing heals it.' },
+    story: 'Older than the islands, and rooted in the middle of the arena. Fire and wind hurt it, and a Fire whirl gets caught in its branches. Lightning runs off into the ground, and plants are its friends.',
+    attacks: [
+      ['Root surge', 'Roots burst up along three lanes, five when it is enraged. The lanes stay where they first show, so step between them. A Quake or lightning stops it.'],
+      ['Branch slam', 'Its arms crash down all around it. Dodge or Shield.'], ['Seed volley', 'Five thorny seeds fan out wide, seven when it is enraged. Surf washes them away, wind turns them back.'],
+      ['Pollen cloud', 'A wide choking cone. A Shield blocks it, and lightning, wind or Surf stops it while it builds.'], ['Rage', 'Below half health it attacks faster and plants three saplings at a time.'],
+    ],
+    fight: {
+      walk: 0, rest: 3.4, haste: 1.3, chargeSpeed: 0, rush: 'roots', hurt: { slam: 20, throw: 7, charge: 16, breath: 15 }, slam: 5,
+      breath: { range: 10, half: 0.48 }, volley: { count: 5, enraged: 7, fan: 0.26, look: 'seed' }, picks: { closeBreath: 0.4, farBreath: 0.25, farVolley: 0.35 },
+    },
+  },
+  kraken: {
+    id: 'kraken', name: 'Tide kraken', health: 400, glow: 0x4ff0e0,
+    mechanic: { name: 'High tide', text: 'Every so often the sea floods the arena for 7 seconds and you wade slowly. Any Frost spell freezes the water away. Or leave it in, because lightning hits 1.5 times harder while it lasts. A Tailwind carries you over it.' },
+    story: 'It came up from under the clouds and brought the sea with it. Lightning and plants hurt it. Water and fire do little.',
+    attacks: [
+      ['Breach', 'It dives, and a ring follows you. When the ring stops, step out before it bursts up, or dodge. Frost or Thorn vines stop it.'],
+      ['Tentacle slam', 'All its arms crash down in a wide circle. Dodge or Shield. Lightning breaks it off.'], ['Ink volley', 'Three blobs of ink fan out, five when it is enraged. Surf washes them away, wind turns them back.'],
+      ['Torrent', 'A long, narrow blast of water. A Shield blocks it, and lightning, wind or Surf stops it while it builds.'], ['Rage', 'Below half health it is quicker and the tide comes in more often.'],
+    ],
+    fight: {
+      walk: 2.0, rest: 3.4, haste: 1.25, chargeSpeed: 0, rush: 'breach', hurt: { slam: 18, throw: 8, charge: 18, breath: 18 }, slam: 5,
+      breath: { range: 12, half: 0.24 }, volley: { count: 3, enraged: 5, fan: 0.32, look: 'ink' }, picks: { closeBreath: 0.4, farBreath: 0.3, farVolley: 0.3 },
     },
   },
 };

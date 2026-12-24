@@ -1,7 +1,7 @@
 import { elementsOf, isSpell, mixOf, type MixId, type SpellId, type SpellKind } from '../spells';
 import { ahead, angleTo, distance, end, heal, hurtGolem, interrupt, pushGolem, standing, turnBetween, wearing } from './combat';
-import { GOLEM_BODY, slamRadius } from './golem';
-import { crack } from './mechanics';
+import { BREACH_RADIUS, GOLEM_BODY, inLanes, rooted, slamRadius } from './golem';
+import { crack, freezeTide } from './mechanics';
 import { ARENA_RADIUS, keepInside, type Player, type World } from './world';
 
 export interface Effect {
@@ -70,7 +70,7 @@ export const MERGE_BONUS = 1.5;
 /** A merged Blast goes off this far short of the boss, instead of right in front of the caster. */
 const BLAST_SHORT = 2;
 const STRIKES = 4, STRIKE_GAP = 0.8, SOAK_SECONDS = 5, SPOUT_SPEED = 3.5;
-const HAILSTONES = 6, HAIL_SECONDS = 2, WHIRL_SPEED = 4, TORNADO_SPEED = 4, HOLD_SECONDS = 1;
+const HAILSTONES = 6, HAIL_SECONDS = 2, WHIRL_SPEED = 4, WHIRL_CAUGHT = 3.4, TORNADO_SPEED = 4, HOLD_SECONDS = 1;
 const DUMMY_RECOVERS_AFTER = 2;
 
 type NewEffect = Pick<Effect, 'kind' | 'x' | 'z' | 'angle' | 'power' | 'size' | 'by'>;
@@ -136,6 +136,7 @@ function begin(w: World, e: NewEffect): Effect {
   const effect: Effect = { id: w.nextId++, age: 0, stage: 0, life: LIFE[e.kind] * (LASTING.has(e.kind) ? e.power : 1), ...e };
   if (ONE_EACH.has(e.kind)) w.effects = w.effects.filter(other => other.kind !== e.kind || other.by !== e.by);
   if (elementsOf(e.kind).includes('water')) grow(w);
+  if (elementsOf(e.kind).includes('frost')) freezeTide(w);
   w.effects.push(effect);
   const { power, size } = e;
   switch (e.kind) {
@@ -146,12 +147,12 @@ function begin(w: World, e: NewEffect): Effect {
       if (inCone(w, effect, 9 * size, 40)) {
         hurtGolem(w, DAMAGE.frost * power, 'frost', false, e.by);
         slow(w, SLOW_SECONDS * power * (w.golem!.soakLeft > 0 ? SOAKED_FROST : 1));
-        if (w.golem!.attack === 'charge') interrupt(w);
+        if (w.golem!.attack === 'charge' || w.golem!.attack === 'breach') interrupt(w);
       }
       break;
     case 'wind':
       if (inCone(w, effect, 8 * size, 60)) {
-        if (w.golem!.attack === 'throw' && w.golem!.state === 'warn') interrupt(w);
+        if ((w.golem!.attack === 'throw' || w.golem!.attack === 'breath') && w.golem!.state === 'warn') interrupt(w);
         hurtGolem(w, DAMAGE.wind * power, 'wind', false, e.by);
         pushGolem(w, effect, 5 * power);
       }
@@ -161,7 +162,7 @@ function begin(w: World, e: NewEffect): Effect {
       break;
     case 'quake':
       if (toGolem(w, effect) <= QUAKE_RADIUS * size) {
-        if (w.golem!.attack === 'slam' || w.golem!.attack === 'charge') interrupt(w); // it loses its footing
+        if (['slam', 'charge', 'roots'].includes(w.golem!.attack!)) interrupt(w); // it loses its footing
         hurtGolem(w, DAMAGE.quake * power, 'quake', false, e.by);
       }
       break;
@@ -219,7 +220,7 @@ function root(w: World, seconds: number) {
   const g = w.golem;
   if (!g || g.dummy) return;
   g.rootLeft = Math.max(g.rootLeft, seconds);
-  if (g.attack === 'charge') interrupt(w);
+  if (g.attack === 'charge' || g.attack === 'breach') interrupt(w);
 }
 
 /** Water turns every Sprout into a small tree that throws harder. */
@@ -339,7 +340,7 @@ function move(w: World, e: Effect, before: number, dt: number) {
     }
     case 'snowman': {
       if (e.stage || !g || g.dummy) break;
-      const near = distance(e, g), hit = g.state === 'attack' && (g.attack === 'slam' ? near <= slamRadius(g.boss) : g.attack === 'charge' ? near <= 2.4 : g.attack === 'breath');
+      const near = distance(e, g), hit = g.state === 'attack' && (g.attack === 'slam' ? near <= slamRadius(g.boss) : g.attack === 'charge' ? near <= 2.4 : g.attack === 'breach' ? near <= BREACH_RADIUS : g.attack === 'roots' ? inLanes(g, e, 0.5) : g.attack === 'breath');
       if (!hit && !w.rocks.some(rock => !rock.friendly && distance(rock, e) < 1.2)) break;
       e.stage = 1; // it bursts into snow
       e.life = e.age + SNOWMAN_LAST;
@@ -442,7 +443,8 @@ function move(w: World, e: Effect, before: number, dt: number) {
       });
       break;
     case 'firewhirl':
-      Object.assign(e, ahead(e, e.angle, WHIRL_SPEED * dt));
+      if (!e.stage && w.golem && rooted(w.golem.boss) && toGolem(w, e) <= 0.5) Object.assign(e, { stage: 1, life: Math.min(e.life, e.age + WHIRL_CAUGHT) }); // the tree's branches catch it
+      if (!e.stage) Object.assign(e, ahead(e, e.angle, WHIRL_SPEED * dt));
       keepInside(e, 1);
       if (toGolem(w, e) <= WHIRL_RADIUS * e.size) hurtGolem(w, 6 * e.power * dt, 'firewhirl', true, e.by);
       break;
@@ -526,7 +528,7 @@ function move(w: World, e: Effect, before: number, dt: number) {
       const from = distance(e, g);
       if (e.age < TORNADO_PULL_SECONDS && !g.dummy) {
         interrupt(w);
-        Object.assign(g, ahead(g, angleTo(g, e), Math.min(from, TORNADO_SPEED * dt)));
+        if (!rooted(g.boss)) Object.assign(g, ahead(g, angleTo(g, e), Math.min(from, TORNADO_SPEED * dt)));
       } else if (before < TORNADO_PULL_SECONDS && e.age >= TORNADO_PULL_SECONDS) {
         hurtGolem(w, 8 * e.power, 'tornado', false, e.by);
         if (!g.dummy) Object.assign(g, { state: 'held', attack: null, timer: HOLD_SECONDS * e.power });

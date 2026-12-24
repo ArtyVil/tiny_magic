@@ -9,12 +9,12 @@ import { type SpellKind } from '../src/spells';
 import { seeded } from './helpers';
 
 const still: Input = { moveX: 0, moveZ: 0, aim: 0, dodge: false, release: false, releaseAll: false, chanting: false, drawing: false };
-const NEW = ['titan', 'roc'] as const;
+const NEW = ['titan', 'roc', 'tree', 'kraken'] as const;
 
 test('the boss list is the bosses table, and only those ids are bosses', () => {
   expect([...BOSS_LIST].sort()).toEqual(Object.keys(BOSSES).sort());
-  expect(isBoss('titan') && isBoss('roc') && isBoss('golem') && isBoss('dragon')).toBe(true);
-  expect(isBoss('kraken')).toBe(false);
+  expect(['golem', 'dragon', 'titan', 'roc', 'tree', 'kraken'].every(isBoss)).toBe(true);
+  expect(isBoss('unicorn')).toBe(false);
   expect(multiplier('titan', 'fire')).toBe(1.5);
   expect(multiplier('roc', 'blizzard')).toBe(1.5);
   expect(multiplier('roc', 'rock')).toBe(1);
@@ -31,7 +31,7 @@ test.each(BOSS_LIST)('%s has its own health, and a warning of at least 1.5 secon
 function warning(boss: BossId, attack: Attack): World {
   const w = createWorld('fight', boss), gap = attack === 'slam' ? 3 : 8;
   Object.assign(w.player, { x: 0, z: 6 });
-  Object.assign(w.golem!, { x: 0, z: 6 - gap, state: 'warn', attack, timer: WARNING[attack] });
+  Object.assign(w.golem!, { x: 0, z: 6 - gap, state: 'warn', attack, timer: WARNING[attack], spot: { x: 0, z: 6 } });
   return w;
 }
 function play(w: World, seconds = 4) {
@@ -43,10 +43,10 @@ function play(w: World, seconds = 4) {
   return types;
 }
 
-test.each(NEW.flatMap(b => (['slam', 'throw', 'charge', 'breath'] as Attack[]).map(a => [b, a] as const)))('the %s’s %s hurts a wizard who stands still, once', (boss, attack) => {
+test.each(NEW.flatMap(b => (['slam', 'throw', BOSSES[b].fight.rush ?? 'charge', 'breath'] as Attack[]).map(a => [b, a] as const)))('the %s’s %s hurts a wizard who stands still, once', (boss, attack) => {
   const w = warning(boss, attack);
   expect(play(w)).toContain('player-hit');
-  expect(w.player.hp).toBe(100 - BOSSES[boss].fight.hurt[attack === 'throw' ? 'throw' : attack]);
+  expect(w.player.hp).toBe(100 - BOSSES[boss].fight.hurt[attack === 'roots' || attack === 'breach' ? 'charge' : attack]);
 });
 
 test.each(NEW)('the %s’s breath misses a wizard who is behind it or too far away', boss => {
@@ -55,8 +55,8 @@ test.each(NEW)('the %s’s breath misses a wizard who is behind it or too far aw
   expect(play(far)).not.toContain('player-hit');
 });
 
-test('a titan throws three ice shards and a roc five feathers, and more when enraged', () => {
-  for (const [boss, look] of [['titan', 'ice'], ['roc', 'feather']] as const) {
+test('each boss throws its own kind of volley, and more when enraged', () => {
+  for (const [boss, look] of [['titan', 'ice'], ['roc', 'feather'], ['tree', 'seed'], ['kraken', 'ink']] as const) {
     const v = BOSSES[boss].fight.volley;
     for (const enraged of [false, true]) {
       const w = warning(boss, 'throw');
@@ -83,11 +83,14 @@ test.each(NEW)('a %s becomes enraged at half health, and says so once', boss => 
 });
 
 /** A middling player who dodges 4 warnings in 5 and casts one spell every 5 seconds, from the spells that suit the boss. */
-const PLANS: Record<'titan' | 'roc', SpellKind[]> = {
+type New = (typeof NEW)[number];
+const PLANS: Record<New, SpellKind[]> = {
   titan: ['fire', 'storm', 'fire', 'geyser'],
   roc: ['frost', 'water', 'storm', 'frost'],
+  tree: ['fire', 'wind', 'fire', 'water'],
+  kraken: ['storm', 'frost', 'storm', 'nature'],
 };
-function fight(boss: 'titan' | 'roc', seed: number) {
+function fight(boss: New, seed: number) {
   const random = seeded(seed), w = createWorld('fight', boss);
   let nextCast = 2, reacting = false, dodgeAt = Infinity, n = 0;
   for (let i = 0; i < 600 * 50 && w.phase === 'fight'; i++) {
@@ -105,7 +108,13 @@ function fight(boss: 'titan' | 'roc', seed: number) {
       input.moveX = Math.sin(away);
       input.moveZ = -Math.cos(away);
     }
-    if (reacting && ((g.attack === 'slam' && g.state === 'warn' && g.timer < 0.12) || (g.attack === 'breath' && g.state === 'warn' && g.timer < 0.12)
+    const sapling = [...g.saplings].sort((a, b) => distance(a, w.player) - distance(b, w.player))[0];
+    if (sapling && !threatened) { // walks over the nearest sapling
+      const way = angleTo(w.player, sapling) - aim;
+      input.moveX = Math.sin(way);
+      input.moveZ = Math.cos(way);
+    }
+    if (reacting && ((g.attack !== 'throw' && g.attack !== 'charge' && g.state === 'warn' && g.timer < 0.12)
       || (g.attack === 'charge' && g.state === 'attack' && far < 4.5) || nearRock)) input.dodge = w.time < dodgeAt;
     if (w.time >= nextCast) {
       nextCast += 5;

@@ -1,7 +1,8 @@
 import type { Outcome } from '../casting/odds';
 import type { SpellKind } from '../spells';
 
-export type SoundName = SpellKind | Outcome | 'retry' | 'warn' | 'hit' | 'win' | 'lose' | 'slam' | 'dodge' | 'blocked' | 'explode' | 'thud' | 'roar' | 'breath';
+export type SoundName = SpellKind | Outcome | 'retry' | 'warn' | 'hit' | 'win' | 'lose' | 'slam' | 'dodge' | 'blocked' | 'explode' | 'thud' | 'roar' | 'breath'
+  | 'roots' | 'breach' | 'planted' | 'trampled' | 'tide';
 
 /** One layer of a sound: a tone or filtered noise that slides from one pitch to another. Times are in seconds. */
 interface Layer { wave: OscillatorType | 'noise'; from: number; to?: number; time: number; at?: number; loud?: number; rise?: number }
@@ -58,6 +59,11 @@ const SOUNDS: Record<SoundName, Layer[]> = {
   raingarden: [hiss(2600, 1800, 1.4, 0, 0.35, 0.3), tone('triangle', 659, 659, 0.6, 0.1, 0.14), tone('triangle', 880, 880, 0.7, 0.35, 0.12)],
   roar: [tone('sawtooth', 75, 40, 1.5, 0, 0.55), hiss(350, 110, 1.4, 0, 0.9, 0.2), tone('square', 120, 55, 1.3, 0.1, 0.18), tone('sawtooth', 160, 70, 1.0, 0.25, 0.15)],
   breath: [hiss(400, 1500, 1.2, 0, 0.9, 0.15), tone('sawtooth', 90, 190, 1.1, 0, 0.2), hiss(2500, 500, 0.9, 0.1, 0.4)],
+  roots: [hiss(140, 420, 0.7, 0, 1, 0.02), tone('sawtooth', 55, 120, 0.5, 0, 0.25), hiss(900, 200, 0.4, 0.1, 0.5)], // wood tearing up through the ground
+  breach: [hiss(300, 2200, 0.9, 0, 0.9, 0.05), tone('sine', 60, 170, 0.5, 0, 0.6), hiss(2600, 500, 1, 0.25, 0.5, 0.1)],
+  planted: [tone('triangle', 196, 294, 0.3, 0, 0.25), tone('triangle', 247, 370, 0.35, 0.14, 0.22), hiss(500, 900, 0.4, 0, 0.25, 0.1)],
+  trampled: [hiss(1200, 300, 0.22, 0, 0.6), tone('triangle', 330, 150, 0.2, 0, 0.25)],
+  tide: [hiss(180, 900, 2.2, 0, 0.8, 1), tone('sine', 55, 95, 2, 0, 0.4), hiss(2400, 1100, 1.4, 0.8, 0.3, 0.5)],
   work: [tone('triangle', 523, 523, 0.14), tone('triangle', 784, 784, 0.35, 0.1)],
   altered: [tone('triangle', 523, 523, 0.13), tone('triangle', 698, 698, 0.13, 0.1), tone('triangle', 988, 1047, 0.5, 0.2)],
   weak: [tone('triangle', 523, 494, 0.3, 0, 0.2)],

@@ -2,7 +2,7 @@
 
 A wizard game for the browser. Speak a chant or draw a rune to cast. The better you cast it, the likelier it is to work, and a chant with changed words can turn into a different spell.
 
-It has a practice area, four bosses (a stone golem, a fire dragon, a frost titan and a storm roc), seven elements with three spells each, and twenty-one changed spells. Choose who to fight from **Choose a boss** on the title or pause screen, alone or with up to three friends.
+It has a practice area, six bosses (a stone golem, a fire dragon, a frost titan, a storm roc, an ancient tree and a tide kraken), seven elements with three spells each, and twenty-one changed spells. Choose who to fight from **Choose a boss** on the title or pause screen, alone or with up to three friends.
 
 ## Elements
 
@@ -40,6 +40,8 @@ Practice teaches them in three lessons of seven, one spell from each element at 
 | Fire dragon | Water, Frost | Fire, Stone, Nature |
 | Frost titan | Fire, Stone | Frost, Water |
 | Storm roc | Wind, Frost | Stone, Lightning |
+| Ancient tree | Fire, Wind | Lightning, Nature |
+| Tide kraken | Lightning, Nature | Fire, Water |
 
 Every spell counts as its element, and a changed spell takes the average of its two. **Surf** is a wide wave that rolls forward from you, hits the boss once as it passes, shoves it back, and washes away rocks and fireballs in its path. It leaves a boss **soaked** for 5 seconds: Lightning hits it 1.5 times harder, Frost slows it 1.5 times longer, and fire can't burn it. The numbers are in `src/game/elements.ts`.
 
@@ -53,10 +55,14 @@ Each boss also has one mechanic of its own that changes how you fight it (all in
 | Fire dragon | **Scorching heat**: burns anyone close, wider when enraged. Soaking it with Water puts the fire out. |
 | Frost titan | **Frostbite**: its blows chill you, and a second one while chilled freezes you for 2 seconds so you cannot cast. |
 | Storm roc | **Thunder marks**: rings appear where each wizard stands, and a bolt lands there 1.6 seconds later. Step out or dodge. |
+| Ancient tree | **Saplings**: it plants saplings that heal it. Walk over them, or hit them with a Fireball, Boulder, Wind blade or Quake. While the tree burns, nothing heals it. |
+| Tide kraken | **High tide**: the sea floods the arena for 7 seconds. You wade at 60% of your speed, and lightning hits 1.5 times harder. Any Frost spell freezes it away, and a Tailwind carries you over it. |
 
 - **Fire dragon** (rears up on its hind legs): a cone of fire, fans of three fireballs (five when enraged), a tail sweep and a dive.
 - **Frost titan**: a ground slam, three ice shards, a wide frost blast and a slow, heavy charge.
 - **Storm roc**: a long, narrow lightning beam, five feathers, a wing gust and a fast dive.
+- **Ancient tree** (rooted in the middle, so nothing pushes or pulls it): roots that burst up along three lanes (five when enraged), a branch slam, five seeds and a wide pollen cloud. A Fire whirl gets caught in its branches and keeps burning.
+- **Tide kraken**: it dives and bursts up under a ring that follows you and then stops, a tentacle slam, three blobs of ink and a long torrent.
 
 Lightning, wind or Surf stops any breath while it builds. A boss becomes enraged at half health.
 

@@ -544,6 +544,12 @@ export class SpellView {
     }
   }
 
+  /** Specks thrown out around a spot, such as leaves, foam or splinters. `n` may be a rate times the frame's length. */
+  scatter(x: number, y: number, z: number, n: number, look: { colors: number[]; width: number; speed: number; size: number; life: number; pull: number; vx?: number; vy?: number; vz?: number }): void {
+    const { colors, width, speed, size, life, pull, vx = 0, vy = 0, vz = 0 } = look, off = () => (Math.random() - 0.5) * width;
+    for (let i = this.dust.howMany(n); i > 0; i--) this.dust.add(x + off(), y + off() * 0.4, z + off(), colors[i % colors.length], speed, size, life, pull, vx, vy, vz);
+  }
+
   /** Embers drifting up around somewhere hot. */
   embers(x: number, z: number, dt: number): void {
     for (let i = this.dust.howMany(34 * dt); i > 0; i--)
