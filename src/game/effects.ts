@@ -1,4 +1,6 @@
-import { elementsOf, isSpell, mixOf, type MixId, type SpellId, type SpellKind } from '../spells';
+import { elementsOf, isSignature, isSpell, mixOf, type MixId, type SpellId, type SpellKind } from '../spells';
+import { loadout } from './loadout';
+import { SIGNATURE_LIFE, beginSignature, moveSignature } from './signatures';
 import { ahead, angleTo, distance, end, heal, hurtGolem, interrupt, pushGolem, standing, turnBetween, wearing } from './combat';
 import { BREACH_RADIUS, GOLEM_BODY, inLanes, rooted, slamRadius } from './golem';
 import { crack, freezeTide } from './mechanics';
@@ -12,6 +14,8 @@ export interface Effect {
   by: number;
   /** A Sprout that water has turned into a tree. */
   grown?: boolean;
+  /** A character's own spell: whether an element has changed it, which cast it came from, and whether that cast has landed. */
+  twist?: boolean; cast?: number; landed?: boolean;
 }
 
 /** Seconds each spell lasts at full power. Instant spells stay briefly so they can be seen. */
@@ -23,15 +27,18 @@ const LIFE: Record<SpellKind, number> = {
   wisps: 6, phoenix: 15, boulder: 2.2, quake: 0.8, tailwind: 8, windblade: 2.4, icelance: 0.7, snowman: 8,
   orb: 5.6, overcharge: 10, bubble: 12, jet: 2.2, nature: 3.4, bloom: 6, sprout: 12.4,
   wildfire: 5, thornwall: 6, petalstorm: 6, winterrose: 2, stormbees: 5.5, raingarden: 6,
+  ...SIGNATURE_LIFE,
 };
 /** Spells whose length depends on how well they were cast. */
-const LASTING: ReadonlySet<SpellKind> = new Set(['stone', 'steam', 'lavawall', 'firewhirl', 'icewall', 'blizzard', 'mudpit', 'phoenix', 'tailwind', 'snowman', 'bubble', 'wildfire', 'thornwall']);
+const LASTING: ReadonlySet<SpellKind> = new Set(['stone', 'steam', 'lavawall', 'firewhirl', 'icewall', 'blizzard', 'mudpit', 'phoenix', 'tailwind', 'snowman', 'bubble', 'wildfire', 'thornwall', 'stillness', 'barkskin']);
+/** Things to stand behind, which some builds make last longer. */
+const WALLS: ReadonlySet<SpellKind> = new Set(['stone', 'icewall', 'lavawall', 'thornwall']);
 /** Spells that stay on a wizard and move with them. A second one of a kind replaces the first. */
-export const WORN: ReadonlySet<SpellKind> = new Set(['stone', 'phoenix', 'tailwind', 'overcharge', 'bubble', 'jet', 'petalstorm']);
+export const WORN: ReadonlySet<SpellKind> = new Set(['stone', 'phoenix', 'tailwind', 'overcharge', 'bubble', 'jet', 'petalstorm', 'dash', 'parry', 'runestorm', 'barkskin', 'tether']);
 const ONE_EACH: ReadonlySet<SpellKind> = new Set([...WORN, 'snowman', 'sprout']);
 /** Spells for the wizards and not against the boss. A friend's attack never swallows one in a team combo. */
 const HELPS: ReadonlySet<SpellKind> = new Set(['phoenix', 'tailwind', 'snowman', 'overcharge', 'bubble', 'bloom', 'sprout']);
-const AT_A_DISTANCE: ReadonlySet<SpellKind> = new Set(['blizzard', 'hail', 'rocks', 'tornado', 'geyser', 'glacier', 'mudpit', 'thunderstorm', 'nature', 'wildfire', 'winterrose']);
+const AT_A_DISTANCE: ReadonlySet<SpellKind> = new Set(['blizzard', 'hail', 'rocks', 'tornado', 'geyser', 'glacier', 'mudpit', 'thunderstorm', 'nature', 'wildfire', 'winterrose', 'stillness', 'eclipse']);
 
 export const EXPLOSION = 2.5, STEAM_RADIUS = 5, WHIRL_RADIUS = 2, BLIZZARD_RADIUS = 6, HAIL_RADIUS = 4, ROCKS_RADIUS = 3;
 /** Surf, the wave Water makes: how fast its front rolls, how wide it is on each side, and how far it goes. */
@@ -96,9 +103,9 @@ export function release(w: World, aim: number, spell = w.staff[0], p = w.player)
 }
 
 type Part = { power: number; size: number };
-/** Sends out two spells as one mixed spell, stronger than their average. */
-export function merge(w: World, kind: MixId, a: Part, b: Part, aim: number, p: Player): void {
-  const effect = { kind, power: ((a.power + b.power) / 2) * MERGE_BONUS, size: Math.max(a.size, b.size) };
+/** Sends out two spells as one mixed spell, stronger than their average. `clash` is a build's own bonus for two elements that fight each other. */
+export function merge(w: World, kind: MixId, a: Part, b: Part, aim: number, p: Player, clash = 1): void {
+  const effect = { kind, power: ((a.power + b.power) / 2) * MERGE_BONUS * clash, size: Math.max(a.size, b.size) };
   if (kind !== 'blast') { send(w, kind, effect.power, effect.size, aim, p); return; }
   const to = target(w, aim, p), at = ahead(p, aim, Math.max(0, distance(p, to) - BLAST_SHORT));
   begin(w, { ...effect, angle: aim, x: at.x, z: at.z, by: p.id });
@@ -119,6 +126,7 @@ function landing(w: World, aim: number, p: Player): { x: number; z: number } {
 
 /** A spell that goes wrong and goes off where its caster stands. */
 export function misfire(w: World, kind: SpellKind, power: number, p = w.player): void {
+  if (isSignature(kind)) return void w.events.push({ type: 'explode', kind, x: p.x, z: p.z }); // only a puff: a stray ultimate would be a gift
   const e = begin(w, { kind, power, size: power, angle: p.aim, x: p.x, z: p.z, by: p.id });
   if (kind === 'fire') explode(w, e);
 }
@@ -133,11 +141,13 @@ function target(w: World, aim: number, p: Player) {
 }
 
 function begin(w: World, e: NewEffect): Effect {
-  const effect: Effect = { id: w.nextId++, age: 0, stage: 0, life: LIFE[e.kind] * (LASTING.has(e.kind) ? e.power : 1), ...e };
+  const kit = WALLS.has(e.kind) ? loadout(w.players.find(q => q.id === e.by)?.kit ?? -1) : null;
+  const effect: Effect = { id: w.nextId++, age: 0, stage: 0, life: LIFE[e.kind] * (LASTING.has(e.kind) ? e.power : 1) * (kit?.walls ?? 1), ...e };
   if (ONE_EACH.has(e.kind)) w.effects = w.effects.filter(other => other.kind !== e.kind || other.by !== e.by);
   if (elementsOf(e.kind).includes('water')) grow(w);
   if (elementsOf(e.kind).includes('frost')) freezeTide(w);
   w.effects.push(effect);
+  if (isSignature(e.kind)) { beginSignature(w, effect); return effect; }
   const { power, size } = e;
   switch (e.kind) {
     case 'storm':
@@ -146,7 +156,7 @@ function begin(w: World, e: NewEffect): Effect {
     case 'frost':
       if (inCone(w, effect, 9 * size, 40)) {
         hurtGolem(w, DAMAGE.frost * power, 'frost', false, e.by);
-        slow(w, SLOW_SECONDS * power * (w.golem!.soakLeft > 0 ? SOAKED_FROST : 1));
+        slow(w, SLOW_SECONDS * power * (w.golem!.soakLeft > 0 ? SOAKED_FROST : 1), e.by);
         if (w.golem!.attack === 'charge' || w.golem!.attack === 'breach') interrupt(w);
       }
       break;
@@ -186,7 +196,7 @@ function begin(w: World, e: NewEffect): Effect {
 }
 
 /** Distance from a spot to the golem's surface. */
-const toGolem = (w: World, from: { x: number; z: number }) => (w.golem ? Math.max(0, distance(from, w.golem) - GOLEM_BODY) : Infinity);
+export const toGolem = (w: World, from: { x: number; z: number }) => (w.golem ? Math.max(0, distance(from, w.golem) - GOLEM_BODY) : Infinity);
 
 function inCone(w: World, e: Effect, range: number, degrees: number): boolean {
   if (toGolem(w, e) > range) return false;
@@ -205,18 +215,28 @@ function touchesWall(e: Effect, p: { x: number; z: number }, radius: number): bo
 }
 
 /** Wets the boss, which puts out any fire on it. */
-function soak(w: World, seconds: number) {
+export function soak(w: World, seconds: number) {
   const g = w.golem;
   if (!g) return;
   g.soakLeft = Math.max(g.soakLeft, seconds);
   g.burnLeft = 0;
 }
 
-function slow(w: World, seconds: number) {
-  if (w.golem) w.golem.slowLeft = Math.max(w.golem.slowLeft, seconds);
+/** `by` is the wizard whose build may make it last longer. */
+export function slow(w: World, seconds: number, by?: number) {
+  if (w.golem) w.golem.slowLeft = Math.max(w.golem.slowLeft, seconds * (kitOfCaster(w, by)?.slow ?? 1));
 }
 
-function root(w: World, seconds: number) {
+/** Sets the boss alight, unless it is too wet. */
+export function ignite(w: World, seconds: number, by?: number) {
+  const g = w.golem;
+  if (!g || g.soakLeft > 0) return;
+  g.burnLeft = Math.max(g.burnLeft, seconds * (kitOfCaster(w, by)?.burn ?? 1));
+  g.burnPower = BURN_DAMAGE;
+}
+const kitOfCaster = (w: World, by?: number) => (by === undefined ? null : loadout(w.players.find(p => p.id === by)?.kit ?? -1));
+
+export function root(w: World, seconds: number) {
   const g = w.golem;
   if (!g || g.dummy) return;
   g.rootLeft = Math.max(g.rootLeft, seconds);
@@ -237,7 +257,7 @@ export function rebirth(w: World, p: Player): boolean {
   const bird = wearing(w, p, 'phoenix');
   if (!bird) return false;
   end(w, bird);
-  p.hp = Math.min(100, REBIRTH_HEALTH * bird.power);
+  p.hp = Math.min(p.maxHp, REBIRTH_HEALTH * bird.power);
   w.events.push({ type: 'reborn', who: p.id }, { type: 'explode', kind: 'phoenix', x: p.x, z: p.z });
   if (toGolem(w, p) <= HEARTH_RADIUS) hurtGolem(w, DAMAGE.phoenix * bird.power, 'phoenix', false, p.id);
   return true;
@@ -252,7 +272,7 @@ function chase(w: World, e: Effect, speed: number, dt: number): boolean {
 }
 
 /** Breaks the boss's rocks near a spot. */
-function smash(w: World, e: Effect, radius: number) {
+export function smash(w: World, e: Effect, radius: number) {
   w.rocks = w.rocks.filter(rock => {
     if (rock.friendly || distance(rock, e) > radius) return true;
     w.events.push({ type: 'blocked' });
@@ -267,9 +287,7 @@ function explode(w: World, e: Effect) {
   w.events.push({ type: 'explode', kind: 'fire', x: e.x, z: e.z });
   if (toGolem(w, e) > EXPLOSION * e.size) return;
   hurtGolem(w, DAMAGE.fire * e.power, 'fire', false, e.by);
-  if (w.golem!.soakLeft > 0) return; // too wet to catch fire
-  w.golem!.burnLeft = BURN_SECONDS * e.power;
-  w.golem!.burnPower = BURN_DAMAGE;
+  ignite(w, BURN_SECONDS * e.power, e.by);
 }
 
 export function stepEffects(w: World, dt: number): void {
@@ -289,6 +307,7 @@ function move(w: World, e: Effect, before: number, dt: number) {
     if (!p || p.down) { e.age = e.life; return; }
     Object.assign(e, { x: p.x, z: p.z, angle: p.aim });
   }
+  if (e.cast !== undefined) return moveSignature(w, e, dt);
   switch (e.kind) {
     case 'wisps':
       if (!chase(w, e, WISP_SPEED, dt)) break;
@@ -296,7 +315,7 @@ function move(w: World, e: Effect, before: number, dt: number) {
       while (e.stage <= WISPS && e.age >= e.stage * WISP_GAP) {
         e.stage++;
         hurtGolem(w, DAMAGE.wisps * e.power, 'wisps', false, e.by);
-        if (g!.soakLeft <= 0) Object.assign(g!, { burnLeft: Math.max(g!.burnLeft, 2 * e.power), burnPower: BURN_DAMAGE });
+        ignite(w, 2 * e.power, e.by);
       }
       break;
     case 'boulder':
@@ -345,7 +364,7 @@ function move(w: World, e: Effect, before: number, dt: number) {
       e.stage = 1; // it bursts into snow
       e.life = e.age + SNOWMAN_LAST;
       w.events.push({ type: 'explode', kind: 'snowman', x: e.x, z: e.z });
-      if (toGolem(w, e) <= 4) slow(w, SLOW_SECONDS * e.power);
+      if (toGolem(w, e) <= 4) slow(w, SLOW_SECONDS * e.power, e.by);
       break;
     }
     case 'orb':
@@ -384,7 +403,7 @@ function move(w: World, e: Effect, before: number, dt: number) {
     case 'wildfire':
       if (toGolem(w, e) > WILDFIRE_RADIUS * e.size) break;
       hurtGolem(w, 4 * e.power * dt, 'wildfire', true, e.by);
-      if (g!.soakLeft <= 0) Object.assign(g!, { burnLeft: Math.max(g!.burnLeft, 1), burnPower: BURN_DAMAGE });
+      ignite(w, 1, e.by);
       break;
     case 'thornwall':
       if (g && touchesWall(e, g, GOLEM_BODY)) { hurtGolem(w, 6 * e.power * dt, 'thornwall', true, e.by); slow(w, 0.2); }
@@ -406,7 +425,7 @@ function move(w: World, e: Effect, before: number, dt: number) {
       w.events.push({ type: 'explode', kind: 'winterrose', x: e.x, z: e.z });
       if (toGolem(w, e) > ROSE_RADIUS * e.size) break;
       hurtGolem(w, 20 * e.power, 'winterrose', false, e.by);
-      slow(w, SLOW_SECONDS * e.power);
+      slow(w, SLOW_SECONDS * e.power, e.by);
       root(w, 1.5 * e.power);
       break;
     case 'stormbees':
@@ -550,6 +569,8 @@ function settleGolem(w: World, dt: number) {
   g.speedScale = g.slowLeft > 0 ? 0.5 : 1;
   g.slowLeft = Math.max(0, g.slowLeft - dt);
   g.rootLeft = Math.max(0, g.rootLeft - dt);
+  g.exposedLeft = Math.max(0, g.exposedLeft - dt);
+  g.weakLeft = Math.max(0, g.weakLeft - dt);
   if (g.state === 'held' && (g.timer -= dt) <= 0) Object.assign(g, { state: 'rest', timer: 0.5 });
   if (g.dummy && g.sinceHit >= DUMMY_RECOVERS_AFTER) g.hp = g.maxHp;
 }

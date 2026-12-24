@@ -1,14 +1,17 @@
 import type { CastScore } from '../casting/chant';
-import { MIX_PAIRS, SPELLS, spellOf, type MixId } from '../spells';
+import { MIX_PAIRS, SIGNATURES, SPELLS, isSpell, spellOf, type MixId } from '../spells';
 import { isBoss, type BossId } from '../game/elements';
+import { NEUTRAL, kitOf, readBuild, type Build } from '../game/loadout';
 import type { CastResult, GameEvent, Stats, World } from '../game/world';
 
 /** Why someone can't be in a game. `moved` means the same player opened it somewhere else. */
 export type Refusal = 'missing' | 'full' | 'started' | 'gone' | 'moved';
 
 export type ToServer =
-  /** `key` takes back a place after losing the connection. */
-  | { t: 'hello'; name: string; key?: string }
+  /** `key` takes back a place after losing the connection. Without a build comes the wizard of older versions. */
+  | { t: 'hello'; name: string; key?: string; build?: Build }
+  /** Changes character or elements. Only while practising. */
+  | { t: 'build'; build: Build }
   | { t: 'move'; x: number; z: number; aim: number; dodge?: boolean; release?: boolean; releaseAll?: boolean }
   | { t: 'cast'; score: CastScore }
   | { t: 'ready'; on: boolean }
@@ -43,6 +46,13 @@ export type ToClient =
 
 export const readBoss = (v: unknown): BossId | null => (isBoss(v) ? v : null);
 
+/** The number of a build that came over the network, or null for anything that isn't one. */
+export function readKit(v: unknown): number | null {
+  const build = readBuild(v);
+  return build && kitOf(build);
+}
+export const kitOrNeutral = (v: unknown): number => readKit(v) ?? NEUTRAL;
+
 export const CODE_LENGTH = 4;
 /** No vowels, so a code never spells a word, and nothing that looks like something else. */
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ';
@@ -60,10 +70,10 @@ export const readName = (v: unknown) => (typeof v === 'string' ? [...v.replace(/
 export function readScore(v: unknown): Extract<CastScore, { kind: 'judged' }> | null {
   const s = v as Record<string, unknown> | null;
   if (!s || s.kind !== 'judged' || typeof s.quality !== 'number' || !(s.quality >= 0 && s.quality <= 1)) return null;
-  const spell = SPELLS.find(k => k.id === s.spell)?.id;
+  const spell = (SPELLS.find(k => k.id === s.spell) ?? SIGNATURES.find(k => k.id === s.spell))?.id;
   if (!spell) return null;
   const mix = s.mix === null ? null : Object.hasOwn(MIX_PAIRS, String(s.mix)) ? (s.mix as MixId) : undefined;
-  if (mix === undefined || (mix && !MIX_PAIRS[mix].includes(spellOf(spell).element))) return null;
+  if (mix === undefined || (mix && !(isSpell(spell) && MIX_PAIRS[mix].includes(spellOf(spell).element)))) return null;
   const list = (x: unknown): unknown[] => (Array.isArray(x) ? x.slice(0, 8) : []);
   return {
     kind: 'judged', spell, quality: s.quality, mix, great: s.great === true,

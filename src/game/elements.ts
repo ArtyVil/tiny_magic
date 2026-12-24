@@ -19,9 +19,16 @@ export const AFFINITY: Record<BossId, Record<ElementId, number>> = {
   kraken: { storm: 1.5, nature: 1.5, wind: 1, stone: 1, frost: 1, fire: 0.65, water: 0.65 },
 };
 
-/** A mixed spell takes the average of its two elements. Damage from a thrown rock is always normal. */
+/** What each boss attacks with. The roc strikes with its wings, but its beam and marks are lightning. */
+export const WIELDS: Record<BossId, { blows: ElementId; breath: ElementId }> = {
+  golem: { blows: 'stone', breath: 'stone' }, dragon: { blows: 'fire', breath: 'fire' }, titan: { blows: 'frost', breath: 'frost' },
+  roc: { blows: 'wind', breath: 'storm' }, tree: { blows: 'nature', breath: 'nature' }, kraken: { blows: 'water', breath: 'water' },
+};
+
+/** A mixed spell takes the average of its two elements. Damage from a thrown rock or a character's own spell is always normal. */
 export function multiplier(boss: BossId, kind: SpellKind | 'rock'): number {
   if (kind === 'rock') return 1;
   const made = elementsOf(kind);
+  if (!made.length) return 1;
   return made.reduce((sum, e) => sum + AFFINITY[boss][e], 0) / made.length;
 }

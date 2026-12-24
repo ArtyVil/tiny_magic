@@ -168,3 +168,31 @@ test('leaving says so, closes, and stays closed', async () => {
   vi.advanceTimersByTime(60_000);
   expect(FakeSocket.all).toHaveLength(made);
 });
+
+test('the build goes with the greeting, and can be changed later', async () => {
+  const build = { character: 'arlo', elements: ['fire', 'wind', 'storm'] } as const;
+  const m = new Match('ws://host', { name: 'Ada', build: { ...build, elements: [...build.elements] } }, url => new FakeSocket(url));
+  void m.enter();
+  latest().onopen!();
+  expect(latest().sent[0]).toEqual({ t: 'hello', name: 'Ada', build });
+  m.setBuild({ character: 'wick', elements: ['fire', 'stone', 'storm'] });
+  expect(latest().sent.at(-1)).toEqual({ t: 'build', build: { character: 'wick', elements: ['fire', 'stone', 'storm'] } });
+  latest().onopen!(); // after coming back, the newest build is sent
+  expect(latest().sent.at(-1)).toMatchObject({ t: 'hello', build: { character: 'wick' } });
+});
+
+test('a Blade dash moves this wizard at once, before the arena shows it', async () => {
+  const m = await joined();
+  latest().hear(state(0.05, () => {}, { events: [{ type: 'dash', who: 1, aim: 0 }] }));
+  const from = m.world.player.z;
+  frames(m, 24);
+  expect(from - m.world.player.z).toBeGreaterThan(5);
+});
+
+test('a friend’s Blade dash does not move this wizard', async () => {
+  const m = await joined();
+  latest().hear(state(0.05, () => {}, { events: [{ type: 'dash', who: 2, aim: 0 }] }));
+  const from = m.world.player.z;
+  frames(m, 24);
+  expect(m.world.player.z).toBeCloseTo(from);
+});

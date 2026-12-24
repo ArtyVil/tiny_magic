@@ -1,9 +1,13 @@
-import type { SpellKind } from '../spells';
-import { multiplier } from './elements';
+import type { ElementId, SpellKind } from '../spells';
+import { HASTE, blessed } from './boons';
+import { OVERGROWTH_WARD } from './characters';
+import { WIELDS, multiplier } from './elements';
 import { WADING, chill, defence, flooded } from './mechanics';
 import { GOLEM_BODY, rooted } from './golem';
-import { rebirth, type Effect } from './effects';
-import { PLAYER_HEALTH, keepInside, type Player, type World } from './world';
+import { rebirth, slow, type Effect } from './effects';
+import { loadout } from './loadout';
+import { BARKED, DOOM_MOST, DOOM_SHARE, EXPOSED, WEAKENED, turnBack } from './signatures';
+import { keepInside, type Player, type World } from './world';
 
 interface Spot { x: number; z: number }
 
@@ -31,11 +35,23 @@ export const end = (w: World, e: Effect) => { w.effects = w.effects.filter(other
 
 /** How much faster a wizard moves with a Tailwind, which also carries them over the kraken's tide, or slower wading through it. */
 const TAILWIND = 1.4;
-export const swiftness = (w: Pick<World, 'effects' | 'golem'>, p: Player) => (wearing(w, p, 'tailwind') ? TAILWIND : flooded(w.golem) ? WADING : 1);
+export const swiftness = (w: Pick<World, 'effects' | 'golem' | 'time'>, p: Player) =>
+  (wearing(w, p, 'tailwind') ? TAILWIND : flooded(w.golem) ? WADING : 1) * (loadout(p.kit)?.speed ?? 1) * (blessed(w, p, 'haste') ? HASTE : 1);
+/** Whether light feet dodge twice as often. */
+export const nimble = (w: Pick<World, 'effects'>, p: Player) => wearing(w, p, 'tailwind') !== undefined;
 
+/** Gives back health, up to the wizard's most. Linden keeps the rest as a ward. */
 export function heal(p: Player, amount: number): void {
-  if (standing(p)) p.hp = Math.min(PLAYER_HEALTH, p.hp + amount);
+  if (!standing(p)) return;
+  const kit = loadout(p.kit), given = amount * (kit?.healing ?? 1), room = Math.max(0, p.maxHp - p.hp);
+  p.hp += Math.min(room, given);
+  if (given > room && kit?.character.id === 'linden') p.ward = Math.max(p.ward, Math.min(OVERGROWTH_WARD, p.ward + given - room));
 }
+
+/** Whether nothing can touch a wizard just now: while dodging, or inside a Runestorm. */
+export const evading = (w: Pick<World, 'effects'>, p: Player) => p.dodge.left > 0 || wearing(w, p, 'runestorm') !== undefined;
+/** Parry or a Bubble takes a blow that would land. */
+export const spared = (w: World, p: Player) => turnBack(w, p) || popBubble(w, p);
 
 /** A Bubble takes one blow, whatever its size or side. Gives whether there was one. */
 export function popBubble(w: World, p: Player): boolean {
@@ -54,15 +70,23 @@ export function blocked(w: World, from: Spot, p = w.player): boolean {
 /** Hurts a wizard unless they are dodging or shielded from that side. Online, the blow waits a moment for an answer already on its way. */
 export function hitPlayer(w: World, amount: number, from: Spot, p = w.player): void {
   if (w.phase === 'won' || w.phase === 'lost' || !standing(p) || avoided(w, from, p)) return;
-  if (w.online) w.blows.push({ who: p.id, amount, x: from.x, z: from.z, wait: HIT_GRACE });
-  else hurtPlayer(w, amount, p, w.golem?.boss === 'titan'); // the titan's cold comes with every blow
+  const element = w.golem ? WIELDS[w.golem.boss][w.golem.attack === 'breath' ? 'breath' : 'blows'] : undefined;
+  if (w.online) w.blows.push({ who: p.id, amount, x: from.x, z: from.z, wait: HIT_GRACE, element });
+  else land(w, amount, p, element);
+}
+
+/** A blow that nothing stopped. The titan's cold comes with every one, and frozen bark slows the boss that strikes it. */
+function land(w: World, amount: number, p: Player, element?: ElementId) {
+  const bark = wearing(w, p, 'barkskin');
+  hurtPlayer(w, amount, p, w.golem?.boss === 'titan', element);
+  if (bark?.twist) slow(w, 3, p.id);
 }
 
 function avoided(w: World, from: Spot, p: Player): boolean {
-  const how = p.dodge.left > 0 ? 'dodged' : blocked(w, from, p) ? 'blocked' : null;
+  const how = evading(w, p) ? 'dodged' : blocked(w, from, p) ? 'blocked' : null;
   if (how) w.events.push({ type: how, who: p.id });
   if (how === 'blocked') hurtGolem(w, SHIELD_REBOUND, 'stone', false, p.id); // so a boss weak to stone really is
-  return how !== null || popBubble(w, p);
+  return how !== null || spared(w, p);
 }
 
 /** Lands the blows whose time is up, unless they were dodged or blocked while they waited. */
@@ -73,12 +97,25 @@ export function stepBlows(w: World, dt: number): void {
     const p = w.players.find(q => q.id === blow.who);
     if (!p || !standing(p) || w.phase === 'won' || w.phase === 'lost' || avoided(w, blow, p)) continue;
     if ((blow.wait -= dt) > 0) w.blows.push(blow);
-    else hurtPlayer(w, blow.amount, p, w.golem?.boss === 'titan');
+    else land(w, blow.amount, p, blow.element);
   }
 }
 
-/** Takes health from a wizard, with no dodge or Shield check. The caller has done what it needs to. */
-export function hurtPlayer(w: World, amount: number, p: Player, cold = false) {
+/** The least of any blow that gets through, however many things soften it. */
+const LEAST_THROUGH = 0.4;
+/** How much of a boss's harm reaches a wizard: their elements, bark, and a boss that can't see. */
+const through = (w: World, p: Player, element?: ElementId) => Math.max(LEAST_THROUGH,
+  ((element && loadout(p.kit)?.taken[element]) || 1) * (wearing(w, p, 'barkskin') ? BARKED : 1) * (w.golem && w.golem.weakLeft > 0 ? WEAKENED : 1));
+
+/** Takes health from a wizard, with no dodge or Shield check. The caller has done what it needs to. A ward goes first. */
+export function hurtPlayer(w: World, amount: number, p: Player, cold = false, element?: ElementId) {
+  amount *= through(w, p, element);
+  if (p.ward > 0) {
+    const taken = Math.min(p.ward, amount);
+    p.ward -= taken;
+    amount -= taken;
+    if (amount <= 0) { w.events.push({ type: 'warded', who: p.id }); return; }
+  }
   p.hp = Math.max(0, p.hp - amount);
   w.events.push({ type: 'player-hit', amount, who: p.id });
   if (cold && p.hp > 0) chill(w, p);
@@ -106,9 +143,14 @@ const CONDUCTS: ReadonlySet<string> = new Set(['storm', 'thunderstorm', 'orb', '
 export function hurtGolem(w: World, amount: number, kind: SpellKind | 'rock', steady = false, by?: number): void {
   const g = w.golem;
   if (!g || w.phase === 'won' || w.phase === 'lost') return;
-  const wet = g.soakLeft > 0 && CONDUCTS.has(kind);
-  const scale = multiplier(g.boss, kind) * (wet ? SOAKED_LIGHTNING : 1);
-  amount *= scale * defence(g);
+  const wet = g.soakLeft > 0 && CONDUCTS.has(kind), doom = kind === 'doom'; // a Doom mark repeats harm that has been worked out already
+  const kit = by === undefined || doom ? null : loadout(w.players.find(p => p.id === by)?.kit ?? -1);
+  const scale = multiplier(g.boss, kind) * (wet ? SOAKED_LIGHTNING + (kit?.conducts ?? 0) : 1);
+  if (!doom) {
+    amount *= scale * defence(g) * (g.exposedLeft > 0 ? EXPOSED : 1);
+    if (kit?.finisher && g.hp < g.maxHp / 2) amount *= 1 + kit.finisher;
+    if (g.doomHeld !== null) g.doomHeld = Math.min(DOOM_MOST, g.doomHeld + amount * DOOM_SHARE);
+  }
   g.hp = Math.max(g.dummy ? 1 : 0, g.hp - amount);
   g.sinceHit = 0;
   if (by !== undefined && !steady) g.hurtBy = by; // a lasting spell doesn't hold its attention

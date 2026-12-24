@@ -2,7 +2,7 @@ import type { Outcome } from '../casting/odds';
 import type { SpellKind } from '../spells';
 
 export type SoundName = SpellKind | Outcome | 'retry' | 'warn' | 'hit' | 'win' | 'lose' | 'slam' | 'dodge' | 'blocked' | 'explode' | 'thud' | 'roar' | 'breath'
-  | 'roots' | 'breach' | 'planted' | 'trampled' | 'tide';
+  | 'roots' | 'breach' | 'planted' | 'trampled' | 'tide' | 'zap' | 'attuned' | 'cooling';
 
 /** One layer of a sound: a tone or filtered noise that slides from one pitch to another. Times are in seconds. */
 interface Layer { wave: OscillatorType | 'noise'; from: number; to?: number; time: number; at?: number; loud?: number; rise?: number }
@@ -57,6 +57,25 @@ const SOUNDS: Record<SoundName, Layer[]> = {
   winterrose: [...CHIME, tone('triangle', 392, 784, 0.8, 0.2, 0.16)],
   stormbees: [tone('sawtooth', 210, 250, 1.1, 0, 0.12), tone('sawtooth', 223, 236, 1.1, 0, 0.12), hiss(3000, 5000, 0.5, 0, 0.15)],
   raingarden: [hiss(2600, 1800, 1.4, 0, 0.35, 0.3), tone('triangle', 659, 659, 0.6, 0.1, 0.14), tone('triangle', 880, 880, 0.7, 0.35, 0.12)],
+  dash: [hiss(700, 3600, 0.22, 0, 0.7, 0.02), tone('triangle', 392, 988, 0.18, 0, 0.2), hiss(4200, 1400, 0.2, 0.16, 0.4, 0.005)],
+  volley: [0, 1, 2, 3, 4].map(i => tone('triangle', 1400 + i * 170, 700 + i * 90, 0.16, i * 0.035, 0.12)).concat(hiss(3200, 1400, 0.3, 0, 0.4, 0.01)),
+  parry: [tone('triangle', 1175, 1175, 0.5, 0, 0.18), tone('triangle', 1760, 1760, 0.6, 0.03, 0.12), hiss(5200, 3800, 0.15, 0, 0.35, 0.002)], // a blade drawn
+  runestorm: [0, 1, 2, 3, 4, 5, 6, 7].flatMap(i => [hiss(2400, 5200, 0.16, i * 0.3, 0.4, 0.02), tone('triangle', [392, 494, 587, 784][i % 4], [784, 988, 1175, 1568][i % 4], 0.2, i * 0.3, 0.12)]),
+  stillness: [tone('sine', 660, 165, 1.4, 0, 0.3), tone('triangle', 1760, 1760, 0.05, 0.3, 0.2), tone('triangle', 1760, 1760, 0.05, 0.8, 0.16), tone('triangle', 1760, 1760, 0.05, 1.5, 0.12)], // a clock running down
+  doom: [tone('sawtooth', 65, 49, 1.3, 0, 0.18), tone('sine', 98, 92, 1.5, 0, 0.45), tone('triangle', 311, 294, 1.2, 0.1, 0.12)],
+  rewind: [hiss(500, 5000, 0.55, 0, 0.4, 0.45), tone('triangle', 330, 1320, 0.5, 0, 0.16), tone('triangle', 1320, 1320, 0.3, 0.5, 0.12)],
+  eclipse: [tone('sine', 220, 41, 2.2, 0, 0.6), tone('sawtooth', 110, 52, 2, 0, 0.12), hiss(900, 120, 2, 0, 0.5, 0.6), tone('triangle', 622, 587, 1.5, 0.4, 0.08)],
+  stag: [hiss(200, 120, 0.12, 0, 0.8), hiss(200, 120, 0.12, 0.17, 0.8), hiss(200, 120, 0.12, 0.34, 0.8), tone('sawtooth', 196, 330, 0.5, 0, 0.14), tone('triangle', 392, 587, 0.5, 0.05, 0.18)],
+  barkskin: [hiss(700, 220, 0.4, 0, 0.7, 0.02), tone('triangle', 165, 131, 0.35, 0, 0.35), hiss(500, 180, 0.3, 0.2, 0.5, 0.02)],
+  tether: [hiss(300, 900, 0.5, 0, 0.5, 0.1), tone('sine', 196, 262, 1.4, 0, 0.25), tone('triangle', 392, 523, 1.2, 0.2, 0.1)],
+  heartwood: [hiss(160, 700, 1.4, 0, 0.7, 0.5), ...[262, 330, 392, 523, 659].map((n, i) => tone('triangle', n, n, 1.1, 0.15 + i * 0.14, 0.15))],
+  lantern: [tone('triangle', 880, 880, 0.08, 0, 0.2), tone('triangle', 1319, 1319, 0.4, 0.1, 0.16), hiss(1200, 2400, 0.3, 0.05, 0.25, 0.05)],
+  flare: [hiss(1200, 6000, 0.3, 0, 0.6, 0.05), tone('triangle', 988, 2637, 0.25, 0, 0.18), tone('sine', 3136, 3136, 0.8, 0.22, 0.07)],
+  mine: [tone('square', 1200, 1200, 0.04, 0, 0.1), tone('square', 1200, 1200, 0.04, 0.22, 0.1), tone('square', 1200, 1200, 0.04, 0.44, 0.1), hiss(300, 180, 0.12, 0, 0.5)],
+  lighthouse: [tone('sawtooth', 131, 131, 1.6, 0, 0.14), tone('sawtooth', 132.5, 132.5, 1.6, 0, 0.14), tone('sine', 65, 65, 1.8, 0, 0.4), tone('triangle', 1047, 1047, 1, 0.5, 0.12)], // a foghorn, then the lamp
+  zap: [hiss(3000, 1200, 0.1, 0, 0.3, 0.003), tone('triangle', 1568, 784, 0.12, 0, 0.12)],
+  attuned: [523, 659, 784, 1047, 1319].map((n, i) => tone('triangle', n, n, 0.5, i * 0.07, 0.16)),
+  cooling: [tone('sine', 247, 220, 0.16, 0, 0.22)],
   roar: [tone('sawtooth', 75, 40, 1.5, 0, 0.55), hiss(350, 110, 1.4, 0, 0.9, 0.2), tone('square', 120, 55, 1.3, 0.1, 0.18), tone('sawtooth', 160, 70, 1.0, 0.25, 0.15)],
   breath: [hiss(400, 1500, 1.2, 0, 0.9, 0.15), tone('sawtooth', 90, 190, 1.1, 0, 0.2), hiss(2500, 500, 0.9, 0.1, 0.4)],
   roots: [hiss(140, 420, 0.7, 0, 1, 0.02), tone('sawtooth', 55, 120, 0.5, 0, 0.25), hiss(900, 200, 0.4, 0.1, 0.5)], // wood tearing up through the ground

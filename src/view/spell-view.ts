@@ -2,31 +2,12 @@ import * as THREE from 'three';
 import { ahead, angleTo, distance, turnBetween } from '../game/combat';
 import { ACORN_EVERY, ACORN_FLIGHT, BLIZZARD_RADIUS, BLOOM_RADIUS, EXPLOSION, GARDEN_RADIUS, GEYSER_DELAY, GEYSER_RADIUS, GLACIER_DELAY, GLACIER_RADIUS, HAIL_RADIUS, MUD_RADIUS, JET_RANGE, ORB_RADIUS, PETAL_RADIUS, QUAKE_RADIUS, ROCKS_DELAY, ROCKS_RADIUS, ROSE_DELAY, ROSE_RADIUS, STEAM_RADIUS, STORM_RADIUS, SURF_HALF, SURF_RANGE, SURF_SPEED, TORNADO_RADIUS, VINE_RADIUS, WALL_WIDTH, WHIRL_RADIUS, WILDFIRE_RADIUS, WISPS, WISP_GAP, type Effect } from '../game/effects';
 import type { Player, World } from '../game/world';
-import type { SpellKind } from '../spells';
+import { isSignature, type SpellKind } from '../spells';
+import { burst, circle, fadeEnds, part, solid, spread, UP, type Look } from './look';
 import { boulder } from './models';
 import { Particles } from './particles';
+import { shedSignature, signatureLook } from './signature-looks';
 import { colorOf } from './spell-colors';
-
-const UP = 1.1;
-type Part = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
-/** What is on screen for one spell. `update` moves it, and `t` runs from 0 to 1 over the spell's life. */
-interface Look { root: THREE.Group; update(e: Effect, t: number): void }
-
-const glow = (color: number, opacity = 1) =>
-  new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide });
-function part(shape: THREE.BufferGeometry, color: number, opacity = 1, x = 0, y = 0, z = 0): Part {
-  const m = new THREE.Mesh(shape, glow(color, opacity));
-  m.position.set(x, y, z);
-  return m;
-}
-const solid = (shape: THREE.BufferGeometry, color: number, shine: number) =>
-  new THREE.Mesh(shape, new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: shine, flatShading: true }));
-/** A ring on the ground that shows how far an area spell reaches. */
-const circle = (radius: number, color: number) => part(new THREE.RingGeometry(radius - 0.14, radius, 48).rotateX(-Math.PI / 2), color, 0.75, 0, 0.08);
-const spread = (n: number) => Array.from({ length: n }, (_, i) => i);
-/** Grows quickly at first, then settles. */
-const burst = (t: number) => 1 - (1 - Math.min(1, t)) ** 3;
-const fadeEnds = (t: number) => Math.min(1, t * 8, (1 - t) * 6);
 
 /** A flower of flat petals around a bright middle, facing up. */
 function flower(petals: number, size: number, color: number, middle: number): THREE.Group {
@@ -47,6 +28,7 @@ function vine(tall: number, lean: number, color: number, seed: number): THREE.Me
 
 /** Builds the look of a spell, centred on its position and facing -z. */
 function build(kind: SpellKind, e: Effect, w: World): Look {
+  if (isSignature(kind)) return signatureLook(kind, e);
   const root = new THREE.Group(), color = colorOf(kind);
   const add = <T extends THREE.Object3D>(o: T) => { root.add(o); return o; };
   switch (kind) {
@@ -490,7 +472,8 @@ function build(kind: SpellKind, e: Effect, w: World): Look {
 }
 
 /** Lasting spells that glow only a little. */
-const SOFT: ReadonlySet<SpellKind> = new Set(['stone', 'steam', 'phoenix', 'tailwind', 'overcharge', 'bubble', 'bloom', 'sprout', 'snowman', 'raingarden', 'petalstorm']);
+const SOFT: ReadonlySet<SpellKind> = new Set(['stone', 'steam', 'phoenix', 'tailwind', 'overcharge', 'bubble', 'bloom', 'sprout', 'snowman', 'raingarden', 'petalstorm',
+  'stillness', 'doom', 'eclipse', 'barkskin', 'tether', 'heartwood', 'lantern', 'mine', 'lighthouse', 'parry']);
 
 /** Draws every spell in the world: one look per spell, plus shared particles and one shared light. */
 export class SpellView {
@@ -520,7 +503,7 @@ export class SpellView {
       look.root.position.set(e.x, 0, e.z);
       look.root.rotation.y = -e.angle - ((look.root.userData.bend as number) ?? 0);
       look.root.scale.setScalar(Math.max(0.45, e.size));
-      look.update(e, Math.min(1, e.age / e.life));
+      look.update(e, Math.min(1, e.age / e.life), w);
       if (!w.paused) this.shed(e, dt);
       const bright = SOFT.has(e.kind) ? 3 : 13 * Math.max(0.15, 1 - e.age / Math.min(e.life, 1.2));
       if (bright > flare) {
@@ -589,6 +572,7 @@ export class SpellView {
         this.dust.add(e.x + Math.sin(a), UP * Math.random() + 0.4, e.z - Math.cos(a), color, 0.8, big, 0.55, pull, Math.sin(a) * v, Math.random(), -Math.cos(a) * v);
       }
     };
+    if (isSignature(e.kind)) return shedSignature(e.kind, e, dt, fresh, { around, spray });
     switch (e.kind) {
       case 'fire':
         if (!e.stage) around(130 * dt, 0.3, 1.4, 0.8, 0.22, 0.4, 1.5);

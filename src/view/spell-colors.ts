@@ -10,6 +10,10 @@ export const SPELL_COLORS: Record<SpellKind, number> = {
   icelance: 0xb5e6ff, snowman: 0xe6f5ff, orb: 0xfff08a, overcharge: 0xffd84a, bubble: 0x86d3ff, jet: 0x5cb8ff,
   nature: 0x7ddb6a, bloom: 0xff9ecb, sprout: 0xa8e05f,
   wildfire: 0xff8f45, thornwall: 0x8fcf66, petalstorm: 0xffb3d6, winterrose: 0xc9d8ff, stormbees: 0xffdf57, raingarden: 0x7fe3b4,
+  dash: 0xffc27a, volley: 0xffeab0, parry: 0xffd76a, runestorm: 0xffa04d,
+  stillness: 0x8fe6e0, doom: 0xd08bff, rewind: 0x9cc9ff, eclipse: 0xb49bff,
+  stag: 0xb9f28c, barkskin: 0xd0a66c, tether: 0x9be36f, heartwood: 0x74d98e,
+  lantern: 0xffcf66, flare: 0xfff3c4, mine: 0xff9b63, lighthouse: 0xffe08f,
 };
 export const colorOf = (kind: SpellKind): number => SPELL_COLORS[kind];
 export const cssColor = (kind: SpellKind) => `#${colorOf(kind).toString(16).padStart(6, '0')}`;

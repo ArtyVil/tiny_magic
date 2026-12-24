@@ -1,13 +1,14 @@
-import { standing, swiftness } from '../game/combat';
+import { dodged } from '../game/boons';
+import { nimble, standing, swiftness } from '../game/combat';
 import type { BossId } from '../game/elements';
 import { createGolem } from '../game/golem';
-import { cast, createTeamWorld, keepInside, newPlayer, removePlayer, stepTeam, type Act, type GameEvent, type World } from '../game/world';
-import { readBoss, readName, readScore, type Refusal, type State, type ToClient } from './messages';
+import { cast, createTeamWorld, keepInside, newPlayer, removePlayer, setKit, stepTeam, type Act, type GameEvent, type World } from '../game/world';
+import { kitOrNeutral, readBoss, readKit, readName, readScore, type Refusal, type State, type ToClient } from './messages';
 
 /** One player's connection. */
 export interface Line { send(text: string): void; close(): void }
 interface Seat {
-  id: number; slot: number; name: string; key: string; line: Line | null;
+  id: number; slot: number; name: string; kit: number; key: string; line: Line | null;
   /** Seconds since they last said anything, or since the connection was lost. */
   quiet: number;
   ready: boolean; act: Act;
@@ -16,7 +17,7 @@ interface Seat {
 }
 
 const SEATS = 4, COUNTDOWN = 3, HOLD_PLACE = 30, SILENT = 12, SHOW_END = 4;
-const FASTEST = 6, MOST_REACH = 8, DODGE_REACH = 4.5, DODGE_SECONDS = 0.25, DODGE_WAIT = 1;
+const FASTEST = 6, MOST_REACH = 8, DODGE_REACH = 4.5, DASH_REACH = 7, DODGE_SECONDS = 0.25, DODGE_WAIT = 1;
 const LONGEST_MESSAGE = 2000;
 /** Short steps, so nothing fast can pass through anything. */
 const STEP = 0.025;
@@ -57,7 +58,7 @@ export class Room {
     if (typeof m !== 'object' || m === null) return;
     const seat = this.seats.find(s => s.line === line);
     if (!seat) {
-      if (m.t === 'hello' && this.strangers.has(line)) this.welcome(line, readName(m.name), typeof m.key === 'string' ? m.key : null);
+      if (m.t === 'hello' && this.strangers.has(line)) this.welcome(line, readName(m.name), typeof m.key === 'string' ? m.key : null, kitOrNeutral(m.build));
       return;
     }
     seat.quiet = 0;
@@ -65,6 +66,7 @@ export class Room {
       case 'move': this.move(seat, m); break;
       case 'ready': seat.ready = m.on === true; break;
       case 'boss': this.pickBoss(readBoss(m.boss)); break;
+      case 'build': this.rebuild(seat, readKit(m.build)); break;
       case 'leave': this.remove(seat); break;
       case 'cast': {
         const score = readScore(m.score), p = this.player(seat);
@@ -84,7 +86,7 @@ export class Room {
       seat.quiet += seconds;
       const p = this.player(seat), swift = p ? Math.max(1, swiftness(this.world, p)) : 1; // wading is left to their own computer
       seat.reach = Math.min(MOST_REACH, seat.reach + FASTEST * swift * seconds);
-      seat.dodgeWait -= seconds * (swift > 1 ? 2 : 1);
+      seat.dodgeWait -= seconds * (p && nimble(this.world, p) ? 2 : 1);
       if (seat.line && seat.quiet >= SILENT) { const { line } = seat; this.lose(seat); line.close(); }
       else if (!seat.line && seat.quiet >= HOLD_PLACE) this.remove(seat);
     }
@@ -109,10 +111,19 @@ export class Room {
     for (const seat of this.seats) seat.ready = false;
   }
 
+  /** Changes someone's character or elements. They have to say they are ready again. */
+  private rebuild(seat: Seat, kit: number | null) {
+    const p = this.player(seat);
+    if (kit === null || kit === seat.kit || !p || this.world.phase !== 'practice') return;
+    Object.assign(seat, { kit, ready: false });
+    setKit(p, kit);
+    this.world.effects = this.world.effects.filter(e => e.by !== seat.id);
+  }
+
   private player(seat: Seat) { return this.world.players.find(p => p.id === seat.id); }
   private tell(line: Line, m: ToClient) { line.send(JSON.stringify(m)); }
 
-  private welcome(line: Line, name: string, key: string | null) {
+  private welcome(line: Line, name: string, key: string | null, kit: number) {
     const refuse = (why: Refusal) => { this.strangers.delete(line); this.tell(line, { t: 'no', why }); line.close(); };
     let seat = key === null ? undefined : this.seats.find(s => s.key === key);
     if (seat) {
@@ -123,7 +134,7 @@ export class Room {
       if (this.world.phase !== 'practice') return refuse(key === null ? 'started' : 'gone');
       if (this.seats.length >= SEATS) return refuse('full');
       const slot = [0, 1, 2, 3].find(n => this.seats.every(s => s.slot !== n))!;
-      seat = { id: this.nextId++, slot, name, key: crypto.randomUUID(), line, quiet: 0, ready: false, act: { aim: 0, release: false, releaseAll: false }, reach: 0, dodgeWait: 0 };
+      seat = { id: this.nextId++, slot, name, kit, key: crypto.randomUUID(), line, quiet: 0, ready: false, act: { aim: 0, release: false, releaseAll: false }, reach: 0, dodgeWait: 0 };
       this.seats.push(seat);
       this.world.players.push(newPlayer(seat));
     }
@@ -154,6 +165,7 @@ export class Room {
       seat.dodgeWait = DODGE_WAIT;
       seat.reach += DODGE_REACH;
       p.dodge.left = DODGE_SECONDS;
+      dodged(this.world, p);
     }
     keepInside(to, 0.6);
     const far = Math.hypot(to.x - p.x, to.z - p.z), share = far > seat.reach ? seat.reach / far : 1;
@@ -186,9 +198,19 @@ export class Room {
   private play(seconds: number) {
     const acts = new Map(this.seats.map(s => [s.id, s.act]));
     for (let left = seconds; left > 1e-6; left -= STEP) {
-      this.events.push(...stepTeam(this.world, Math.min(left, STEP), acts, this.random));
+      const events = stepTeam(this.world, Math.min(left, STEP), acts, this.random);
+      for (const e of events) if (e.type === 'dash' || e.type === 'rewind') this.carried(e);
+      this.events.push(...events);
       for (const { act } of this.seats) act.release = act.releaseAll = false; // a click counts once
     }
+  }
+
+  /** A spell has moved its caster. A Blade dash is run on their own computer, and Rewind is decided here. */
+  private carried({ type, who, x, z }: GameEvent) {
+    const seat = this.seats.find(s => s.id === who);
+    if (!seat) return;
+    seat.reach = type === 'dash' ? seat.reach + DASH_REACH : 0; // moves sent before the news of a Rewind get nowhere
+    if (type === 'rewind' && seat.line) this.tell(seat.line, { t: 'put', x: x as number, z: z as number });
   }
 
   /** Tells everyone how they did, shows the end for a moment, and opens the practice arena again. */
@@ -208,6 +230,6 @@ export class Room {
       t: 'state', at: this.clock, round: this.round, boss: this.boss, ready: this.seats.filter(s => s.ready).map(s => s.id), starting: this.starting,
       w: { time, phase, players, golem, effects, rocks }, events: this.events,
     };
-    return JSON.stringify(state, (_, v) => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : v));
+    return JSON.stringify(state, (k, v) => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : k === 'trail' ? undefined : v));
   }
 }

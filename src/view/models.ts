@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ARENA_RADIUS, STAFF_SLOTS } from '../game/world';
+import { ARENA_RADIUS } from '../game/world';
 
 /** Every colour in the game. Spells are bright so they stand out against the dusk. */
 export const COLORS = {
@@ -8,8 +8,8 @@ export const COLORS = {
   trim: 0xffc46b, skin: 0xf0c3a0, wood: 0x7a4d3b, straw: 0xd9ae5f,
   golem: 0xb9a9b8, golemDark: 0x84748f, golemGlow: 0xff6a3d,
 } as const;
-/** One robe for each place in a team. */
-export const ROBES = [0x3d4fa8, 0xb5405a, 0xc9792b, 0x2f9aa0];
+/** What each place in a team wears on its cape, sash and gems. */
+export const ROBES = [0xe0742a, 0x3f66d6, 0xc23f74, 0x2a9d8f];
 
 export const flat = (color: number, emissive = 0) =>
   new THREE.MeshLambertMaterial({ color, flatShading: true, emissive: emissive ? color : 0, emissiveIntensity: emissive });
@@ -135,37 +135,6 @@ export function makeIsland(): THREE.Group {
     island.add(puff);
   }
   return island;
-}
-
-export interface Wizard { body: THREE.Group; staff: THREE.Group; orbs: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[]; glow: THREE.PointLight }
-/** The player, about 1.7 units tall, facing -z. */
-export function makeWizard(slot = 0): Wizard {
-  const body = new THREE.Group(), robe = flat(ROBES[slot]), trim = flat(COLORS.trim);
-  body.add(mesh(new THREE.ConeGeometry(0.52, 1.15, 9), robe, 0, 0.58));
-  body.add(mesh(new THREE.TorusGeometry(0.47, 0.05, 5, 12).rotateX(Math.PI / 2), trim, 0, 0.08));
-  body.add(mesh(new THREE.IcosahedronGeometry(0.27, 1), flat(COLORS.skin), 0, 1.2));
-  body.add(mesh(new THREE.ConeGeometry(0.2, 0.4, 6).rotateX(Math.PI), flat(0xe9e2f2), 0, 1.0, -0.17)); // beard
-  const hat = new THREE.Group();
-  hat.position.set(0, 1.36, 0.02);
-  hat.rotation.x = 0.12;
-  hat.add(mesh(new THREE.CylinderGeometry(0.5, 0.54, 0.06, 12), robe));
-  hat.add(mesh(new THREE.ConeGeometry(0.3, 0.5, 8), robe, 0, 0.27));
-  const tip = mesh(new THREE.ConeGeometry(0.14, 0.42, 7), robe, 0.04, 0.58, 0.07);
-  tip.rotation.set(0.5, 0, -0.3);
-  hat.add(tip, mesh(new THREE.CylinderGeometry(0.3, 0.31, 0.08, 10), trim, 0, 0.08));
-  body.add(hat);
-
-  const staff = new THREE.Group();
-  staff.position.set(0.5, 0.75, -0.15);
-  staff.add(mesh(new THREE.CylinderGeometry(0.035, 0.05, 1.6, 5), flat(COLORS.wood), 0, 0.05));
-  staff.add(mesh(new THREE.SphereGeometry(0.1, 6, 5), robe, 0, 0));
-  /** One light for each spell the staff can hold. */
-  const orbs = Array.from({ length: STAFF_SLOTS }, () => new THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>(new THREE.IcosahedronGeometry(0.15, 1), new THREE.MeshBasicMaterial({ color: 0x9d93b8 })));
-  const glow = new THREE.PointLight(0xffffff, 0, 7, 1.6);
-  glow.position.y = 1;
-  staff.add(...orbs, glow);
-  body.add(staff);
-  return { body, staff, orbs, glow };
 }
 
 export interface GolemModel {

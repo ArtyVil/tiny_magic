@@ -11,6 +11,8 @@
     "e2e": "playwright test --project=voice --project=game --project=release --project=edge",
     "e2e:firefox": "playwright test --project=firefox",
     "voice": "node scripts/prepare-voice.mjs",
+    "balance": "node scripts/balance.mjs",
+    "bench": "node scripts/bench.mjs",
     "server": "wrangler dev --config server/wrangler.jsonc --port 8787"
   },
   "dependencies": {

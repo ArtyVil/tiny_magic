@@ -1,4 +1,4 @@
-import { ahead, angleTo, distance, hitPlayer, hurtGolem, standing, turnBetween } from './combat';
+import { ahead, angleTo, distance, evading, hitPlayer, hurtGolem, standing, turnBetween } from './combat';
 import { crack, emptyMechanics, stepMechanics, type Mark, type Sapling } from './mechanics';
 import { STEAM_RADIUS } from './effects';
 import { BOSSES, type Volley } from './bosses';
@@ -30,7 +30,8 @@ export const BREACH_RADIUS = 3.2, BREACH_LOCK = 0.8;
 const BREACH_FOLLOWS = 4.5, BREACH_SHORT = 0.5;
 const DAMAGE = 20;
 const SLAM_FROM = 3.2, CLOSE = 5, APPROACH_SECONDS = 3, RECOVER_SECONDS = 0.4;
-const ROCK_SPEED = 11, ROCK_SECONDS = 3, CHARGE_SECONDS = 1.4, CHARGE_REACH = 2;
+export const ROCK_SPEED = 11;
+const ROCK_SECONDS = 3, CHARGE_SECONDS = 1.4, CHARGE_REACH = 2;
 const PLAYER_BODY = 0.5, STEAM_MISS_CHANCE = 0.6, MISS_ANGLE = 0.6;
 
 export type Attack = 'slam' | 'throw' | 'charge' | 'breath' | 'roots' | 'breach';
@@ -45,6 +46,10 @@ export interface Golem {
   speedScale: number; slowLeft: number; /** Seconds left of being held to the spot by vines. It can still attack. */ rootLeft: number; burnLeft: number; burnPower: number; sinceHit: number;
   /** Seconds left of being soaked by Water: Lightning hits harder and fire can't burn. */
   soakLeft: number;
+  /** Seconds left of being open, so everything hurts it more, and of being blinded, so its blows hurt less. */
+  exposedLeft: number; weakLeft: number;
+  /** What a Doom mark has gathered so far, or null without one. */
+  doomHeld: number | null;
   /** Which boss this is, and whether the dragon has been driven into a rage. */
   boss: BossId; enraged: boolean;
   /** Boss mechanics: seconds the golem's stoneskin stays cracked, the roc's marked spots and when it marks next. */
@@ -73,7 +78,7 @@ export function createGolem(dummy: boolean, wizards = 1, boss: BossId = 'golem')
   const hp = dummy ? DUMMY_HEALTH : healthFor(wizards, boss);
   return {
     x: 0, z: dummy ? -1 : rooted(boss) ? 0 : -8, angle: Math.PI, hp, maxHp: hp, target: 1, hurtBy: 0, state: 'rest', attack: null, timer: 2,
-    speedScale: 1, slowLeft: 0, rootLeft: 0, burnLeft: 0, burnPower: 0, sinceHit: 99, soakLeft: 0, boss, enraged: false, ...emptyMechanics(), spot: null, next: null, misses: false, passed: [], dummy,
+    speedScale: 1, slowLeft: 0, rootLeft: 0, burnLeft: 0, burnPower: 0, sinceHit: 99, soakLeft: 0, exposedLeft: 0, weakLeft: 0, doomHeld: null, boss, enraged: false, ...emptyMechanics(), spot: null, next: null, misses: false, passed: [], dummy,
   };
 }
 
@@ -197,7 +202,7 @@ function charge(w: World, g: Golem, dt: number) {
   const atEdge = move(g, BOSSES[g.boss].fight.chargeSpeed * g.speedScale * dt);
   for (const p of w.players) {
     if (g.misses || !standing(p) || g.passed.includes(p.id) || distance(g, p) > CHARGE_REACH) continue;
-    if (p.dodge.left > 0) g.passed.push(p.id);
+    if (evading(w, p)) g.passed.push(p.id);
     else g.timer = 0;
     hitPlayer(w, BOSSES[g.boss].fight.hurt.charge, g, p);
   }
@@ -227,7 +232,7 @@ function stepRocks(w: World, dt: number) {
       }
     } else for (const p of w.players) {
       if (!standing(p) || rock.passed?.includes(p.id) || distance(rock, p) > PLAYER_BODY + 0.4) continue;
-      const dodging = p.dodge.left > 0;
+      const dodging = evading(w, p);
       hitPlayer(w, w.golem ? BOSSES[w.golem.boss].fight.hurt.throw : DAMAGE, { x: rock.x - rock.dx * 3, z: rock.z - rock.dz * 3 }, p); // judged from where it came
       if (!dodging) return false;
       (rock.passed ??= []).push(p.id);

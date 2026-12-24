@@ -257,3 +257,40 @@ for (const large of [false, true])
       if (key === 'Tab') expect(await d.evaluate(e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= 600; })).toBe(true);
     }
   });
+
+const fireball = spellsOf('fire')[0];
+test('casting changes no more of the page than it needs, so it stays quick', async ({ page }) => {
+  await open(page);
+  await practise(page);
+  await page.evaluate(() => { (window as W).__tiny.random = () => 0; });
+  const again = () => page.evaluate(() => Object.assign((window as W).__tiny.world.player, { castPause: 0, staff: [] }));
+  await drawRune(page, fireball.rune);
+  await expect(page.locator('[data-spell=fire]')).toContainText('Learned');
+  await again();
+  await page.evaluate(() => {
+    const w = window as W;
+    w.changes = w.asked = 0;
+    new MutationObserver(m => { w.changes += m.length; }).observe(document.querySelector('.hud-lessons ul')!, { childList: true });
+    // Asking the page for a size makes the browser lay all of it out again, there and then.
+    for (const name of ['clientWidth', 'clientHeight']) {
+      const own = Object.getOwnPropertyDescriptor(Element.prototype, name)!;
+      Object.defineProperty(Element.prototype, name, { configurable: true, get() { w.asked++; return own.get!.call(this); } });
+    }
+  });
+  await drawRune(page, fireball.rune);
+  await expect(page.getByTestId('slot').first()).toContainText(fireball.name);
+  expect(await page.evaluate(() => [(window as W).changes, (window as W).asked])).toEqual([0, 0]);
+});
+
+test('a rune is drawn at the size of the window, also after that changes', async ({ page }) => {
+  await open(page);
+  await practise(page);
+  const size = () => page.evaluate(() => { const c = document.querySelector<HTMLCanvasElement>('#stroke')!; return [c.width, c.height]; });
+  await drawRune(page, fireball.rune, 100, { hold: true });
+  await expect.poll(size).toEqual([1280, 720]);
+  await page.mouse.up({ button: 'right' });
+  await page.setViewportSize({ width: 1000, height: 600 });
+  await drawRune(page, fireball.rune, 100, { hold: true });
+  await expect.poll(size).toEqual([1000, 600]);
+  await page.mouse.up({ button: 'right' });
+});

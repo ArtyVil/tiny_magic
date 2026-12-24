@@ -12,11 +12,12 @@ import { colorOf } from './spell-colors';
 import type { SpellKind } from '../spells';
 import { inTheWay } from './camera';
 import { KrakenView } from './kraken';
+import { Stage, type Showing } from './stage';
 import { TreeView } from './tree';
-import { WizardView } from './wizard-view';
+import { lookOf, WizardView } from './wizard-view';
 
 /** Behind the player and a little to the right, turned so that the middle of the screen is where spells go. */
-const CAMERA_BACK = 5.6, CAMERA_UP = 3.3, CAMERA_RIGHT = 1.1, CAMERA_TURN = Math.atan(CAMERA_RIGHT / 15);
+const FOV = 60, CAMERA_BACK = 5.6, CAMERA_UP = 3.3, CAMERA_RIGHT = 1.1, CAMERA_TURN = Math.atan(CAMERA_RIGHT / 15);
 const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 
 /** The colour each boss's skin turns toward as it loses health. */
@@ -46,12 +47,17 @@ const STANDING: Pose = { lean: 0, twist: 0, left: 0.15, right: 0.15, spread: 0.1
 /** Draws the arena, the wizard and the golem from the state of the world. It never changes that state. */
 export class SceneView {
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(60, 1, 0.1, 400);
+  readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 400);
   readonly renderer: THREE.WebGLRenderer;
   readonly spells = new SpellView();
   /** How much the screen shakes, from 0 to 1. */
   shake = 1;
+  /** While a character is being chosen, they stand here alone and the fight is out of sight. */
+  showing: Showing | null = null;
 
+  private readonly stage = new Stage();
+  /** Everything that belongs to the fight. */
+  private readonly fight = new THREE.Group();
   private readonly sun = new THREE.DirectionalLight(0xffc08f, 2.4);
   private readonly wizards = new Map<number, WizardView>();
   private readonly spot = new THREE.Vector3();
@@ -138,8 +144,9 @@ export class SceneView {
     this.rocks.castShadow = true;
     const fill = new THREE.DirectionalLight(0xc9b8ff, 1.1); // lights the side facing the player, away from the sunset
     fill.position.set(-6, 9, 14);
-    this.scene.add(this.sky, makeIsland(), this.sun, fill, new THREE.HemisphereLight(0xb9a5e8, 0x6b5a66, 1.9),
-      this.golem.body, this.dragon.body, this.titan.body, this.roc.body, this.tree.root, this.kraken.root, this.dummy, this.rocks, ...Object.values(this.shots), ...this.markViews.map(v => v.group), this.slamMark, this.chargeMark, this.breathMark, this.hellglow, this.spells.root);
+    this.scene.add(this.sky, makeIsland(), this.sun, fill, new THREE.HemisphereLight(0xb9a5e8, 0x6b5a66, 1.9), this.hellglow, this.stage.root, this.fight);
+    this.fight.add(this.golem.body, this.dragon.body, this.titan.body, this.roc.body, this.tree.root, this.kraken.root, this.dummy, this.rocks, ...Object.values(this.shots), ...this.markViews.map(v => v.group),
+      this.slamMark, this.chargeMark, this.breathMark, this.spells.root);
     this.resize();
   }
 
@@ -178,6 +185,18 @@ export class SceneView {
 
   draw(w: World, aim: number, pitch: number, dt: number): void {
     this.clock += dt;
+    const { showing } = this;
+    if (this.stage.root.visible !== !!showing) {
+      this.stage.root.visible = !!showing;
+      this.fight.visible = !showing;
+      this.camera.fov = FOV;
+      this.camera.clearViewOffset();
+    }
+    if (showing) {
+      this.stage.draw(showing, this.camera, { width: this.canvas.clientWidth, height: this.canvas.clientHeight }, dt, this.clock);
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
     this.drawWizards(w, dt);
     this.drawGolem(w, dt);
     this.drawRocks(w);
@@ -227,18 +246,19 @@ export class SceneView {
 
   private drawWizards(w: World, dt: number) {
     for (const p of w.players) {
+      const wants = lookOf(p, w.players);
       let look = this.wizards.get(p.id);
-      if (look && look.slot !== p.slot) { this.scene.remove(look.root); look.dispose(); look = undefined; }
+      if (look && (look.look.who !== wants.who || look.look.accent !== wants.accent || look.look.band !== wants.band)) { this.fight.remove(look.root); look.dispose(); look = undefined; }
       if (!look) {
-        look = new WizardView(p.slot);
+        look = new WizardView(wants);
         this.wizards.set(p.id, look);
-        this.scene.add(look.root);
+        this.fight.add(look.root);
       }
-      look.draw(p, dt, this.clock);
+      look.draw(p, dt, this.clock, { team: w.players.length > 1, hidden: w.effects.some(e => e.kind === 'runestorm' && e.by === p.id) });
     }
     for (const [id, look] of this.wizards) {
       if (w.players.some(p => p.id === id)) continue;
-      this.scene.remove(look.root);
+      this.fight.remove(look.root);
       look.dispose();
       this.wizards.delete(id);
     }

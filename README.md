@@ -2,11 +2,30 @@
 
 A wizard game for the browser. Speak a chant or draw a rune to cast. The better you cast it, the likelier it is to work, and a chant with changed words can turn into a different spell.
 
-It has a practice area, six bosses (a stone golem, a fire dragon, a frost titan, a storm roc, an ancient tree and a tide kraken), seven elements with three spells each, and twenty-one changed spells. Choose who to fight from **Choose a boss** on the title or pause screen, alone or with up to three friends.
+It has four characters with spells of their own, a practice area, six bosses (a stone golem, a fire dragon, a frost titan, a storm roc, an ancient tree and a tide kraken), seven elements with three spells each, and twenty-one changed spells. Choose who to fight from **Choose a boss** on the title or pause screen, alone or with up to three friends.
+
+## Characters
+
+Before the first game you choose one of four characters and exactly three of the seven elements. You can change both from the title and pause screens, and in the lobby.
+
+| Character | Role | Passive | Own spells (the last is an ultimate) |
+|---|---|---|---|
+| **Arlo**, the Rune Runner | Skirmisher | Hits 20% harder right after a dodge | Blade dash, Rune volley, Parry, Runestorm |
+| **Sable**, the Veiled Oracle | Controller | Held spells grow up to 20% stronger | Still hour, Doom mark, Rewind, Eclipse |
+| **Linden**, the Grove Warden | Guardian | Healing they don't need becomes a ward | Stag spirit, Bark skin, Life tether, Heart of the forest |
+| **Wick**, the Lamplighter | Tinkerer | Used-up devices give back mana and a small ward | Lantern turret, Blinding flare, Clockwork mine, Great lighthouse |
+
+With a character, spells cost **mana** and have a **cooldown**. A spell that isn't ready is refused, which costs nothing. The elements change more than which spells you have:
+
+- Each gives one thing and takes another, and makes you resist two kinds of attack and fear two others.
+- Some pairs help each other and some clash. Seven sets of three have a special effect when you let go spells of all three in a row.
+- Each adds something to your character's own spells, and one element changes how each of those works.
+
+All the numbers, formulas, balance results and speed measurements are in [docs/characters-and-elements.md](docs/characters-and-elements.md).
 
 ## Elements
 
-There are seven elements, and every wizard carries all of them. Each has three spells, and every spell has its own chant and its own one-line rune.
+There are seven elements, and a wizard brings three. Each has three spells, and every spell has its own chant and its own one-line rune.
 
 | Element | Spell | Chant | What it does |
 |---|---|---|---|
@@ -32,7 +51,7 @@ There are seven elements, and every wizard carries all of them. Each has three s
 |  | Healing bloom | open tender blossom and heal | Heals everyone near it for 6 seconds |
 |  | Sprout | plant tiny acorn and flourish | Throws acorns; any Water spell grows it into a tree |
 
-Practice teaches them in three lessons of seven, one spell from each element at a time. Press Q to turn the page.
+Practice lists your 13 spells on two pages. Press Q to turn the page.
 
 | Boss | Weak to (×1.5) | Resists (×0.65) |
 |---|---|---|
@@ -122,7 +141,7 @@ The staff holds two spells for 12 seconds each, and a third cast replaces the ol
 
 A cleaner cast also hits harder: 100% accuracy hits 25% harder than 80%, and 60% or less hits 25% softer. Each cast of 90% or more in a row takes 0.4 seconds off every recharge, up to three casts. A weak cast, a fizzle or a misfire ends the streak, and a free retry doesn't.
 
-The odds and strength are in `src/casting/odds.ts`, the recharge is `RECHARGE` and the number of held spells is `STAFF_SLOTS` in `src/game/world.ts`, and the golem is in `src/game/golem.ts`.
+The odds and strength are in `src/casting/odds.ts`, the recharge is `BASE_RECHARGE` and the number of held spells is `STAFF_SLOTS` in `src/game/world.ts`, and the golem is in `src/game/golem.ts`.
 
 ## Privacy
 
@@ -154,7 +173,9 @@ Then put the address it prints, starting with `wss://`, in `.env.production`, an
 
 ```
 npm test                 # rules: casting, spells, golem, teams, saving
-npm run e2e              # the real game in Chrome and Edge, about 15 minutes
+npm run e2e              # the real game in Chrome and Edge, about 20 minutes
+npm run balance          # thousands of simulated fights with all 140 builds, about a minute (also: team, spells)
+npm run bench            # how long the rules take for one cast
 npm run e2e:firefox      # first: npx playwright install firefox
 npx playwright test --project=look   # screenshots and frame rate, for a person to judge
 npx playwright test --project=mouse  # real mouse capture, in visible windows

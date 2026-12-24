@@ -1,5 +1,6 @@
 import { distance, standing } from '../game/combat';
-import { HELP_RANGE, PLAYER_HEALTH, type Player, type World } from '../game/world';
+import { loadout } from '../game/loadout';
+import { HELP_RANGE, type Player, type World } from '../game/world';
 import { nameOf } from '../spells';
 import { ROBES } from '../view/models';
 import { el } from './dom';
@@ -31,7 +32,7 @@ export class TeamHud {
   private readonly helpTitle = el('div', { class: 'headline' });
   private readonly helpText = el('div', { class: 'small' });
   private readonly help = el('div', { class: 'hud hud-help', 'data-testid': 'help', role: 'status' }, this.helpTitle, this.helpText, el('div', { class: 'bar' }, this.bar));
-  private readonly rows = new Map<number, { root: HTMLElement; health: HTMLElement; about: HTMLElement; tag: HTMLElement }>();
+  private readonly rows = new Map<number, { root: HTMLElement; health: HTMLElement; about: HTMLElement; who: HTMLElement; tag: HTMLElement }>();
 
   constructor() { this.root.append(this.lobby, this.list, this.help); }
 
@@ -47,14 +48,16 @@ export class TeamHud {
   private friend(p: Player, team: Team, practising: boolean) {
     let row = this.rows.get(p.id);
     if (!row) {
-      const health = el('i'), about = el('small'), dot = () => el('b', { class: 'dot', style: `background:${robeColor(p.slot)}` });
-      row = { health, about, root: el('li', {}, el('span', {}, dot(), p.name), el('div', { class: 'bar' }, health), about), tag: el('div', { class: 'hud hud-name' }, dot(), p.name) };
+      const health = el('i'), about = el('small'), who = el('span'), dot = () => el('b', { class: 'dot', style: `background:${robeColor(p.slot)}` });
+      row = { health, about, who, root: el('li', {}, el('span', {}, dot(), p.name, who), el('div', { class: 'bar' }, health), about), tag: el('div', { class: 'hud hud-name' }, dot(), p.name) };
       this.rows.set(p.id, row);
       this.list.append(row.root);
       this.root.append(row.tag);
     }
+    const who = loadout(p.kit)?.character.name;
+    set(row.who, who ? `, ${who}` : '');
     const held = p.staff.map(s => nameOf(s.kind)).join(' and ');
-    row.health.style.transform = `scaleX(${p.hp / PLAYER_HEALTH})`;
+    row.health.style.transform = `scaleX(${p.hp / p.maxHp})`;
     set(row.about, p.away ? 'Connection lost' : p.down ? 'Down. Needs help' : practising ? (team.ready.includes(p.id) ? 'Ready' : 'Not ready') : held ? `Holds ${held}` : '');
     row.root.classList.toggle('trouble', p.down || p.away);
     const at = team.project(p.x, p.down ? 1.1 : NAME_HEIGHT, p.z), { clientWidth: wide, clientHeight: high } = document.documentElement;

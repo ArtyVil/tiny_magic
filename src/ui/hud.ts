@@ -6,9 +6,13 @@ import { accuracyPower, type Outcome } from '../casting/odds';
 import type { Point } from '../casting/rune';
 import { distance, standing } from '../game/combat';
 import { GOLEM_HEALTH } from '../game/golem';
-import { HELP_RANGE, LONGEST_STREAK, PLAYER_HEALTH, READY_SECONDS, STAFF_SLOTS, type CastResult, type GameEvent, type World } from '../game/world';
-import { ELEMENTS, SPELLS, SPELLS_EACH, isSpell, mixOf, nameOf, spellsOf, type Spell, type SpellId, type SpellKind } from '../spells';
+import { ATTUNED_POWER, CONSTELLATIONS } from '../game/attunement';
+import { blessed } from '../game/boons';
+import { NEUTRAL, loadout } from '../game/loadout';
+import { HELP_RANGE, LONGEST_STREAK, PLAYER_HEALTH, READY_SECONDS, STAFF_SLOTS, type CastResult, type GameEvent, type Refused, type World } from '../game/world';
+import { ELEMENTS, SPELLS, SPELLS_EACH, castOf, elementName, isSpell, mixOf, nameOf, spellsOf, type CastId, type Castable, type SpellKind } from '../spells';
 import { cssColor } from '../view/spell-colors';
+import { listed } from './build-text';
 import { el, runeIcon } from './dom';
 import { TeamHud, type Team } from './team-hud';
 
@@ -24,7 +28,8 @@ const ODDS_TEXT: Record<Outcome, string> = { work: 'Works', altered: 'Changes', 
 const NOTES: Record<string, string> = {
   blocked: 'Blocked', deflected: 'The rock turns around', interrupted: 'You stopped its attack',
   expired: 'A held spell faded', 'player-hit': 'You were hit',
-  popped: 'Your bubble took the hit', reborn: 'The phoenix brings you back!', shattered: 'Shattered! Extra damage', grown: 'Your sprout grows into a tree',
+  popped: 'Your bubble took the hit', parried: 'Parried! The blow goes back at it', doomed: 'The boss is marked. Hit it hard for 6 seconds', blinded: 'Blinded! Its blows hurt less',
+  reborn: 'The phoenix brings you back!', shattered: 'Shattered! Extra damage', grown: 'Your sprout grows into a tree',
 };
 
 const quoted = (words: string[]) => words.map(w => `“${w}”`).join(', ');
@@ -57,7 +62,7 @@ function strength(quality: number): string {
 export class Hud {
   readonly root = el('div');
   /** Which spells have been cast in practice. */
-  readonly learned = new Set<SpellId>();
+  readonly learned = new Set<CastId>();
   /** Whether the screen may flash red when the player is hit. */
   flashes = true;
   /** Turns a spot in the arena into a spot on the screen, or null when it is out of sight. */
@@ -82,14 +87,25 @@ export class Hud {
   private readonly readyHint = el('p');
   /** Fills up with each accurate cast in a row. */
   private readonly streakText = el('span');
+  /** Only with a character: what is left of their mana and ward, and which of their three elements they have released in a row. */
+  private readonly manaText = el('b', { class: 'hp', 'data-testid': 'mana' });
+  private readonly mana = el('i');
+  private readonly wardText = el('b', { class: 'ward', 'data-testid': 'ward' });
+  private readonly chainText = el('span');
+  private readonly chain = el('div', { class: 'hud-chain', 'data-testid': 'chain' });
+  private readonly built = el('div', { hidden: true }, 'Mana ', this.manaText, el('div', { class: 'bar mana' }, this.mana), this.chain);
   private readonly streak = el('div', { class: 'streak', 'data-testid': 'streak' }, this.streakText, ...Array.from({ length: LONGEST_STREAK }, () => el('i')));
   private readonly ready = el('div', { class: 'hud hud-ready', 'data-hud': 'ready' }, this.streak, ...this.slots.map(s => s.root), this.readyHint);
   private readonly cast = el('div', { class: 'hud hud-cast', 'data-hud': 'cast', 'data-testid': 'cast', role: 'status' });
   private readonly lessons = el('ul');
   private readonly lessonHint = el('p');
   private readonly lessonTitle = el('span');
-  /** Which spell of every element the list shows: the first, second or third. */
   private page = 0;
+  /** The number of the build this shows, and its spells in pages. Without a build, a page has one spell of every element. */
+  private kit = NEUTRAL;
+  private pages: Castable[][] = [];
+  /** What each spell in the list costs or has to wait. */
+  private rows: { id: CastId; root: HTMLElement; when: HTMLElement }[] = [];
   private readonly practice = el('div', { class: 'hud hud-lessons', 'data-hud': 'lessons' }, this.lessonTitle, this.lessons, this.lessonHint);
   private readonly runes = el('div', { class: 'hud hud-runes' });
   private readonly friends = new TeamHud();
@@ -99,34 +115,53 @@ export class Hud {
   private castLeft = 0;
   private flashLeft = 0;
   private drewStroke = false;
+  /** The size of the canvas on the screen. The browser says when it changes: asking for it each frame would make it lay out the whole page there and then. */
+  private readonly size = { width: 0, height: 0 };
 
   /** `online` is for playing with friends. */
   constructor(private readonly online = false) {
-    const you = el('div', { class: 'hud hud-you', 'data-hud': 'you' }, 'You ', this.healthText, el('div', { class: 'bar five' }, this.health));
-    this.runes.append(...ELEMENTS.map(e => el('div', {}, ...spellsOf(e.id).map(s => el('span', { style: `--spell:${cssColor(s.id)}` }, runeIcon(s.rune), s.name)))));
+    const you = el('div', { class: 'hud hud-you', 'data-hud': 'you' }, 'You ', this.healthText, this.wardText, el('div', { class: 'bar five' }, this.health), this.built);
     this.root.append(this.flash, this.stroke, you, this.foe, el('div', { class: 'hud hud-aim' }), this.runes, this.practice, this.ready, this.cast);
     if (online) this.root.append(this.friends.root);
     this.cast.hidden = this.runes.hidden = true;
+    new ResizeObserver(([{ contentRect: r }]) => { this.size.width = Math.round(r.width); this.size.height = Math.round(r.height); }).observe(this.stroke);
+    this.carry(NEUTRAL);
+  }
+
+  /** Shows the spells of another build. */
+  private carry(kit: number) {
+    const l = loadout(kit), columns = l ? [l.spells.slice(0, 4), ...l.build.elements.map(spellsOf)] : ELEMENTS.map(e => spellsOf(e.id));
+    this.kit = kit;
+    this.page = 0;
+    this.damage.you.world = null; // having less health than before is not being hurt
+    this.pages = l ? listed(l) : Array.from({ length: SPELLS_EACH }, (_, i) => ELEMENTS.map(e => spellsOf(e.id)[i]));
+    this.runes.replaceChildren(...columns.map(c => el('div', {}, ...c.map(s => el('span', { style: `--spell:${cssColor(s.id)}` }, runeIcon(s.rune), s.name)))));
+    this.root.classList.toggle('built', !!l);
+    this.built.hidden = !l;
+    this.wardText.textContent = '';
+    this.chain.replaceChildren(...(l?.build.elements ?? []).map(e => el('i', { style: `--spell:${cssColor(e)}`, title: elementName(e) })), this.chainText);
     this.showLessons();
   }
 
-  /** Shows the next spell of every element. */
+  /** Shows the next page of spells. */
   turnPage(): void {
-    this.page = (this.page + 1) % SPELLS_EACH;
+    this.page = (this.page + 1) % this.pages.length;
     this.showLessons();
   }
 
   private titleLessons(practising: boolean) {
-    const at = `${this.page + 1} of ${SPELLS_EACH}`, more = mode.touch ? '' : ', Q for more', text = practising ? `Lesson ${at}${more}` : `Spells ${at}${more}`;
+    const at = `${this.page + 1} of ${this.pages.length}`, more = mode.touch ? '' : ', Q for more', text = practising ? `Lesson ${at}${more}` : `Spells ${at}${more}`;
     if (this.lessonTitle.textContent !== text) this.lessonTitle.textContent = text;
   }
 
   /** Called every frame. */
   update(w: World, stroke: Point[], dt: number, waiting: CastScore | null = null, team: Team | null = null): void {
-    this.health.style.transform = `scaleX(${w.player.hp / PLAYER_HEALTH})`;
+    if (w.player.kit !== this.kit) this.carry(w.player.kit);
+    this.health.style.transform = `scaleX(${w.player.hp / w.player.maxHp})`;
+    this.showBuild(w);
     this.foe.hidden = w.phase === 'practice';
     const g = w.golem!;
-    this.healthText.textContent = `${Math.ceil(w.player.hp)} / ${PLAYER_HEALTH}`;
+    this.healthText.textContent = `${Math.ceil(w.player.hp)} / ${w.player.maxHp}`;
     this.foeName.textContent = g.dummy ? 'Practice target ' : `${BOSSES[g.boss].name} `;
     this.foeHealthText.textContent = `${Math.ceil(g.hp)} / ${Math.round(g.maxHp)}`;
     this.showDamage('you', w, w.player.hp, dt, true);
@@ -142,6 +177,25 @@ export class Hud {
     if (this.castLeft > 0 && (this.castLeft -= dt) <= 0) this.cast.hidden = true;
     this.flashLeft = Math.max(0, this.flashLeft - dt * 2.5);
     this.flash.style.opacity = String(this.flashes ? this.flashLeft * 0.55 : 0);
+  }
+
+  /** Mana, ward, the chain of elements, and what each listed spell costs or waits for. */
+  private showBuild(w: World) {
+    const p = w.player, l = loadout(p.kit);
+    if (!l) return;
+    const set = (node: HTMLElement, text: string) => { if (node.textContent !== text) node.textContent = text; };
+    set(this.manaText, `${Math.floor(p.mana)} / ${l.mana}`);
+    this.mana.style.transform = `scaleX(${p.mana / l.mana})`;
+    set(this.wardText, p.ward >= 1 ? ` + ${Math.ceil(p.ward)} ward` : '');
+    const attuned = blessed(w, p, 'attuned'), running = w.time <= p.chainUntil ? p.chain : [];
+    this.chain.classList.toggle('on', attuned);
+    set(this.chainText, attuned ? `Attuned, ${percent(ATTUNED_POWER)} harder` : w.time < p.chainRests ? 'Resting' : 'Let go all three for a bonus');
+    l.build.elements.forEach((e, i) => this.chain.children[i].classList.toggle('on', attuned || running.includes(e)));
+    for (const { id, root, when } of this.rows) {
+      const wait = (p.ready[id] ?? 0) - w.time, cost = l.cost[id]!;
+      root.classList.toggle('waiting', wait > 0 || p.mana < cost);
+      set(when, wait > 0 ? `${Math.ceil(wait)} s` : String(cost));
+    }
   }
 
   /** Shows what was lost as a number that floats up from the health bar. */
@@ -175,6 +229,7 @@ export class Hud {
         const name = (id: unknown) => w.players.find(p => p.id === id)?.name || 'A friend';
         this.note(`Team combo! ${nameOf(e.kind as SpellKind)}, from ${name(e.with)} and ${name(e.by)}`);
       }
+      if (e.type === 'blinded') this.note(NOTES.blinded);
       if (e.type === 'cracked') this.note('Its stoneskin cracks! Hit it now');
       if (e.type === 'marked') this.note('Thunder marks! Step out of the rings');
       if (e.type === 'planted') this.note('Saplings! Walk over them before they heal it');
@@ -182,13 +237,14 @@ export class Hud {
       if (e.type === 'tidefrozen') this.note('The tide freezes and drains away');
       if (e.who !== undefined && e.who !== w.me) continue; // it happened to a friend
       if (e.type === 'merge') this.note(`Your spells merge into ${nameOf(e.kind as SpellKind)}`);
+      if (e.type === 'attuned') this.note(e.constellation ? CONSTELLATIONS.find(c => c.id === e.constellation)!.name : 'Attuned', `Your spells hit ${percent(ATTUNED_POWER)} harder for a while.`);
       if (e.type === 'chilled') this.note('Chilled. One more blow freezes you');
       if (e.type === 'frozen') this.note('Frozen! You cannot cast for 2 seconds');
       if (e.type === 'player-hit') this.flashLeft = 1;
       if (e.type === 'golem-hit' && !e.steady && this.castLeft <= 1 && (e.scale as number) !== 1) this.note((e.scale as number) > 1 ? 'Weak to that! Extra damage' : 'It resists that element');
       else if (e.type === 'golem-hit' && e.armored && !e.steady && this.castLeft <= 1) this.note('Stoneskin takes the edge off. Turn a rock back at it');
       if (e.type === 'enrage') this.note(({ golem: 'The golem is furious!', dragon: 'The dragon roars with rage!', titan: 'The titan howls and the air freezes!', roc: 'The roc screams and the sky crackles!', tree: 'The tree groans and its roots writhe!', kraken: 'The kraken thrashes and the sea rises!' })[e.boss as BossId]);
-      const said = NOTES[e.type];
+      const said = e.type === 'blinded' ? undefined : NOTES[e.type];
       if (said && this.castLeft <= 1) this.note(said); // never cover a cast result that is still being read
     }
   }
@@ -228,7 +284,7 @@ export class Hud {
       return this.note(...lines);
     }
     if (!odds || !outcome) return;
-    const spell = SPELLS.find(s => s.id === score.spell)!;
+    const spell = castOf(score.spell);
     const spoken = score.hits.length > 0, missed = spell.chant.filter((_, i) => spoken && !score.hits[i]);
     const details = [
       `Accuracy ${percent(score.quality)}`,
@@ -251,11 +307,20 @@ export class Hud {
     this.cast.hidden = false;
     this.castLeft = SHOW_SECONDS;
     if (outcome === 'work' || outcome === 'weak') {
+      const isNew = !this.learned.has(score.spell), lesson = this.pages[this.page];
       this.learned.add(score.spell);
-      const lesson = this.lesson();
-      if (lesson.some(s => s.id === score.spell) && lesson.every(s => this.learned.has(s.id)) && this.page < SPELLS_EACH - 1) this.page++;
-      this.showLessons();
+      const done = lesson.some(s => s.id === score.spell) && lesson.every(s => this.learned.has(s.id)) && this.page < this.pages.length - 1;
+      if (done) this.page++;
+      if (isNew || done) this.showLessons();
     }
+  }
+
+  /** Says why a spell can't be cast now. It has cost nothing. */
+  refused(why: Refused, spell: CastId, w: World): void {
+    const p = w.player, name = nameOf(spell), seconds = Math.ceil((p.ready[spell] ?? 0) - w.time);
+    if (why === 'cooling') this.note(`${name} isn’t ready for ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`, 'Cast another spell meanwhile.');
+    else if (why === 'mana') this.note(`Not enough mana for ${name}`, `It costs ${loadout(p.kit)!.cost[spell]}, and you have ${Math.floor(p.mana)}.`);
+    else this.note(`You don’t have ${name}`);
   }
 
   private showReady(w: World, waiting: Extract<CastScore, { kind: 'judged' }> | null) {
@@ -289,25 +354,24 @@ export class Hud {
     return recharging ? 'Staff is recharging…' : tap ? 'Hold Chant to speak, or tap Rune and draw' : 'Hold E to chant, or the right mouse button to draw';
   }
 
-  /** The spells on the page that is showing, one for each element. */
-  private lesson(): Spell[] { return ELEMENTS.map(e => spellsOf(e.id)[this.page]); }
-
   private showLessons() {
-    this.lessons.replaceChildren(...this.lesson().map(s => {
-      const done = this.learned.has(s.id);
-      return el('li', { class: done ? 'done' : '', 'data-testid': 'lesson', style: `--spell:${cssColor(s.id)}` },
-        runeIcon(s.rune), el('span', {}, s.name, done && el('span', { class: 'learned' }, ' ✓ Learned'), el('small', {}, s.chant.join(' '))));
-    }));
-    const all = SPELLS.every(s => this.learned.has(s.id)), known = all ? 'You know every spell.' : 'Cast each one: say the words or draw the shape.';
-    this.lessonHint.textContent = this.online ? `${known} Press Enter when you are ready to fight.`
-      : all ? `${known} Hold two different elements and press Space to merge them. Press Enter to fight.` : `${known} Press Enter to skip to the fight.`;
+    const known = loadout(this.kit)?.spells ?? SPELLS;
+    this.rows = this.pages[this.page].map(s => {
+      const done = this.learned.has(s.id), when = el('small', { class: 'when' });
+      return { id: s.id, when, root: el('li', { class: done ? 'done' : '', 'data-testid': 'lesson', 'data-spell': s.id, style: `--spell:${cssColor(s.id)}` },
+        runeIcon(s.rune), el('span', {}, s.name, done && el('span', { class: 'learned' }, ' ✓ Learned'), el('small', {}, s.chant.join(' '))), when) };
+    });
+    this.lessons.replaceChildren(...this.rows.map(r => r.root));
+    const all = known.every(s => this.learned.has(s.id)), hint = all ? 'You know every spell.' : 'Cast each one: say the words or draw the shape.';
+    this.lessonHint.textContent = this.online ? `${hint} Press Enter when you are ready to fight.`
+      : all ? `${hint} Hold two different elements and press Space to merge them. Press Enter to fight.` : `${hint} Press Enter to skip to the fight.`;
   }
 
   private drawStroke(stroke: Point[]) {
     const { stroke: canvas, pen } = this;
     this.runes.hidden = !stroke.length;
     if (!stroke.length && !this.drewStroke) return;
-    const width = canvas.clientWidth, height = canvas.clientHeight;
+    const { width, height } = this.size;
     if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
     pen.clearRect(0, 0, width, height);
     this.drewStroke = stroke.length > 0;

@@ -6,9 +6,10 @@ import { scoreRune } from './casting/rune';
 import { Controls } from './controls';
 import { TouchPad, isTouchDevice, mode } from './ui/touch';
 import type { BossId } from './game/elements';
-import { cast, createWorld, step, type CastResult, type GameEvent, type Input, type World } from './game/world';
+import { NEUTRAL, kitOf, loadout } from './game/loadout';
+import { cast, createWorld, refusal, setKit, step, type CastResult, type GameEvent, type Input, type Refused, type World } from './game/world';
 import { Match, type Trouble } from './online/match';
-import type { MixId, SpellKind } from './spells';
+import { SPELLS, wordsFor, type CastId, type Castable, type MixId, type SpellKind } from './spells';
 import { playSound, setQuiet, setVolume, startSound, type SoundName } from './ui/sound';
 import { Hud } from './ui/hud';
 import { Screens } from './ui/screens';
@@ -27,6 +28,8 @@ const TROUBLE: Record<Trouble, string> = {
   started: 'That fight has already started. Try again when it ends.', gone: 'You were away too long, so your place was given up.',
   moved: 'This game is open in another tab.', offline: 'The match server can’t be reached. Check your connection and try again.',
 };
+/** Tests of everything but characters play the wizard who has every element spell. */
+const plain = import.meta.env.MODE === 'test' && localStorage.getItem('tiny-magic-plain') === '1';
 const STILL: Omit<Input, 'aim'> = { moveX: 0, moveZ: 0, dodge: false, release: false, releaseAll: false, chanting: false, drawing: false };
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
@@ -37,9 +40,11 @@ const listener = new Listener();
 const voice = new VoiceStatus(loadVoice);
 let hud = new Hud();
 let quality = new QualityControl(2);
+/** The number of the build that was chosen last. */
+const kit = () => (saved.build && !plain ? kitOf(saved.build) : NEUTRAL);
 
 const game = {
-  world: createWorld('practice'),
+  world: createWorld('practice', 'golem', kit()),
   random: Math.random,
   /** A scored cast, waiting for the staff to recharge. */
   waiting: null as Extract<CastScore, { kind: 'judged' }> | null,
@@ -61,7 +66,12 @@ const screens = new Screens({
   practise: () => begin('practice', game.world.golem?.boss),
   fight: () => begin('fight', game.world.golem?.boss),
   quit: () => backToTitle(),
-  status: () => { const w = game.world, g = w.golem!; return { boss: g.boss, practice: g.dummy, bossHp: g.hp, bossMax: g.maxHp, hp: w.player.hp, seconds: w.time }; },
+  status: () => { const w = game.world, g = w.golem!; return { boss: g.boss, practice: g.dummy, bossHp: g.hp, bossMax: g.maxHp, hp: w.player.hp, maxHp: w.player.maxHp, seconds: w.time }; },
+  choose: build => {
+    saved.build = build;
+    saveStore(saved);
+    if (game.match) game.match.setBuild(build); else setKit(game.world.player, kit());
+  },
   practiseBoss: boss => begin('practice', boss),
   fightBoss: boss => begin('fight', boss),
   chooseBoss: boss => game.match?.setBoss(boss),
@@ -70,7 +80,7 @@ const screens = new Screens({
   change: settings => { applySettings(settings); saveStore(saved); },
   join, leave,
   ready: () => { game.match?.setReady(true); void resume(); },
-}, saved, SERVER !== '');
+}, saved, SERVER !== '', plain);
 document.querySelector('#ui')!.append(hud.root, pad.root, screens.root, voice.root);
 
 /** Opens the 3D view, or explains why the game can't run. */
@@ -101,7 +111,7 @@ function setQuality(level: Quality) {
 }
 
 function begin(phase: 'practice' | 'fight', boss: BossId = 'golem') {
-  fresh(createWorld(phase, boss));
+  fresh(createWorld(phase, boss, kit()));
   void resume();
 }
 
@@ -119,7 +129,7 @@ function fresh(world: World, match: Match | null = null) {
 
 async function join(name: string, code: string | null, key?: string): Promise<string | null> {
   saveName(name.trim());
-  const match = new Match(SERVER, { name, code: code ?? undefined, key });
+  const match = new Match(SERVER, { name, code: code ?? undefined, key, build: plain ? undefined : saved.build ?? undefined });
   const trouble = await match.enter();
   if (trouble) { savePlace(null); return TROUBLE[trouble]; }
   if (screens.open !== (key ? 'title' : 'friends')) { match.leave(); return null; } // they went elsewhere while it connected
@@ -155,7 +165,7 @@ function leave() {
 
 function backToTitle() {
   savePlace(null);
-  fresh(createWorld('practice'));
+  fresh(createWorld('practice', 'golem', kit()));
   screens.title();
   controls.release();
 }
@@ -191,7 +201,7 @@ controls.onEnter = () => {
   if (match) match.setReady(!match.ready.includes(world.me));
   else begin('fight');
 };
-controls.onStroke(stroke => submit(scoreRune(stroke, window.innerHeight)));
+controls.onStroke(stroke => submit(scoreRune(stroke, window.innerHeight, known())));
 
 // Starting and stopping the microphone takes a moment, so they run strictly one after another.
 let microphone: Promise<unknown> = Promise.resolve();
@@ -211,14 +221,25 @@ controls.onChant(() => {
   microphone = microphone.then(async () => {
     const { heard, clarity } = await listener.stop();
     if (cancelled) hud.clearCast();
-    else if (listener.microphone && game.world === world) submit(scoreChant(heard, clarity));
+    else if (listener.microphone && game.world === world) submit(scoreChant(heard, clarity, known()));
   });
 });
 
+/** The spells this wizard has. Nothing else is listened or looked for. */
+const known = (): readonly Castable[] => loadout(game.world.player.kit)?.spells ?? SPELLS;
+
 function submit(score: CastScore) {
-  if ((game.world.phase !== 'practice' && game.world.phase !== 'fight') || game.world.player.down) return;
-  if (score.kind === 'retry') judge(score); // a free retry never costs a cast that is waiting
+  const w = game.world, p = w.player;
+  if ((w.phase !== 'practice' && w.phase !== 'fight') || p.down) return;
+  if (score.kind === 'retry') return judge(score); // a free retry never costs a cast that is waiting
+  const why = refusal(w, p, score.spell, p.castPause); // said at once, not only when the staff has recharged
+  if (why) refuse(why, score.spell);
   else game.waiting = nextToCast(game.waiting, score);
+}
+
+function refuse(why: Refused, spell: CastId) {
+  playSound('cooling');
+  hud.refused(why, spell, game.world);
 }
 
 function judgeWaiting() {
@@ -235,7 +256,7 @@ function judgeWaiting() {
 function castAnswered(result: CastResult) {
   const { asked } = game;
   game.asked = null;
-  if (result.outcome) {
+  if (result.outcome || result.refused) {
     game.retries = 0;
     show(result);
   } else if (asked && !game.world.player.down) game.waiting ??= asked; // the staff was still recharging over there
@@ -248,7 +269,8 @@ function judge(score: CastScore) {
 }
 
 function show(result: CastResult) {
-  const w = game.world, { score, outcome, kind } = result;
+  const w = game.world, { score, outcome, kind, refused } = result;
+  if (refused && score.kind === 'judged') return refuse(refused, score.spell);
   if (score.kind === 'retry') playSound('retry');
   if (outcome) {
     playSound(outcome);
@@ -280,6 +302,7 @@ const SOUND_OF: Record<string, SoundName> = {
   warn: 'warn', slam: 'slam', throw: 'dodge', charge: 'warn', dodge: 'dodge', 'player-hit': 'hit', blocked: 'blocked', deflected: 'blocked',
   interrupted: 'thud', explode: 'explode', breath: 'breath', enrage: 'roar', bolt: 'storm', cracked: 'thud', marked: 'warn', frozen: 'frost', expired: 'fizzle', won: 'win', lost: 'lose', down: 'lose', revived: 'work', popped: 'bubble', reborn: 'phoenix', shattered: 'frost', grown: 'nature',
   roots: 'roots', breach: 'breach', planted: 'planted', trampled: 'trampled', tide: 'tide', tidefrozen: 'glacier',
+  zap: 'zap', attuned: 'attuned', parried: 'blocked', warded: 'blocked',
 };
 /** Things that friends hear too. The rest is only for the wizard it happens to. */
 const SHARED = new Set(['release', 'down', 'revived', 'deflected']);
@@ -290,6 +313,8 @@ function playEvents(events: GameEvent[]) {
       const friend = players.find(p => p.id === e.who);
       if (friend) view.spells.puff(friend, e.outcome === 'fizzle' ? null : e.kind as SpellKind);
     }
+    const p = e.type === 'attuned' && players.find(q => q.id === e.who);
+    if (p) for (const element of loadout(p.kit)?.build.elements ?? []) view.spells.puff(p, element);
     if (e.who !== undefined && e.who !== me && !SHARED.has(e.type)) continue;
     if (e.type === 'merge') discover(e.kind as MixId);
     if (e.type === 'warn' && world.golem && world.golem.boss !== 'golem') playSound('roar');
@@ -299,7 +324,7 @@ function playEvents(events: GameEvent[]) {
   }
 }
 
-let last = performance.now();
+let last = performance.now(), hears = NEUTRAL;
 function frame(now: number) {
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000)), w = game.world;
   const { match } = game;
@@ -315,8 +340,10 @@ function frame(now: number) {
     if (!match && (w.phase === 'won' || w.phase === 'lost') && (game.over += dt) >= RESULT_DELAY) stopFor(() => screens.result(w, game.isNew));
   } else if (screens.open === 'title' || screens.open === 'friends') controls.aim = Math.sin(now / 9000) * 0.12 - 0.3;
   last = now;
-  const atTitle = !match && (screens.open === 'title' || screens.open === 'friends');
-  hud.root.hidden = atTitle;
+  if (w.player.kit !== hears) { hears = w.player.kit; listener.listenFor(wordsFor(known())); }
+  const { choosing } = screens, atTitle = !match && (screens.open === 'title' || screens.open === 'friends');
+  view.showing = choosing && { character: choosing.character, elements: choosing.elements, presses: choosing.presses, place: choosing.place };
+  hud.root.hidden = atTitle || !!choosing;
   pad.root.hidden = !pad.enabled || screens.open !== null;
   voice.root.hidden = screens.open !== null && screens.open !== 'title' && screens.open !== 'pause' && screens.open !== 'lobby';
   view.draw(w, controls.aim, controls.pitch, dt);

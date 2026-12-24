@@ -57,6 +57,8 @@ export class Listener {
   private early: Float32Array[] | null = null;
   private endTail = () => {};
   private stopSent = false;
+  /** The words to listen for. */
+  private words = VOCAB;
   private heard: HeardWord[] = [];
   private levels: number[] = [];
   /** Slices sent to the recogniser that it has not answered yet. */
@@ -82,6 +84,13 @@ export class Listener {
       this.set('failed', e instanceof Error ? e.message : String(e));
       throw e;
     }
+  }
+
+  /** Listens only for these words. The fewer there are, the harder they are to mix up. */
+  listenFor(words: string[]): void {
+    if (words.length === this.words.length && words.every((w, i) => w === this.words[i])) return;
+    this.words = words;
+    if (this.recognizer && !this.holding) this.dropRecognizer();
   }
 
   /** Asks for the microphone, so the first chant isn't cut short by the browser's question. */
@@ -229,7 +238,7 @@ export class Listener {
 
   private prepareRecognizer() {
     if (this.recognizer) return;
-    const r = new this.model!.KaldiRecognizer(this.context!.sampleRate, JSON.stringify([...VOCAB, '[unk]']));
+    const r = new this.model!.KaldiRecognizer(this.context!.sampleRate, JSON.stringify([...this.words, '[unk]']));
     r.setWords(true);
     const answered = () => {
       this.unanswered--;

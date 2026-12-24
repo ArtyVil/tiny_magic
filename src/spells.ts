@@ -8,13 +8,26 @@ export type MixId =
   | 'blizzard' | 'hail' | 'sandstorm' | 'rocks' | 'tornado'
   | 'geyser' | 'glacier' | 'mudpit' | 'waterspout' | 'thunderstorm'
   | 'wildfire' | 'thornwall' | 'petalstorm' | 'winterrose' | 'stormbees' | 'raingarden';
-export type SpellKind = SpellId | MixId;
+export type CharacterId = 'arlo' | 'sable' | 'linden' | 'wick';
+/** Spells that belong to one character, whatever their elements. */
+export type SignatureId =
+  | 'dash' | 'volley' | 'parry' | 'runestorm'
+  | 'stillness' | 'doom' | 'rewind' | 'eclipse'
+  | 'stag' | 'barkskin' | 'tether' | 'heartwood'
+  | 'lantern' | 'flare' | 'mine' | 'lighthouse';
+/** Anything with a chant and a rune of its own. */
+export type CastId = SpellId | SignatureId;
+export type SpellKind = CastId | MixId;
 export type RuneId =
   | 'triangle' | 'circle' | 'wave' | 'star' | 'zigzag' | 'spiral' | 'snake'
   | 'loops' | 'wings' | 'roll' | 'battlement' | 'arrow' | 'boomerang' | 'spear' | 'eight'
-  | 'six' | 'up' | 'cup' | 'hook' | 'heart' | 'seedling';
+  | 'six' | 'up' | 'cup' | 'hook' | 'heart' | 'seedling'
+  | 'slash' | 'blades' | 'loop' | 'infinity' | 'sigma' | 'eye' | 'back' | 'crescent'
+  | 'antlers' | 'stairs' | 'gate' | 'pine' | 'lamp' | 'down' | 'maze' | 'corner';
 
-export interface Spell { id: SpellId; element: ElementId; name: string; chant: string[]; rune: RuneId }
+export interface Castable { id: CastId; name: string; chant: string[]; rune: RuneId }
+export interface Spell extends Castable { id: SpellId; element: ElementId }
+export interface Signature extends Castable { id: SignatureId; character: CharacterId }
 export interface Element { id: ElementId; name: string }
 
 export const ELEMENTS: Element[] = [
@@ -53,8 +66,35 @@ export const SPELLS: Spell[] = [
   spell('sprout', 'nature', 'Sprout', 'plant tiny acorn and flourish', 'seedling'),
 ];
 export const SPELL_IDS = SPELLS.map(s => s.id);
+
+export const CHARACTER_IDS: CharacterId[] = ['arlo', 'sable', 'linden', 'wick'];
+const signature = (id: SignatureId, character: CharacterId, name: string, chant: string, rune: RuneId): Signature => ({ id, character, name, chant: chant.split(' '), rune });
+/** Four for each character, the last being the ultimate. */
+export const SIGNATURES: Signature[] = [
+  signature('dash', 'arlo', 'Blade dash', 'leap fearless falcon and slash', 'slash'),
+  signature('volley', 'arlo', 'Rune volley', 'carve seven letters and scatter', 'blades'),
+  signature('parry', 'arlo', 'Parry', 'lift clever mirror and answer', 'loop'),
+  signature('runestorm', 'arlo', 'Runestorm', 'become endless shadow and vanish', 'infinity'),
+  signature('stillness', 'sable', 'Still hour', 'stop weary minute and linger', 'sigma'),
+  signature('doom', 'sable', 'Doom mark', 'mark hidden enemy and remember', 'eye'),
+  signature('rewind', 'sable', 'Rewind', 'borrow younger morning and repeat', 'back'),
+  signature('eclipse', 'sable', 'Eclipse', 'swallow lonely sunlight and silence', 'crescent'),
+  signature('stag', 'linden', 'Stag spirit', 'summon noble deer and charge', 'antlers'),
+  signature('barkskin', 'linden', 'Bark skin', 'wear rugged bark and endure', 'stairs'),
+  signature('tether', 'linden', 'Life tether', 'join hungry roots and drink', 'gate'),
+  signature('heartwood', 'linden', 'Heart of the forest', 'welcome sacred forest and embrace', 'pine'),
+  signature('lantern', 'wick', 'Lantern turret', 'place faithful lantern and watch', 'lamp'),
+  signature('flare', 'wick', 'Blinding flare', 'snap sudden candle and blind', 'down'),
+  signature('mine', 'wick', 'Clockwork mine', 'hide copper engine and explode', 'maze'),
+  signature('lighthouse', 'wick', 'Great lighthouse', 'shine tallest beacon and reveal', 'corner'),
+];
 const BY_ID = new Map<string, Spell>(SPELLS.map(s => [s.id, s]));
+const SIGNATURE_BY_ID = new Map<string, Signature>(SIGNATURES.map(s => [s.id, s]));
 export const spellOf = (id: SpellId): Spell => BY_ID.get(id)!;
+/** Any spell with a chant and rune of its own, whether it belongs to an element or a character. */
+export const castOf = (id: CastId): Castable => BY_ID.get(id) ?? SIGNATURE_BY_ID.get(id)!;
+export const isSignature = (kind: string): kind is SignatureId => SIGNATURE_BY_ID.has(kind);
+export const signaturesOf = (character: CharacterId): Signature[] => SIGNATURES.filter(s => s.character === character);
 /** Whether this is a spell of one element, and not a mixed spell. */
 export const isSpell = (kind: SpellKind): kind is SpellId => BY_ID.has(kind);
 export const spellsOf = (element: ElementId): Spell[] => SPELLS.filter(s => s.element === element);
@@ -83,9 +123,13 @@ export function mixOf(a: SpellId, b: SpellId): MixId | null {
   const [x, y] = [spellOf(a).element, spellOf(b).element].sort();
   return MIX_IDS.find(m => MIX_PAIRS[m][0] === x && MIX_PAIRS[m][1] === y) ?? null;
 }
-/** The elements a spell is made of: one, or two for a mixed spell. */
-export const elementsOf = (kind: SpellKind): ElementId[] => (isSpell(kind) ? [spellOf(kind).element] : MIX_PAIRS[kind]);
+const NONE: ElementId[] = [];
+const MADE_OF = new Map<SpellKind, ElementId[]>([...SPELLS.map((s): [SpellKind, ElementId[]] => [s.id, [s.element]]), ...MIX_IDS.map((m): [SpellKind, ElementId[]] => [m, MIX_PAIRS[m]])]);
+/** The elements a spell is made of: one, two for a mixed spell, or none for a character's own. */
+export const elementsOf = (kind: SpellKind): ElementId[] => MADE_OF.get(kind) ?? NONE;
 
-export const nameOf = (kind: SpellKind): string => (isSpell(kind) ? spellOf(kind).name : MIX_NAMES[kind]);
+export const nameOf = (kind: SpellKind): string => MIX_NAMES[kind as MixId] ?? castOf(kind as CastId).name;
 
-export const VOCAB: string[] = [...new Set([...SPELLS.flatMap(s => s.chant), 'great'])];
+/** The words to listen for, given the spells a wizard has. */
+export const wordsFor = (spells: readonly Castable[]): string[] => [...new Set([...spells.flatMap(s => s.chant), 'great'])];
+export const VOCAB: string[] = wordsFor(SPELLS);

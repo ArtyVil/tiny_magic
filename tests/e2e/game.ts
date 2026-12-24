@@ -5,11 +5,12 @@ import type { RuneId } from '../../src/spells';
 
 export type W = Record<string, any>;
 
-/** Opens the game. Headless Chrome can't capture the mouse, so this stands in for that one browser feature. */
-export async function open(page: Page, o: { voice?: boolean; path?: string; realMouse?: boolean } = {}) {
+/** Opens the game, with the wizard who has every element spell unless `characters` is on. Headless Chrome can't capture the mouse, so this stands in for that one browser feature. */
+export async function open(page: Page, o: { voice?: boolean; path?: string; realMouse?: boolean; characters?: boolean } = {}) {
   const problems: string[] = [];
   page.on('pageerror', e => problems.push(String(e)));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) problems.push(m.text()); });
+  await page.addInitScript(on => { if (on) localStorage.setItem('tiny-magic-plain', '1'); }, !o.characters);
   if (!o.voice) await page.route(/:\d+\/voice\//, r => r.abort());
   if (!o.realMouse) await page.addInitScript(() => {
     let locked: Element | null = null;

@@ -8,11 +8,11 @@ export default defineConfig({
   use: { viewport: { width: 1280, height: 720 }, baseURL: 'http://localhost:5199' },
   projects: [
     // The voice tests run without clicks or key presses, so sound must be allowed to start by itself.
-    { name: 'voice', testMatch: 'voice.spec.ts', use: { channel: 'chrome', launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'] } } },
+    { name: 'voice', testMatch: ['voice.spec.ts', 'voice-characters.spec.ts'], use: { channel: 'chrome', launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'] } } },
     // Takes screenshots for a person to look at: npx playwright test --project=look
-    { name: 'look', testMatch: 'look/{arena,menus,speed,staff,team}.ts', use: { channel: 'chrome' } },
+    { name: 'look', testMatch: 'look/{arena,casting,menus,speed,staff,team}.ts', use: { channel: 'chrome' } },
     { name: 'mouse', testMatch: 'look/mouse.ts' },
-    { name: 'game', testMatch: ['play.spec.ts', 'interface.spec.ts', 'spells.spec.ts', 'team.spec.ts', 'bosses.spec.ts'], use: { channel: 'chrome' } },
+    { name: 'game', testMatch: ['play.spec.ts', 'interface.spec.ts', 'spells.spec.ts', 'team.spec.ts', 'bosses.spec.ts', 'characters.spec.ts', 'characters-team.spec.ts'], use: { channel: 'chrome' } },
     { name: 'release', testMatch: 'release.spec.ts', use: { channel: 'chrome' } },
     { name: 'edge', testMatch: 'smoke.spec.ts', use: { channel: 'msedge' } },
     // Firefox needs a test copy first: npx playwright install firefox

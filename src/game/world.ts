@@ -1,12 +1,17 @@
 import type { CastScore } from '../casting/chant';
 import { accuracyPower, oddsFor, roll, type Odds, type Outcome } from '../casting/odds';
-import { isSpell, mixOf, type MixId, type SpellKind } from '../spells';
+import { castOf, isSignature, isSpell, mixOf, spellOf, type CastId, type ElementId, type MixId, type SpellKind } from '../spells';
+import { QUICK, blessed, bonusFor, chainOn, dodged, noBoons, type Boons } from './boons';
 import { OVERCHARGED, merge, misfire, release, stepEffects, type Effect } from './effects';
-import { checkLost, distance, end, standing, stepBlows, swiftness, wearing } from './combat';
+import { checkLost, distance, end, nimble, standing, stepBlows, swiftness, wearing } from './combat';
 import type { BossId } from './elements';
 import { createGolem, healthFor, stepGolem, type Golem, type Rock } from './golem';
+import { NEUTRAL, loadout } from './loadout';
+import { remember } from './signatures';
+import { SPECS, ULTIMATE_WAIT } from './spellbook';
 
 export const ARENA_RADIUS = 14;
+/** The health of a wizard without a build. */
 export const PLAYER_HEALTH = 100;
 export const READY_SECONDS = 12;
 /** How many cast spells the staff can hold. */
@@ -14,11 +19,11 @@ export const STAFF_SLOTS = 2;
 const WALK_SPEED = 5, CHANT_SPEED = 0.6, DRAW_TIME_SCALE = 0.3;
 const DODGE_DISTANCE = 4, DODGE_SECONDS = 0.25, DODGE_WAIT = 1.2;
 /** Keeps drawing, which slows time, from being far faster than speaking. */
-const RECHARGE = 2.5;
+export const BASE_RECHARGE = 2.5;
 /** A streak of accurate casts takes this much off each recharge, for up to this many casts. */
 const STREAK_SAVES = 0.4, STREAK_ACCURACY = 0.9;
 export const LONGEST_STREAK = 3;
-export const rechargeFor = (streak: number) => RECHARGE - STREAK_SAVES * Math.min(streak, LONGEST_STREAK);
+export const rechargeFor = (streak: number) => BASE_RECHARGE - STREAK_SAVES * Math.min(streak, LONGEST_STREAK);
 const FIZZLE_PAUSE = 1, GREAT = 1.5, GREAT_DELAY = 1, WEAK = 0.5, MISFIRE = 0.25, MISFIRE_HURT = 5;
 const LONGEST_FRAME = 0.1;
 /** Bringing a fallen friend back: how close, how long, and the health they get. */
@@ -27,15 +32,26 @@ const HELP_SECONDS = 3, HELPED_HEALTH = 40;
 
 export type { Effect, Golem, Rock };
 export interface ReadySpell { kind: SpellKind; power: number; size: number; great: boolean; /** Came out weak. */ weak?: boolean; readyIn: number; left: number }
-export interface CastResult { score: CastScore; odds: Odds | null; outcome: Outcome | null; kind: SpellKind | null; /** The held spell that made room for this one. */ replaced: SpellKind | null }
+export interface CastResult { score: CastScore; odds: Odds | null; outcome: Outcome | null; kind: SpellKind | null; /** The held spell that made room for this one. */ replaced: SpellKind | null; /** Why it could not be cast at all, which costs nothing. */ refused?: Refused }
+/** The spell is still cooling down, there is too little mana, or this wizard doesn't know it. */
+export type Refused = 'cooling' | 'mana' | 'unknown';
 /** moveZ 1 is forward and moveX 1 is right, seen from the player. `aim` 0 looks along -z and grows clockwise. */
 export interface Input { moveX: number; moveZ: number; aim: number; dodge: boolean; /** Releases the spell held longest. */ release: boolean; /** Releases every held spell at once. */ releaseAll: boolean; chanting: boolean; drawing: boolean }
 /** What a wizard does with the spells they hold. */
 export type Act = Pick<Input, 'aim' | 'release' | 'releaseAll'>;
 export interface Stats { casts: number; qualitySum: number; retriesInRow: number; found: MixId[] }
-/** Who someone is. `slot` picks their starting place and robe colour. */
-export interface Who { id: number; slot: number; name: string }
+/** Who someone is. `slot` picks their starting place and team colour, and `kit` is the number of their build. */
+export interface Who { id: number; slot: number; name: string; kit?: number }
 export interface Player extends Who {
+  kit: number; maxHp: number; mana: number;
+  /** Damage that is taken for them before their health is. */
+  ward: number;
+  /** When each spell can be cast again, and when each boon ends, on the world's clock. */
+  ready: Partial<Record<CastId, number>>; until: Boons;
+  /** Their elements released in a row, when that runs out, and when a new one may begin. */
+  chain: ElementId[]; chainUntil: number; chainRests: number;
+  /** Where they were in the last few seconds, for Rewind. */
+  trail: { t: number; x: number; z: number; hp: number }[];
   x: number; z: number; aim: number; hp: number; castPause: number;
   dodge: { x: number; z: number; left: number }; dodgeWait: number;
   /** Spells held on the staff, oldest first. */
@@ -51,7 +67,7 @@ export interface Player extends Who {
   chill: number; frozen: number; heat: number;
 }
 /** A hit that is about to land. */
-export interface Blow { who: number; amount: number; x: number; z: number; wait: number }
+export interface Blow { who: number; amount: number; x: number; z: number; wait: number; element?: ElementId }
 export interface World {
   time: number; phase: 'practice' | 'fight' | 'won' | 'lost'; paused: boolean;
   players: Player[]; /** The id of the wizard on this computer. */ me: number;
@@ -68,8 +84,9 @@ export interface World {
 export interface Recent { kind: SpellKind; by: number; x: number; z: number; time: number; power: number; size: number; effect: number }
 export type GameEvent = { type: string; [k: string]: unknown };
 
-export function createWorld(phase: 'practice' | 'fight', boss: BossId = 'golem'): World {
-  return newWorld(phase, [newPlayer({ id: 1, slot: 0, name: 'You' })], false, boss);
+/** `kit` is the number of the wizard's build. */
+export function createWorld(phase: 'practice' | 'fight', boss: BossId = 'golem', kit = NEUTRAL): World {
+  return newWorld(phase, [newPlayer({ id: 1, slot: 0, name: 'You', kit })], false, boss);
 }
 
 export function createTeamWorld(phase: 'practice' | 'fight', team: Who[], boss: BossId = 'golem'): World {
@@ -77,6 +94,7 @@ export function createTeamWorld(phase: 'practice' | 'fight', team: Who[], boss: 
 }
 
 function newWorld(phase: 'practice' | 'fight', players: Player[], online: boolean, boss: BossId = 'golem'): World {
+  if (phase === 'fight') for (const p of players) for (const s of loadout(p.kit)?.spells ?? []) if (SPECS[s.id].kind === 'ultimate') p.ready[s.id] = ULTIMATE_WAIT;
   return {
     time: 0, phase, paused: false, effects: [], rocks: [], nextId: 1, events: [], recent: [], online, blows: [],
     golem: createGolem(phase === 'practice', players.length, boss),
@@ -89,11 +107,19 @@ function newWorld(phase: 'practice' | 'fight', players: Player[], online: boolea
 }
 
 /** A wizard at their own starting place: the first in the middle, and friends to either side. */
-export function newPlayer({ id, slot, name }: Who): Player {
+export function newPlayer({ id, slot, name, kit = NEUTRAL }: Who): Player {
+  const l = loadout(kit), maxHp = l?.maxHp ?? PLAYER_HEALTH;
   return {
-    id, slot, name, x: [0, 2.6, -2.6, 5.2][slot], z: 7, aim: 0, hp: PLAYER_HEALTH, castPause: 0, dodge: { x: 0, z: 0, left: 0 }, dodgeWait: 0,
+    kit: l ? kit : NEUTRAL, maxHp, mana: l?.mana ?? 0, ward: 0, ready: {}, until: noBoons(), chain: [], chainUntil: 0, chainRests: 0, trail: [],
+    id, slot, name, x: [0, 2.6, -2.6, 5.2][slot], z: 7, aim: 0, hp: maxHp, castPause: 0, dodge: { x: 0, z: 0, left: 0 }, dodgeWait: 0,
     staff: [], streak: 0, stats: { casts: 0, qualitySum: 0, retriesInRow: 0, found: [] }, down: false, help: 0, away: false, chill: 0, frozen: 0, heat: 0,
   };
+}
+
+/** Gives a wizard another build, as fresh as at the start, where they stand. For practice. */
+export function setKit(p: Player, kit: number): void {
+  const { x, z, aim, away } = p;
+  Object.assign(p, newPlayer({ id: p.id, slot: p.slot, name: p.name, kit }), { x, z, aim, away });
 }
 
 /** Takes someone out for good. The golem shrinks to suit the team that is left. */
@@ -116,6 +142,8 @@ export function cast(w: World, score: CastScore, random: () => number, p = w.pla
     return { score, odds: null, outcome: null, kind: null, replaced: null };
   }
   if (p.castPause > 0 || p.frozen > 0 || !standing(p)) return { score, odds: null, outcome: null, kind: null, replaced: null };
+  const refused = refusal(w, p, score.spell);
+  if (refused) return { score, odds: null, outcome: null, kind: null, replaced: null, refused };
 
   p.stats.casts++;
   p.stats.qualitySum += score.quality;
@@ -130,16 +158,29 @@ export function cast(w: World, score: CastScore, random: () => number, p = w.pla
     misfire(w, kind, MISFIRE, p);
     p.hp = Math.max(Math.min(1, p.hp), p.hp - MISFIRE_HURT);
   } else {
-    const great = score.great ? GREAT : 1;
+    const great = score.great ? GREAT : 1, kit = loadout(p.kit);
+    if (kit) {
+      p.mana -= kit.cost[score.spell]!;
+      p.ready[score.spell] = w.time + kit.cooldown[score.spell]!;
+    }
     if (p.staff.length === STAFF_SLOTS) replaced = p.staff.shift()!.kind;
     p.staff.push({
-      kind, great: score.great, size: great, weak: outcome === 'weak', power: great * accuracyPower(score.quality) * (outcome === 'weak' ? WEAK : 1),
+      kind, great: score.great, size: great, weak: outcome === 'weak', power: great * accuracyPower(score.quality) * (outcome === 'weak' ? WEAK : 1) * (kit?.power[kind] ?? 1),
       readyIn: score.great ? GREAT_DELAY : 0, left: READY_SECONDS,
     });
     if (outcome === 'altered') discover(p, score.mix!);
   }
   if (w.online) w.events.push({ type: 'cast', who: p.id, outcome, kind });
   return { score, odds, outcome, kind, replaced };
+}
+
+/** Why a wizard can't cast this spell now, or this many seconds from now, or null if they can. */
+export function refusal(w: Pick<World, 'time'>, p: Player, spell: CastId, later = 0): Refused | null {
+  const kit = loadout(p.kit);
+  if (!kit) return isSignature(spell) ? 'unknown' : null;
+  const cost = kit.cost[spell];
+  if (cost === undefined || !castOf(spell)) return 'unknown';
+  return (p.ready[spell] ?? 0) > w.time + later ? 'cooling' : p.mana + kit.regen * later < cost ? 'mana' : null;
 }
 
 function discover(p: Player, mix: MixId) {
@@ -150,7 +191,10 @@ export function step(w: World, realSeconds: number, input: Input, random: () => 
   if (w.paused || w.phase === 'won' || w.phase === 'lost') return [];
   const dt = Math.min(realSeconds, LONGEST_FRAME) * (input.drawing ? DRAW_TIME_SCALE : 1);
   w.time += dt;
-  if (movePlayer(w.player, dt, input, false, swiftness(w, w.player))) w.events.push({ type: 'dodge', who: w.player.id });
+  if (movePlayer(w.player, dt, input, false, swiftness(w, w.player), nimble(w, w.player))) {
+    w.events.push({ type: 'dodge', who: w.player.id });
+    dodged(w, w.player);
+  }
   stepStaff(w, w.player, dt, input);
   return stepArena(w, dt, random);
 }
@@ -183,16 +227,21 @@ function stepHelp(w: World, dt: number) {
     const friend = w.players.find(q => standing(q) && distance(p, q) <= HELP_RANGE);
     p.help = Math.max(0, p.help + (friend ? dt : -dt) / HELP_SECONDS);
     if (!friend || p.help < 1) continue;
-    Object.assign(p, { down: false, help: 0, hp: HELPED_HEALTH, castPause: 0 });
-    w.events.push({ type: 'revived', who: p.id, by: friend.id });
+    getUp(w, p, friend.id);
   }
 }
 
-/** Walks and dodges. Returns true when a dodge begins. With `slowDrawing`, drawing slows the feet, for when it can't slow time. `swift` is more than 1 with a Tailwind. */
-export function movePlayer(p: Player, dt: number, input: Input, slowDrawing = false, swift = 1): boolean {
+/** Puts a fallen wizard back on their feet. */
+export function getUp(w: World, p: Player, by: number): void {
+  Object.assign(p, { down: false, help: 0, hp: HELPED_HEALTH, castPause: 0 });
+  w.events.push({ type: 'revived', who: p.id, by });
+}
+
+/** Walks and dodges. Returns true when a dodge begins. With `slowDrawing`, drawing slows the feet, for when it can't slow time. `swift` is more than 1 for fast feet, and `light` feet dodge twice as often. */
+export function movePlayer(p: Player, dt: number, input: Input, slowDrawing = false, swift = 1, light = swift > 1): boolean {
   let dodged = false;
   p.aim = input.aim;
-  p.dodgeWait = Math.max(0, p.dodgeWait - dt * (swift > 1 ? 2 : 1)); // light feet dodge twice as often
+  p.dodgeWait = Math.max(0, p.dodgeWait - dt * (light ? 2 : 1));
   const size = Math.hypot(input.moveX, input.moveZ), scale = size > 1 ? 1 / size : 1;
   const sin = Math.sin(input.aim), cos = Math.cos(input.aim);
   const x = (input.moveX * cos + input.moveZ * sin) * scale, z = (input.moveX * sin - input.moveZ * cos) * scale;
@@ -222,7 +271,13 @@ export function keepInside(p: { x: number; z: number }, radius: number): boolean
 }
 
 function stepStaff(w: World, p: Player, dt: number, act?: Act) {
-  p.castPause = Math.max(0, p.castPause - dt);
+  const kit = loadout(p.kit);
+  if (kit) {
+    p.mana = Math.min(kit.mana, p.mana + kit.regen * dt);
+    if (kit.mend && standing(p)) p.hp = Math.min(p.maxHp, p.hp + kit.mend * dt);
+    if (kit.character.id === 'sable') remember(w, p);
+  }
+  p.castPause = Math.max(0, p.castPause - dt * (blessed(w, p, 'quick') || blessed(w, p, 'lit') ? QUICK : 1));
   const waiting = p.frozen > 0 ? [] : p.staff.filter(s => s.readyIn <= 0); // a frozen wizard cannot release
   const going = act?.releaseAll ? waiting : act?.release ? waiting.slice(0, 1) : [];
   const [a, b] = going, kind = b && isSpell(a.kind) && isSpell(b.kind) ? mixOf(a.kind, b.kind) : null;
@@ -233,18 +288,27 @@ function stepStaff(w: World, p: Player, dt: number, act?: Act) {
     end(w, extra);
     for (const s of spells) s.power *= OVERCHARGED;
   };
+  if (going.length) {
+    p.castPause += going.length * rechargeFor(p.streak) * (kit?.recharge ?? 1); // each spell costs its own recharge, however they are released
+    if (kit) {
+      for (const s of going) s.power *= 1 + bonusFor(w, p, s);
+      p.until.momentum = p.until.kindled = 0; // used up
+    }
+  }
   if (kind) { // two different elements let go together become one mixed spell
     charge(going);
     p.staff = p.staff.filter(s => s !== a && s !== b);
     w.events.push({ type: 'release', kind, who: p.id }, { type: 'merge', kind, who: p.id });
-    merge(w, kind, a, b, act!.aim, p);
+    const clash = kit && isSpell(a.kind) && isSpell(b.kind) ? kit.mergeBonus(spellOf(a.kind).element, spellOf(b.kind).element) : 1;
+    merge(w, kind, a, b, act!.aim, p, clash);
     discover(p, kind);
+    chainOn(w, p, kind);
   } else for (const spell of going) {
     charge([spell]);
     w.events.push({ type: 'release', kind: spell.kind, who: p.id });
     release(w, act!.aim, spell, p);
+    chainOn(w, p, spell.kind);
   }
-  p.castPause += going.length * rechargeFor(p.streak); // each spell costs its own recharge, however they are released
   for (const spell of p.staff) {
     if (spell.readyIn > 0) spell.readyIn = Math.max(0, spell.readyIn - dt);
     else if ((spell.left -= dt) <= 0) w.events.push({ type: 'expired', kind: spell.kind, who: p.id });

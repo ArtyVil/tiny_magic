@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { newCode, readCode, readName, readScore, type State, type ToClient, type ToServer } from '../src/online/messages';
 import { Room } from '../src/online/room';
 import { SPELLS } from '../src/spells';
+import { NEUTRAL, kitOf, type Build } from '../src/game/loadout';
 
 const SCORE = { kind: 'judged', spell: 'fire', quality: 1, mix: null, great: false, hits: [], swapped: [] } as const;
 /** Someone's connection to a room. */
@@ -316,4 +317,90 @@ test('a wizard whose screen has not shown the tide yet is not pulled back for wa
     pass(room, 0.05, b);
   }
   expect(a.last('put')).toBeUndefined();
+});
+
+const ARLO: Build = { character: 'arlo', elements: ['fire', 'wind', 'storm'] }, SABLE: Build = { character: 'sable', elements: ['frost', 'water', 'stone'] };
+/** Two friends in a fight, each with a build. */
+function builtFight() {
+  const room = new Room('BCDF', () => 0.5), a = connect(room, { build: ARLO }), b = connect(room, { build: SABLE });
+  for (const f of [a, b]) f.say({ t: 'ready', on: true });
+  pass(room, 3.1, a, b);
+  return { room, a, b };
+}
+const score = (spell: string) => ({ ...SCORE, spell }) as Extract<ToServer, { t: 'cast' }>['score'];
+
+test('everyone brings their own build, and keeps it into the fight', () => {
+  const { a, b } = builtFight();
+  expect(a.state.w.phase).toBe('fight');
+  expect([me(a).kit, me(b).kit]).toEqual([kitOf(ARLO), kitOf(SABLE)]);
+});
+
+test('an old copy of the game, without a build, still gets the wizard it knows', () => {
+  const room = new Room('BCDF'), a = connect(room), b = connect(room, { build: { character: 'arlo', elements: ['fire', 'fire', 'fire'] } as Build });
+  pass(room, 0.05);
+  for (const f of [a, b]) expect(me(f)).toMatchObject({ kit: NEUTRAL, maxHp: 100 });
+});
+
+test('a build can be changed while practising, which takes back being ready, and never in a fight', () => {
+  const room = new Room('BCDF'), a = connect(room, { build: ARLO }), b = connect(room, { build: SABLE });
+  a.say({ t: 'ready', on: true });
+  a.say({ t: 'build', build: SABLE });
+  pass(room, 0.05);
+  expect(me(a).kit).toBe(kitOf(SABLE));
+  expect(a.state.ready).toEqual([]);
+  a.say({ t: 'build', build: 'nonsense' as unknown as Build });
+  pass(room, 0.05);
+  expect(me(a).kit).toBe(kitOf(SABLE));
+  for (const f of [a, b]) f.say({ t: 'ready', on: true });
+  pass(room, 3.1, a, b);
+  expect(a.state.w.phase).toBe('fight');
+  a.say({ t: 'build', build: ARLO });
+  pass(room, 0.05);
+  expect(me(a).kit).toBe(kitOf(SABLE));
+});
+
+test('the server refuses spells outside the build, on cooldown or without mana, whatever the browser says', () => {
+  const { room, a } = builtFight();
+  const cast = (spell: string) => { a.say({ t: 'cast', score: score(spell) }); return a.last('cast')!.result; };
+  expect(cast('water')).toMatchObject({ outcome: null, refused: 'unknown' });
+  expect(cast('doom')).toMatchObject({ outcome: null, refused: 'unknown' });
+  expect(cast('fire').outcome).toBe('work');
+  expect(cast('fire')).toMatchObject({ outcome: null, refused: 'cooling' });
+  room.world.players[0].mana = 1;
+  expect(cast('storm')).toMatchObject({ outcome: null, refused: 'mana' });
+});
+
+test('a score for a signature spell is checked like any other', () => {
+  expect(readScore({ ...SCORE, spell: 'dash' })).toMatchObject({ spell: 'dash' });
+  expect(readScore({ ...SCORE, spell: 'dash', mix: 'steam' })).toBeNull();
+  expect(readScore({ ...SCORE, spell: 'toString' })).toBeNull();
+});
+
+test('a Blade dash may carry a wizard further than walking', () => {
+  const { room, a } = builtFight(), p = room.world.players[0];
+  a.say({ t: 'cast', score: score('dash') });
+  a.say({ t: 'move', x: p.x, z: p.z, aim: 0, release: true });
+  pass(room, 0.1, a);
+  const from = { x: p.x, z: p.z };
+  for (let i = 1; i <= 4; i++) { a.say({ t: 'move', x: from.x, z: from.z - i * 1.6, aim: 0 }); pass(room, 0.1, a); }
+  expect(from.z - p.z).toBeCloseTo(6.4, 1);
+});
+
+test('Rewind puts the wizard back on their own computer too', () => {
+  const { room, b } = builtFight(), p = room.world.players[1], from = p.z;
+  for (let i = 1; i <= 20; i++) { b.say({ t: 'move', x: p.x, z: from - i * 0.2, aim: 0 }); pass(room, 0.05, b); }
+  b.say({ t: 'cast', score: score('rewind') });
+  b.say({ t: 'move', x: p.x, z: p.z, aim: 0, release: true });
+  pass(room, 0.05, b);
+  expect(b.last('put')).toMatchObject({ z: p.z });
+  expect(p.z).toBeCloseTo(from, 0);
+  b.say({ t: 'move', x: p.x, z: from - 4, aim: 0 }); // sent before the news reached them
+  expect(from - p.z).toBeLessThan(0.6);
+});
+
+test('what only the server needs is not sent, and a state stays small', () => {
+  const { room, a, b } = builtFight();
+  pass(room, 4, a, b);
+  expect(me(b)).not.toHaveProperty('trail');
+  expect(JSON.stringify(a.state).length).toBeLessThan(3500);
 });

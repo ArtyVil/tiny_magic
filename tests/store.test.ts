@@ -5,10 +5,10 @@ function storage(value?: string): Storage {
   const map = new Map(value === undefined ? [] : [['tiny-magic', value]]);
   return { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) } as unknown as Storage;
 }
-const empty = { settings: DEFAULTS, found: [] };
+const empty = { settings: DEFAULTS, found: [], build: null };
 
 test('what is saved comes back', () => {
-  const s = storage(), data = { settings: { volume: 0.2, mouse: 1.5, shake: 0, flashes: false, quality: 2 as const, largeText: true, touch: 'on' as const }, found: ['steam' as const, 'hail' as const] };
+  const s = storage(), data = { settings: { volume: 0.2, mouse: 1.5, shake: 0, flashes: false, quality: 2 as const, largeText: true, touch: 'on' as const }, found: ['steam' as const, 'hail' as const], build: null };
   saveStore(data, s);
   expect(loadStore(s)).toEqual(data);
 });
@@ -27,7 +27,7 @@ test('wrong values are replaced one by one, and the good ones are kept', () => {
     settings: { volume: 9, mouse: -3, shake: 'x', flashes: 'no', quality: 8, largeText: true },
     found: ['steam', 'nonsense', 'steam', 4, 'fire'],
   });
-  expect(loadStore(storage(text))).toEqual({ settings: { ...DEFAULTS, volume: 1, mouse: 0.2, largeText: true }, found: ['steam'] });
+  expect(loadStore(storage(text))).toEqual({ settings: { ...DEFAULTS, volume: 1, mouse: 0.2, largeText: true }, found: ['steam'], build: null });
 });
 
 test('refused storage is the same as none', () => {
@@ -38,4 +38,18 @@ test('refused storage is the same as none', () => {
 
 test('a save from when wizards carried five elements still loads', () => {
   expect(loadStore(storage('{"found":["steam"],"loadout":["fire","stone","wind","frost","storm"]}'))).toEqual({ ...empty, found: ['steam'] });
+});
+
+test('the chosen character and elements are remembered', () => {
+  const s = storage(), build = { character: 'sable' as const, elements: ['water', 'frost', 'storm'] as ['water', 'frost', 'storm'] };
+  saveStore({ ...loadStore(s), build }, s);
+  expect(loadStore(s).build).toEqual(build);
+});
+
+test('a build that can’t be is forgotten, and everything else stays', () => {
+  const s = storage();
+  for (const build of [{ character: 'gandalf', elements: ['fire', 'wind', 'storm'] }, { character: 'arlo', elements: ['fire', 'fire', 'fire'] }, { character: 'arlo', elements: ['fire'] }, 'arlo', 7]) {
+    s.setItem('tiny-magic', JSON.stringify({ settings: { volume: 0.25 }, build }));
+    expect([loadStore(s).build, loadStore(s).settings.volume]).toEqual([null, 0.25]);
+  }
 });

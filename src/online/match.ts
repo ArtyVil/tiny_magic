@@ -1,6 +1,8 @@
 import { createTeamWorld, movePlayer, type GameEvent, type Input, type Player, type Stats, type World } from '../game/world';
 import { keepApart } from '../game/golem';
-import { swiftness } from '../game/combat';
+import { nimble, swiftness } from '../game/combat';
+import { DASH_SECONDS } from '../game/signatures';
+import type { Build } from '../game/loadout';
 import { WORN } from '../game/effects';
 import type { CastScore } from '../casting/chant';
 import type { CastResult } from '../game/world';
@@ -58,7 +60,7 @@ export class Match {
   private retry: ReturnType<typeof setTimeout> | undefined;
   private answer: (trouble: Trouble | null) => void = () => {};
 
-  constructor(private readonly server: string, private readonly who: { name: string; code?: string; key?: string }, private readonly connect: (url: string) => Socket = url => new WebSocket(url)) {
+  constructor(private readonly server: string, private readonly who: { name: string; code?: string; key?: string; build?: Build }, private readonly connect: (url: string) => Socket = url => new WebSocket(url)) {
     this.key = who.key;
   }
 
@@ -72,6 +74,7 @@ export class Match {
   }
 
   setReady(on: boolean): void { this.send({ t: 'ready', on }); }
+  setBuild(build: Build): void { this.who.build = build; this.send({ t: 'build', build }); }
   setBoss(boss: BossId): void { this.send({ t: 'boss', boss }); }
   cast(score: Extract<CastScore, { kind: 'judged' }>): void { this.send({ t: 'cast', score }); }
 
@@ -105,7 +108,7 @@ export class Match {
     let socket: Socket;
     try { socket = this.connect(`${this.server}/play${at ? `?code=${at}` : ''}`); } catch { return this.end('offline'); }
     this.socket = socket;
-    socket.onopen = () => this.send({ t: 'hello', name: this.who.name, key: this.key });
+    socket.onopen = () => this.send({ t: 'hello', name: this.who.name, key: this.key, build: this.who.build });
     socket.onmessage = e => { if (socket === this.socket && typeof e.data === 'string') this.hear(JSON.parse(e.data)); };
     socket.onclose = () => { if (socket === this.socket) this.dropped(); };
   }
@@ -128,6 +131,8 @@ export class Match {
       case 'over': this.onOver(m); break;
       case 'state': {
         const first = !this.states.length;
+        for (const e of m.events) if (e.type === 'dash' && e.who === this.world.me && this.own) // not a moment later than it has to be
+          this.own.dodge = { x: Math.sin(e.aim as number), z: -Math.cos(e.aim as number), left: DASH_SECONDS };
         if (first) this.shownAt = m.at - BEHIND;
         this.states.push(m);
         if (this.states.length > 40) this.states.shift(); // a hidden tab draws nothing, so nothing else clears these
@@ -202,7 +207,7 @@ export class Match {
     const me = this.own!;
     let dodge = false;
     if (input && !me.down && !this.lost) {
-      dodge = movePlayer(me, dt, input, true, swiftness(world, me));
+      dodge = movePlayer(me, dt, input, true, swiftness(world, me), nimble(world, me));
       if (world.golem) keepApart(me, { ...world.golem }); // a copy, because the golem isn't ours to move
       this.tell(me, dt, input, dodge);
     } else if (input) me.aim = input.aim;
