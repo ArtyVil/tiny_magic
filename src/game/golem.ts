@@ -26,7 +26,8 @@ export const LANE_LENGTH = 14.5, LANE_HALF = 0.9;
 const LANE_GAP = 0.6, LANES = 3, ENRAGED_LANES = 5;
 /** The kraken's breach: how wide it bursts up, and how long before that its ring stops following. */
 export const BREACH_RADIUS = 3.2, BREACH_LOCK = 0.8;
-const BREACH_FOLLOWS = 4.5;
+/** How fast the ring follows, and how far short of its middle the kraken lands, so that it shoves a wizard there back and not past it. */
+const BREACH_FOLLOWS = 4.5, BREACH_SHORT = 0.5;
 const DAMAGE = 20;
 const SLAM_FROM = 3.2, CLOSE = 5, APPROACH_SECONDS = 3, RECOVER_SECONDS = 0.4;
 const ROCK_SPEED = 11, ROCK_SECONDS = 3, CHARGE_SECONDS = 1.4, CHARGE_REACH = 2;
@@ -160,12 +161,13 @@ function strike(w: World, g: Golem, random: () => number) {
   if (g.misses) g.angle += MISS_ANGLE;
   g.state = 'attack';
   g.timer = g.attack === 'charge' ? CHARGE_SECONDS : RECOVER_SECONDS;
-  if (g.attack === 'breach' && g.spot) Object.assign(g, { x: g.spot.x, z: g.spot.z, spot: null }); // up it comes
+  const ring = g.attack === 'breach' && g.spot ? g.spot : g;
+  if (ring !== g) Object.assign(g, ahead(ring, angleTo(ring, g), Math.min(BREACH_SHORT, distance(ring, g))), { spot: null }); // up it comes
   w.events.push({ type: g.attack!, x: g.x, z: g.z });
   const hurt = BOSSES[g.boss].fight.hurt, reach = BOSSES[g.boss].fight.breath, volley = BOSSES[g.boss].fight.volley;
   if (g.attack === 'slam' && !g.misses) for (const q of w.players) if (distance(g, q) <= slamRadius(g.boss)) hitPlayer(w, hurt.slam, g, q);
   if (g.attack === 'roots' && !g.misses) for (const q of w.players) if (inLanes(g, q, PLAYER_BODY)) hitPlayer(w, hurt.charge, g, q);
-  if (g.attack === 'breach' && !g.misses) for (const q of w.players) if (distance(g, q) <= BREACH_RADIUS) hitPlayer(w, hurt.charge, g, q);
+  if (g.attack === 'breach' && !g.misses) for (const q of w.players) if (distance(ring, q) <= BREACH_RADIUS) hitPlayer(w, hurt.charge, g, q);
   if (g.attack === 'breath' && !g.misses) {
     for (const q of w.players) {
       if (distance(g, q) - PLAYER_BODY <= reach.range && turnBetween(angleTo(g, q), g.angle) <= reach.half) hitPlayer(w, hurt.breath, g, q);

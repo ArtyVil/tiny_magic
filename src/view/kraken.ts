@@ -14,7 +14,7 @@ const WATER = new THREE.Color(0x1f9ab4), ICE = new THREE.Color(0xe6f8ff), SPARK 
 export class KrakenView {
   readonly root = new THREE.Group();
   readonly skin = flat(0x6a3fb0);
-  private readonly body = new THREE.Group();
+  readonly body = new THREE.Group();
   private readonly head = new THREE.Group();
   private readonly beak: THREE.Mesh[] = [];
   private readonly eyes = flat(0xffd23a, 0.9);

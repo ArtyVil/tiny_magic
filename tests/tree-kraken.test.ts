@@ -312,3 +312,16 @@ test('a wind gust stops a breath while it builds, as the spellbook says', () => 
   stepEffects(w, 0.02);
   expect(w.golem!.attack).toBeNull();
 });
+
+test('a wizard caught by the breach is thrown back in front of the kraken, so it never comes up between them and the camera', () => {
+  for (const way of [0, 1, 2.5, -2]) {
+    const w = arena('kraken'), from = { x: 0, z: 0 };
+    Object.assign(w.player, ahead(from, way, 8));
+    const facing = Math.atan2(from.x - w.player.x, w.player.z - from.z);
+    Object.assign(w.golem!, { state: 'warn', attack: 'breach', timer: WARNING.breach, spot: { x: w.player.x, z: w.player.z } });
+    run(w, WARNING.breach + 0.1, { aim: facing });
+    expect(w.player.hp).toBeLessThan(100);
+    const g = w.golem!, front = (g.x - w.player.x) * Math.sin(facing) - (g.z - w.player.z) * Math.cos(facing);
+    expect(front, `from ${way}`).toBeGreaterThan(1); // it is still ahead of them
+  }
+});

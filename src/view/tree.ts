@@ -22,7 +22,7 @@ const MOST_LANES = 5, SPIKES = 11, SPIKE_SECONDS = 1;
 export class TreeView {
   readonly root = new THREE.Group();
   readonly skin = flat(0x7d5a3f);
-  private readonly body = new THREE.Group();
+  readonly body = new THREE.Group();
   /** Everything above the roots, which leans and twists. */
   private readonly trunk = new THREE.Group();
   private readonly crown = new THREE.Group();

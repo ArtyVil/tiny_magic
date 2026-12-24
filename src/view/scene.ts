@@ -10,6 +10,7 @@ import type { Quality } from './quality';
 import { SpellView } from './spell-view';
 import { colorOf } from './spell-colors';
 import type { SpellKind } from '../spells';
+import { inTheWay } from './camera';
 import { KrakenView } from './kraken';
 import { TreeView } from './tree';
 import { WizardView } from './wizard-view';
@@ -101,6 +102,9 @@ export class SceneView {
   private hitColor = 0xffffff;
   private readonly firstColor = new Map<THREE.MeshLambertMaterial, THREE.Color>();
   private wobble = 0;
+  /** The boss that is see-through right now, because it hides the wizard, and how solid it is drawn, from 0 to 1. */
+  private faded: THREE.Object3D | null = null;
+  private solid = 1;
   private last = { gx: 0, gz: 0 };
   private clock = 0;
 
@@ -179,6 +183,7 @@ export class SceneView {
     this.drawRocks(w);
     this.spells.draw(w, dt);
     this.moveCamera(w, aim, pitch, dt);
+    this.seeThrough(w, dt);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -191,6 +196,27 @@ export class SceneView {
       p.z + Math.cos(aim) * CAMERA_BACK + Math.sin(aim) * CAMERA_RIGHT + Math.cos(t * 0.9) * jolt,
     );
     this.camera.rotation.set(pitch - 0.14, -aim + CAMERA_TURN, 0, 'YXZ');
+  }
+
+  /** Fades a boss that has got between the camera and the wizard, and brings it back once it is out of the way. */
+  private seeThrough({ golem: g, player }: World, dt: number) {
+    const body = g && !g.dummy ? this[g.boss].body : null, hides = !!body && inTheWay(this.camera.position, player, g!);
+    if (this.faded && this.faded !== body) { this.setSolid(this.faded, 1); this.faded = null; } // another fight has begun
+    if (!body || (!this.faded && !hides)) return;
+    const solid = this.faded ? this.solid : 1, next = solid + ((hides ? 0.16 : 1) - solid) * ease(12, dt);
+    this.solid = !hides && next > 0.97 ? 1 : next;
+    this.faded = this.solid < 1 ? body : null;
+    this.setSolid(body, this.solid);
+  }
+
+  private setSolid(body: THREE.Object3D, solid: number) {
+    const faded = solid < 1;
+    body.traverse(part => {
+      const look = (part as THREE.Mesh).material as THREE.Material | undefined;
+      if (!look) return;
+      if (look.transparent !== faded) Object.assign(look, { transparent: faded, depthWrite: !faded, needsUpdate: true });
+      look.opacity = solid;
+    });
   }
 
   /** Where a spot in the arena is on the screen, in pixels. `seen` is false behind the camera. */

@@ -54,6 +54,35 @@ test('the tide comes up on screen, and a Frost spell takes it away', async ({ pa
   await expect.poll(level, { timeout: 8000 }).toBeLessThan(0.05);
 });
 
+test('a boss that comes between the camera and the wizard turns see-through until it is out of the way', async ({ page }) => {
+  await open(page);
+  const fight = async (boss: string) => {
+    await page.getByTestId(`boss-card-${boss}`).getByRole('button', { name: 'Fight' }).click();
+    await expect.poll(async () => { const w = await world(page); return [w.golem.boss, w.paused]; }).toEqual([boss, false]);
+  };
+  const put = (z: number) => page.evaluate(z => {
+    const { world: w, controls } = (window as W).__tiny;
+    Object.assign(w.player, { x: 0, z: 2 });
+    Object.assign(w.golem, { x: 0, z, state: 'rest', timer: 99 });
+    controls.aim = 0;
+  }, z);
+  const skin = (boss: string) => page.evaluate(b => { const { transparent, opacity } = (window as W).__tiny.view[b].skin; return { transparent, opacity: Math.round(opacity * 10) / 10 }; }, boss);
+  await page.getByRole('button', { name: 'Choose a boss' }).click();
+  await fight('kraken');
+  await put(-6);
+  await expect.poll(() => skin('kraken')).toEqual({ transparent: false, opacity: 1 });
+  await put(5);
+  await expect.poll(() => skin('kraken')).toEqual({ transparent: true, opacity: 0.2 });
+  await put(-6);
+  await expect.poll(() => skin('kraken')).toEqual({ transparent: false, opacity: 1 });
+  await put(5);
+  await expect.poll(() => skin('kraken')).toEqual({ transparent: true, opacity: 0.2 });
+  await page.keyboard.press('Escape'); // a new fight with another boss leaves nothing faded behind
+  await page.getByRole('button', { name: 'Choose a boss' }).click();
+  await fight('dragon');
+  await expect.poll(() => skin('kraken')).toEqual({ transparent: false, opacity: 1 });
+});
+
 test('a team can pick any of the bosses in the lobby, even on a small screen', async ({ browser }) => {
   const a = await computer(browser), b = await computer(browser);
   await a.page.setViewportSize({ width: 667, height: 375 });
