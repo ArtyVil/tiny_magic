@@ -17,6 +17,7 @@ import { cast, createDuel, createWorld, refusal, setKit, step, type CastResult, 
 import { Account } from './online/account';
 import { Match, type Trouble } from './online/match';
 import { CHARACTER_IDS, SPELLS, castOf, wordsFor, type CastId, type Castable, type MixId, type SpellKind } from './spells';
+import { Knocks } from './sound/knocks';
 import { playScene, playSound, setQuiet, setVolume, startSound, type SoundName } from './sound/effects';
 import { sceneOf } from './sound/mood';
 import { FullScreen } from './ui/full-screen';
@@ -93,6 +94,7 @@ const screens = new Screens({
   },
   practiseBoss: boss => begin('practice', boss),
   fightBoss: boss => begin('fight', boss),
+  expect: place => view.expect(place),
   chooseBoss: boss => game.match?.setBoss(boss),
   chooseDuel: format => game.match?.setDuel(format),
   duel: beginDuel,
@@ -422,6 +424,15 @@ function runLanterns(w: World) {
   }
 }
 
+/** Loose things that are knocked about are heard from where the player stands. */
+const knocks = new Knocks();
+view.life.heard = (what, x, z, hard) => {
+  const { player } = game.world, heard = knocks.hear(Math.hypot(x - player.x, z - player.z), hard, performance.now() / 1000);
+  if (heard) playSound(what, heard.loud, heard.pitch);
+};
+
+/** Seconds on the title so far. After a moment there, the first fight is made ready, because many skip to it. */
+let waited = 0;
 let last = performance.now();
 function frame(now: number) {
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000)), w = game.world;
@@ -436,9 +447,15 @@ function frame(now: number) {
     hud.react(events, w);
     if (w.phase === 'practice') runLanterns(w);
     if (match?.quick) greet(match);
-    if (match && screens.open === 'lobby') screens.update(lobby(match));
+    if (match && screens.open === 'lobby') {
+      const now = lobby(match);
+      screens.update(now);
+      view.expect(now.duel === null ? now.boss : 'duel');
+    }
     if (!match && (w.phase === 'won' || w.phase === 'lost') && (game.over += dt) >= RESULT_DELAY) stopFor(() => screens.result({ phase: w.phase, time: w.time, stats: w.stats, golem: w.golem, winners: w.duel ? w.players.filter(p => p.side === w.duel!.winner).map(p => p.name) : undefined }, game.isNew));
   } else if (screens.open === 'title' || screens.open === 'friends') controls.aim = Math.sin(now / 9000) * 0.12 - 0.3;
+  waited = screens.open === 'title' ? waited + dt : 0;
+  if (waited > 1.2) view.expect('golem');
   last = now;
   if (w.player.kit !== hears) listenAnew();
   const { choosing } = screens, atTitle = !match && (screens.open === 'title' || screens.open === 'friends');

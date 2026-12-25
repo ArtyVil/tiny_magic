@@ -13,6 +13,7 @@ const { PI, sin, cos, hypot, atan2 } = Math;
 const AIR: Air = {
   top: 0x4a3560, middle: 0xb8654e, horizon: 0xffcf8c, below: 0x6d3a4c, sun: 0xfff0c4, sunAt: [0.16, 0.2, -1], sunSize: 0.15,
   cloud: 0xf0a878, clouds: 0.62, cloudSize: 1.3, fog: 0xd08a66, near: 30, far: 150, light: 0xffd2a0, bright: 2.5, fill: 0xb8c0ff, filling: 1.1, sky: 0xb7aee4, ground: 0x7a5a58, around: 1.85,
+  grade: { shade: 0x4a3aa8, tint: 0.55, rich: 1.1, glow: 0.75, ring: 0xffa860 },
 };
 const STONE = [0x848ea6, 0x7a849d, 0x8e97ab, 0x737c95], DARK = [0x4f5670, 0x565d78, 0x494f68], GOLD = 0xe8b45a, EMBER = 0xff6a2a, HOT = 0xffa04a;
 const IRON = { iron: 0x2b2c3c, edge: 0x474a60, hot: 0xd4532a, grip: 0x4a2f38, metal: 0x6d6a80 };

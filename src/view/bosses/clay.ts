@@ -289,21 +289,30 @@ export class Clay {
     const scale = typeof size === 'number' ? new THREE.Vector3(size, size, size) : vec(size), flip = scale.x * scale.y * scale.z < 0;
     const matrix = new THREE.Matrix4().compose(vec(at), spin, scale), from = local.attributes.position, long = local.attributes[ALONG], n = from.count;
     const spots = new Float32Array(n * 3), normals = new Float32Array(n * 3), colors = new Float32Array(n * 3);
-    const p: Place = { local: new THREE.Vector3(), at: new THREE.Vector3(), out: new THREE.Vector3(), chance: 0, t: 0 }, c = new THREE.Color(), abc = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    const p: Place = { local: new THREE.Vector3(), at: new THREE.Vector3(), out: new THREE.Vector3(), chance: 0, t: 0 }, c = new THREE.Color(), { out } = p;
+    // This runs for every corner of a whole place, so it works on the plain lists of numbers.
+    const src = from.array, ts = long?.array, m = matrix.elements, own = from.getX(0) * 11, [ax, ay] = at, q = new Float64Array(9);
     for (let i = 0; i < n; i += 3) {
-      abc.forEach((v, k) => v.fromBufferAttribute(from, i + (flip && k ? 3 - k : k)).applyMatrix4(matrix));
-      triangle.set(abc[0], abc[1], abc[2]).getNormal(p.out);
-      const seed = sin(round(p.out.x * 9) * 12.9 + round(p.out.y * 9) * 78.2 + round(p.out.z * 9) * 37.7 + from.getX(0) * 11 + at[0] * 3 + at[1] * 7) * 43758.5;
+      for (let k = 0; k < 3; k++) {
+        const j = (i + (flip && k ? 3 - k : k)) * 3, o = k * 3, x = src[j], y = src[j + 1], z = src[j + 2];
+        q[o] = m[0] * x + m[4] * y + m[8] * z + m[12];
+        q[o + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
+        q[o + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
+      }
+      const ux = q[6] - q[3], uy = q[7] - q[4], uz = q[8] - q[5], vx = q[0] - q[3], vy = q[1] - q[4], vz = q[2] - q[5];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, length2 = nx * nx + ny * ny + nz * nz, unit = length2 > 0 ? 1 / Math.sqrt(length2) : 0;
+      const outX = unit && nx * unit, outY = unit && ny * unit, outZ = unit && nz * unit, seed = sin(round(outX * 9) * 12.9 + round(outY * 9) * 78.2 + round(outZ * 9) * 37.7 + own + ax * 3 + ay * 7) * 43758.5;
       p.chance = seed - Math.floor(seed);
       for (let k = 0; k < 3; k++) {
-        const j = i + (flip && k ? 3 - k : k);
-        p.local.fromBufferAttribute(from, j);
-        p.at.copy(abc[k]);
-        p.t = long ? long.getX(j) : 0;
+        const j = i + (flip && k ? 3 - k : k), o = (i + k) * 3;
+        p.local.set(src[j * 3], src[j * 3 + 1], src[j * 3 + 2]);
+        p.at.set(q[k * 3], q[k * 3 + 1], q[k * 3 + 2]);
+        out.set(outX, outY, outZ);
+        p.t = ts ? ts[j] : 0;
         paint(p, c);
-        abc[k].toArray(spots, (i + k) * 3);
-        p.out.toArray(normals, (i + k) * 3);
-        c.toArray(colors, (i + k) * 3);
+        spots[o] = q[k * 3]; spots[o + 1] = q[k * 3 + 1]; spots[o + 2] = q[k * 3 + 2];
+        normals[o] = out.x; normals[o + 1] = out.y; normals[o + 2] = out.z;
+        colors[o] = c.r; colors[o + 1] = c.g; colors[o + 2] = c.b;
       }
     }
     const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(spots, 3)).setAttribute('normal', new THREE.BufferAttribute(normals, 3));

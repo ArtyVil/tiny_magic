@@ -12,6 +12,7 @@ const { PI, sin, cos, hypot, abs, min, max } = Math;
 const AIR: Air = {
   top: 0x3fc4cc, middle: 0x156a8c, horizon: 0x1b4f86, below: 0x0a2448, sun: 0xd8fff0, sunAt: [0.1, 1, -0.25], sunSize: 0,
   cloud: 0x4fc8cc, clouds: 0.46, cloudSize: 0.7, fog: 0x1f6a92, near: 20, far: 92, light: 0xd4fff0, bright: 2.5, fill: 0xb4a8ff, filling: 1.0, sky: 0x74ccd8, ground: 0x4a5f9c, around: 1.75,
+  grade: { shade: 0x1a3fb0, tint: 0.55, rich: 1.12, glow: 0.8, ring: 0x8afff0 },
 };
 const STONE: [number, number, number] = [0x2f5a70, 0x6da0a8, 0xc4e4d0], GOLD = 0xf0cc68, PEARL = 0xc8fff0, CORAL = 0xf47a62, PLINTHS = thingsOf({ place: 'kraken', seats: 1 });
 const BAYS = 14, FAR = 21.4, SCHOOL = 46;

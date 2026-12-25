@@ -6,6 +6,7 @@ import { curve, dice, hue, plain, rock, shaded, topped, tube, type Paint, type S
 import type { Air } from './air';
 import { birch, clump, cloth, crag, flatLine, isle, lampPost, mesa, paved, ringOf, rubble, rune, soil, stoneRing, tuft } from './builders';
 import { drift, flowing, Pools } from './flow';
+import { Meadow } from './meadow';
 import { lampLight, lay, picked, rising, Site, things, toward, type PlaceView, type Seen } from './kit';
 import { brick, cutout, disc, ground, hills, inset, loft, sector, slab, turned, type Flat } from './shapes';
 
@@ -13,10 +14,13 @@ const { PI, sin, cos, hypot, max } = Math;
 const AIR: Air = {
   top: 0x3f4f9c, middle: 0x8f93cf, horizon: 0xffdcae, below: 0x9aa0cc, sun: 0xfff2cc, sunAt: [-0.5, 0.22, -1], sunSize: 0.11,
   cloud: 0xfff0e4, clouds: 0.56, cloudSize: 1.1, fog: 0xc7b8c4, near: 34, far: 165, light: 0xffe0a8, bright: 2.6, fill: 0xe8dcd8, filling: 1.25, sky: 0xc0c4f0, ground: 0x7d8a5c, around: 1.8,
+  grade: { shade: 0x3a3fa0, tint: 0.5, rich: 1.03, glow: 0.65, ring: 0xffd070 },
 };
 const GOLD: [number, number, number] = [0xb96a1e, 0xeca02c, 0xffd860], RUST: [number, number, number] = [0x8f3420, 0xd9622a, 0xf6a04a], RED: [number, number, number] = [0x7d2431, 0xc4413a, 0xee7d55], OLIVE: [number, number, number] = [0x5a6a28, 0x98a238, 0xd4cf60];
 const PALE = [0xd9d0ba, 0xcfc5ae, 0xe2dac6, 0xc6bda8], BLUE = 0x4fc4ff;
 const EDGE = 21;
+const GRASS = soil(0x4f7a38, 0x8fae4a, { size: 1.6, dim: 13, steep: 0x7b6a48 });
+const rise = (x: number, z: number) => { const r = hypot(x, z); return r < 14.4 ? -0.02 : (r - 14.4) * 0.1 * (0.6 + hills(x * 2, z * 2, 4)) - 0.02; };
 
 /**
  * The Rune Garden, for practice: a clearing among birches in autumn. The target stands on a dial of old stone, and rings on
@@ -33,6 +37,7 @@ export class Garden implements PlaceView {
   private readonly glows = LAMPS.map(() => 1);
   private readonly pools: Pools;
   private readonly ship: THREE.Group;
+  private readonly meadow: Meadow;
 
   constructor() {
     const site = new Site();
@@ -40,6 +45,8 @@ export class Garden implements PlaceView {
     this.edge(site);
     this.beyond(site);
     this.root = site.build();
+    this.meadow = new Meadow(this.root, { count: 40000, near: 2.4, far: EDGE - 0.6, high: rise, bare: thingsOf({ place: 'training', seats: 1 }).map(({ x, z, r }) => ({ x, z, r: r * 1.15 })), soil: GRASS, tips: [0xa4c452, 0x8fb84a, 0xc6d66a, 0xb2cc58], low: 0.2, tall: 0.55 });
+    this.root.add(this.meadow.root);
 
     const all = thingsOf({ place: 'training', seats: 1 }), stone = paved(PALE);
     const plates = DRILLS.map(d => all.find(s => s.use === d)!);
@@ -60,8 +67,7 @@ export class Garden implements PlaceView {
   }
 
   private floor(site: Site) {
-    const grass = soil(0x4f7a38, 0x8fae4a, { size: 1.6, dim: 13, steep: 0x7b6a48 });
-    site.add('floor', ground(0, EDGE, (x, z) => { const r = hypot(x, z); return r < 14.4 ? -0.02 : (r - 14.4) * 0.1 * (0.6 + hills(x * 2, z * 2, 4)) - 0.02; }, 11, 60), grass);
+    site.add('floor', ground(0, EDGE, rise, 11, 60), GRASS);
     const stone = paved(PALE, { dim: 11 }), mossy: Paint = topped(stone, 0xa3a878, 0xb9b98c, 0.9, 0.2), dark = paved([0xa59a86, 0x998f7d]), inlay = plain(0x5b83b8, 0.2);
     site.group({ at: [0, 0, -1] }, () => {
       // The dial.
@@ -169,6 +175,8 @@ export class Garden implements PlaceView {
     birch(site, [-3.4, 0, -4.2], { high: 12, leaves: GOLD, seed: 61, layer: 'far', rich: 1.7, lean: [2.6, 1] });
     birch(site, [4.6, 0, 1.8], { high: 7, leaves: RUST, seed: 62, layer: 'far', rich: 1.4 });
   }
+
+  dense(share: number): void { this.meadow.dense = share; }
 
   draw({ land, dt, clock }: Seen): void {
     this.pools.draw(() => true, dt);

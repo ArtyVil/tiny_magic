@@ -14,6 +14,7 @@ const { PI, sin, cos, hypot, abs, min, max } = Math;
 const AIR: Air = {
   top: 0x0a1540, middle: 0x2a5c9c, horizon: 0xb4e4f0, below: 0x23456c, sun: 0xffffff, sunAt: [0, 0.3, -1], sunSize: 0,
   cloud: 0x86b4d8, clouds: 0.4, cloudSize: 1.6, stars: 0.9, aurora: 1.15, auroraColor: 0x4af0b4, fog: 0x79a8cf, near: 26, far: 150, light: 0xdcecff, bright: 2.1, fill: 0xffcfa4, filling: 0.95, sky: 0x8ab4ea, ground: 0x6c8fb8, around: 1.65,
+  grade: { shade: 0x1f4ac0, tint: 0.5, rich: 1.1, glow: 0.8, ring: 0x7fe8ff },
 };
 const FIRE = 0xff9438, COLD = 0x5fe8f4, BRAZIERS = thingsOf({ place: 'titan', seats: 1 });
 const SNOW = [0xb4cde6, 0xf4faff], STONE: [number, number, number] = [0x2f4668, 0x587a9e, 0x93b4cf];

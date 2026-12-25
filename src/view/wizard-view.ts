@@ -4,7 +4,7 @@ import type { StrikeKind } from '../game/weapons';
 import { HELP_RANGE, type Player } from '../game/world';
 import type { CharacterId, ElementId } from '../spells';
 import { ROBES } from './models';
-import { gait } from './motion';
+import { gait, stretch } from './motion';
 import { PLAIN, swell, type SpellGlow, type Stance } from './weapons/held';
 import { Wizard } from './wizard';
 
@@ -34,6 +34,8 @@ export interface Around {
   time?: number;
   /** In a duel: whether this one is a rival, and whether the game plays them. */
   rival?: boolean; shadow?: boolean;
+  /** How much the body may stretch and squash, from 0 to 1. */
+  motion?: number;
 }
 
 const NO_DYE = new THREE.Color(1, 1, 1), SHADE = new THREE.Color(0x6a5a9c), RIVAL = 0xff5a3c;
@@ -58,6 +60,9 @@ export class WizardView {
   private right = 0;
   private turn = 0;
   private dash = 0;
+  /** How much a landing still shows. */
+  private landed = 0;
+  private rolling = false;
   private last: { x: number; z: number } | null = null;
   /** How much a hit still shows, and the health they had. */
   private hurt = 0;
@@ -77,7 +82,7 @@ export class WizardView {
   /** Attacks with the weapon. */
   strike(kind: StrikeKind, slot: number): void { this.struck = { strike: 0, kind, slot }; }
 
-  draw(p: Player, dt: number, clock: number, { team = false, hidden = false, elements = [], out = [], time = 0, rival = false, shadow = false }: Around = {}): void {
+  draw(p: Player, dt: number, clock: number, { team = false, hidden = false, elements = [], out = [], time = 0, rival = false, shadow = false, motion = 1 }: Around = {}): void {
     const { body, hips, torso, head, legs, weapon } = this.wizard, { struck } = this;
     const vx = (p.x - (this.last ?? p).x) / Math.max(dt, 1e-3), vz = (p.z - (this.last ?? p).z) / Math.max(dt, 1e-3);
     this.last = { x: p.x, z: p.z };
@@ -89,6 +94,9 @@ export class WizardView {
     this.stride += speed * dt * 2.9 * step.way;
     this.fallen = ease(this.fallen, p.down ? 1 : 0, 9, dt);
     this.dash = ease(this.dash, p.dodge.left > 0 ? 1 : 0, 22, dt);
+    if (this.rolling && p.dodge.left <= 0) this.landed = 1;
+    this.rolling = p.dodge.left > 0;
+    this.landed = Math.max(0, this.landed - dt * 4.5);
     this.castSwing = Math.max(0, this.castSwing - dt * 3.5);
     struck.strike = Math.min(1, struck.strike + dt / MOVES[struck.kind]);
     const up = 1 - this.fallen, wave = Math.sin(this.stride), cast = Math.sin(this.castSwing * Math.PI), breath = Math.sin(clock * 2.1);
@@ -113,7 +121,8 @@ export class WizardView {
     this.mark.material.color.setHex(rival ? RIVAL : this.look.band);
     this.mark.scale.setScalar(rival ? 1.45 + 0.08 * Math.sin(clock * 4) : 1);
     this.shine(p, dt, clock, shadow);
-    body.scale.setScalar(hidden ? 1e-4 : 1);
+    const shape = stretch(this.dash * motion, Math.sin(this.landed * Math.PI) * motion, leanAhead, leanRight);
+    if (hidden) body.scale.setScalar(1e-4); else body.scale.set(shape.x, shape.y, shape.z);
 
     // The weapon says where the hands go.
     const hands = weapon.draw(p, { cast, ...struck, run, fallen: this.fallen, dash: this.dash, wave, breath, ahead: leanAhead, right: leanRight, color: this.castColor, clock, dt, time, elements, out });

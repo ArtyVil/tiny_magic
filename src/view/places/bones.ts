@@ -13,6 +13,7 @@ const { PI, sin, cos, hypot, abs, min, max } = Math;
 const AIR: Air = {
   top: 0x1d1030, middle: 0x6b2f52, horizon: 0xffa04a, below: 0x3a1a2a, sun: 0xffc878, sunAt: [-0.46, 0.13, -1], sunSize: 0.14,
   cloud: 0xb05a52, clouds: 0.66, cloudSize: 1.4, fog: 0x8f4a50, near: 28, far: 150, light: 0xffc48c, bright: 2.5, fill: 0xb4b0ff, filling: 1.15, sky: 0x9f86b8, ground: 0x7a4438, around: 1.8,
+  grade: { shade: 0x5a1f7a, tint: 0.55, rich: 1.12, glow: 0.8, ring: 0xff6a2a },
 };
 const LAVA = 0xff5a1c, POOLS = thingsOf({ place: 'dragon', seats: 1 }).map(({ x, z, r }) => ({ x, z, r: r * 0.96 }));
 const BONE: [number, number, number] = [0x9c7860, 0xecd4ac, 0xfff4d8];

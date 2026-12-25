@@ -2,8 +2,12 @@ import * as THREE from 'three';
 import type { Land } from '../../game/places';
 import type { GameEvent, World } from '../../game/world';
 import { Clay, clamp, hue, lit, shining, step, type Drawing, type Paint, type Put, type Spot } from '../bosses/clay';
+import { SHINE } from '../shine';
 import type { SpellView } from '../spell-view';
 import type { Air } from './air';
+import { WIND, floored, shared } from './ground';
+
+export { shared };
 
 /** What a place needs to draw one frame. */
 export interface Seen { land: Land; w: World; dt: number; clock: number; spells: SpellView }
@@ -13,10 +17,9 @@ export interface PlaceView {
   readonly air: Air;
   draw?(seen: Seen): void;
   react?(events: GameEvent[], spells: SpellView): void;
+  /** How much of what isn't needed to play is drawn, from 0 to 1. */
+  dense?(share: number): void;
 }
-
-/** Numbers that every surface of a place reads: the time, and where the wizard is as the camera sees them. */
-export const shared = { time: { value: 0 }, who: { value: new THREE.Vector3(0, 0, -6) } };
 
 /** Changes one of Three.js's own surfaces a little. `name` tells it apart from the plain one. */
 function adjust<M extends THREE.Material>(material: M, name: string, change: (shader: { uniforms: Record<string, THREE.IUniform>; vertexShader: string; fragmentShader: string }) => void): M {
@@ -39,16 +42,24 @@ export const glowing = (name = 'place-glowing', move = ''): THREE.MeshBasicMater
   Object.assign(s.uniforms, { who: shared.who, time: shared.time });
   s.vertexShader = s.vertexShader.replace('void main() {', 'uniform float time; varying vec3 vViewPosition;\nvoid main() {')
     .replace('#include <begin_vertex>', `#include <begin_vertex>\n${move}`).replace('#include <project_vertex>', '#include <project_vertex>\nvViewPosition = -mvPosition.xyz;');
-  s.fragmentShader = `varying vec3 vViewPosition;\n${cutting(s.fragmentShader)}`;
+  s.fragmentShader = `varying vec3 vViewPosition;\n${cutting(s.fragmentShader)}`.replace('#include <opaque_fragment>', `vec3 c = outgoingLight; ${SHINE(0.6)} outgoingLight = c;\n#include <opaque_fragment>`);
 });
 /** Leaves, cloth and weed, which move in the wind or the water. */
-const swaying = () => adjust(Object.assign(lit(), { side: THREE.DoubleSide }), 'place-swaying', s => {
-  Object.assign(s.uniforms, { who: shared.who, time: shared.time });
-  s.vertexShader = s.vertexShader.replace('void main() {', 'attribute float swing; uniform float time;\nvoid main() {')
+const swaying = () => adjust(Object.assign(lit(), { side: THREE.DoubleSide, flatShading: false }), 'place-swaying', s => {
+  Object.assign(s.uniforms, { who: shared.who, time: shared.time, gust: shared.gust });
+  s.vertexShader = s.vertexShader.replace('void main() {', `attribute float swing; varying float curved; uniform float time; uniform vec4 gust; ${WIND}\nvoid main() {`)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
-      transformed.xz += swing * vec2(sin(time * 1.3 + position.x * 0.31 + position.y * 0.4), cos(time * 1.1 + position.z * 0.37 + position.y * 0.3));`);
-  s.fragmentShader = cutting(s.fragmentShader);
+      curved = step(swing, -0.0001); float swing = abs(swing);
+      transformed.xz += swing * vec2(sin(time * 1.3 + position.x * 0.31 + position.y * 0.4), cos(time * 1.1 + position.z * 0.37 + position.y * 0.3));
+      { vec2 lean = breeze(position.xz + position.y * 0.6) - 0.2 + blown(position.xz) * 2.0; transformed.xz += min(swing, 0.4) * lean * 1.6; transformed.y -= min(swing, 0.4) * abs(sin(time * 5.1 + position.x * 2.3 + position.z * 1.7)) * length(lean) * 0.5; }`);
+  // The leaves of a crown are lit as if it were one round shape. Light comes through them, so both sides are the same.
+  s.fragmentShader = cutting(s.fragmentShader).replace('uniform vec3 who;', 'uniform vec3 who; varying float curved;').replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (curved > 0.5) normal *= faceDirection;');
 });
+
+const flooring = () => adjust(lit(), 'place-floor', floored);
+/** Paints of ground that feet sink into. */
+const SOFT = new WeakSet<Paint>();
+export const soft = (paint: Paint): Paint => { SOFT.add(paint); return paint; };
 
 /** `floor` takes shadows, `tall` casts them too, `far` does neither, `glow` shines by itself, and `leaf` moves in the wind. */
 export type Layer = 'floor' | 'tall' | 'far' | 'glow' | 'leaf';
@@ -60,6 +71,7 @@ export class Site {
   triangles = 0;
   private readonly clay = new Map<Layer, Clay>();
   private readonly swings: number[] = [];
+  private readonly softs: number[] = [];
   /** Added to everything that is put down, so a group of things can be made round its own middle. */
   private readonly base = new THREE.Matrix4();
 
@@ -68,7 +80,8 @@ export class Site {
     let clay = this.clay.get(layer);
     if (!clay) this.clay.set(layer, clay = new Clay({}));
     const { at, turn, size } = this.placed(put);
-    return clay.add('', shape, layer === 'leaf' ? (p, to) => { paint(p, to); this.swings.push(swing * p.t); } : paint, { at, turn, size });
+    const yields = SOFT.has(paint) ? 1 : 0;
+    return clay.add('', shape, layer === 'leaf' ? (p, to) => { paint(p, to); this.swings.push(swing * p.t); } : layer === 'floor' ? (p, to) => { paint(p, to); this.softs.push(yields); } : paint, { at, turn, size });
   }
   /** Lays lines on shapes that stand already. */
   carve(layer: Layer, drawing: Drawing, paint: Paint): void {
@@ -97,8 +110,9 @@ export class Site {
     for (const layer of LAYERS) {
       const clay = this.clay.get(layer);
       if (!clay) continue;
-      const shape = clay.cast(), material = layer === 'glow' ? glowing() : layer === 'tall' ? standing() : layer === 'leaf' ? swaying() : lit();
+      const shape = clay.cast(), material = layer === 'glow' ? glowing() : layer === 'tall' ? standing() : layer === 'leaf' ? swaying() : layer === 'floor' ? flooring() : lit();
       if (layer === 'leaf') shape.setAttribute('swing', new THREE.Float32BufferAttribute(this.swings, 1));
+      if (layer === 'floor') shape.setAttribute('soft', new THREE.BufferAttribute(Uint8Array.from(this.softs), 1));
       const mesh = new THREE.Mesh(shape, material);
       mesh.name = layer;
       mesh.castShadow = layer === 'tall';
@@ -146,7 +160,7 @@ export function lay(mesh: THREE.InstancedMesh, i: number, x: number, y: number, 
 export interface Lamp { at: Spot; color: number; reach: number; power?: number }
 const way = new THREE.Vector3(), warm = new THREE.Color();
 /** The light of lava, lamps and crystals, painted on, so that it costs nothing. */
-export const near = (paint: Paint, lamps: Lamp[]): Paint => (p, to) => {
+export const near = (paint: Paint, lamps: Lamp[]): Paint => (SOFT.has(paint) ? soft : (same: Paint) => same)((p, to) => {
   paint(p, to);
   for (const { at, color, reach, power = 1 } of lamps) {
     way.set(at[0] - p.at.x, at[1] - p.at.y, at[2] - p.at.z);
@@ -155,7 +169,7 @@ export const near = (paint: Paint, lamps: Lamp[]): Paint => (p, to) => {
     const k = power * (1 - far / reach) ** 2 * (0.25 + 0.75 * Math.max(0, way.dot(p.out) / (far || 1)));
     to.add(warm.copy(hue(color)).multiplyScalar(k));
   }
-};
+});
 /** Darker towards the ground, as if less light got there. */
 export const rising = (paint: Paint, from: number, to: number, dark = 0.45): Paint => (p, c) => { paint(p, c); c.multiplyScalar(dark + (1 - dark) * step(from, to, p.at.y)); };
 /** Towards another colour with height, such as glow from below or snow on top. */

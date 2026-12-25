@@ -14,6 +14,7 @@ const { PI, sin, cos, hypot, abs, min } = Math;
 const AIR: Air = {
   top: 0x120d30, middle: 0x4a3790, horizon: 0xd7a0e0, below: 0x1c1440, sun: 0xffeec0, sunAt: [0.05, 0.42, -1], sunSize: 0.09,
   cloud: 0x7a64b8, clouds: 0.8, cloudSize: 1.5, swirl: 2.4, fog: 0x6a559c, near: 30, far: 150, light: 0xeadfff, bright: 2.3, fill: 0xffd8a0, filling: 0.85, sky: 0x9488dc, ground: 0x66508c, around: 1.75,
+  grade: { shade: 0x3f2ac0, tint: 0.55, rich: 1.1, glow: 0.85, ring: 0xc08aff },
 };
 const BOLT = 0xb48aff, GOLD = 0xffcf5c, RODS = thingsOf({ place: 'roc', seats: 1 }), HEX = 1.36, BALL = 2.78;
 const ROCK: [number, number, number] = [0x2e264c, 0x5d5088, 0xa598cc];

@@ -55,6 +55,8 @@ export interface Actions {
   /** The same, against a chosen boss. */
   practiseBoss(boss: BossId): void;
   fightBoss(boss: BossId): void;
+  /** The player seems to be about to go there. */
+  expect(place: PlaceId): void;
   /** Picks who the team fights next, in the lobby. */
   chooseBoss(boss: BossId): void;
   /** The same for a duel between friends: 0 for everyone alone, or a way to make two pairs. */
@@ -438,13 +440,21 @@ export class Screens {
         : el('li', { class: 'mix unknown' }, 'Not found yet')))));
   }
 
+  private nearing = 0;
+  /** Someone who stays on a choice for a moment will probably make it, so the place can be made ready. */
+  private near(place: PlaceId, menu: Name) {
+    clearTimeout(this.nearing);
+    this.nearing = window.setTimeout(() => { if (this.open === menu || this.open === 'character') this.act.expect(place); }, 140);
+  }
+
   /** Chooses who to fight or practise against. Each card shows what the boss is weak to. */
   bossMenu(): void {
     const names = (ids: ElementId[]) => ids.map(elementName).join(', ');
     const card = (id: BossId) => {
       const boss = BOSSES[id], table = AFFINITY[id], ids = ELEMENTS.map(e => e.id);
       const weak = ids.filter(x => table[x] > 1), resists = ids.filter(x => table[x] < 1);
-      return el('li', { class: 'boss-card', 'data-testid': `boss-card-${id}`, style: `--spell:#${boss.glow.toString(16).padStart(6, '0')}` },
+      const near = () => this.near(id, 'bosses');
+      return el('li', { class: 'boss-card', onpointerenter: near, onfocusin: near, 'data-testid': `boss-card-${id}`, style: `--spell:#${boss.glow.toString(16).padStart(6, '0')}` },
         el('h3', {}, boss.name), el('p', {}, boss.story),
         el('p', { class: 'mechanic' }, el('b', {}, `${boss.mechanic.name}. `), boss.mechanic.text), el('p', {}, el('b', {}, `${PLACE_TEXT[id].name}. `), PLACE_TEXT[id].tips[0]),
         el('p', { class: 'weak' }, el('b', {}, 'Weak to '), names(weak)), el('p', { class: 'resists' }, el('b', {}, 'Resists '), names(resists)),
@@ -474,6 +484,7 @@ export class Screens {
       ...(this.plain ? [] : choice<CharacterId | null>('Whose shadow', [[null, 'Anyone’s'], ...CHARACTER_IDS.filter(c => !SPECIAL.has(c)).map(c => [c, CHARACTERS[c].name] as const)], () => shadow.character, v => { shadow.character = v; })),
       ...choice<ShadowSkill>('How well it plays', SHADOW_SKILLS.map(s => [s.id, s.name] as const), () => shadow.skill, v => { shadow.skill = v; }), about,
       el('div', { class: 'row' }, button('Start the duel', () => this.ready('Fight as', () => this.act.duel({ ...shadow })), true), button('Close', () => this.back()))));
+    this.near('duel', 'shadow');
   }
 
   settings(): void {

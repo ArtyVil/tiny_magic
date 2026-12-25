@@ -1,9 +1,17 @@
-import { expect, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { fakeMicrophone, open, world, type W } from './game';
+
+/** The computers that are on, and which test they belong to. */
+let on: { context: BrowserContext; by: string }[] = [];
 
 /** Opens the game on one more computer. Small and at the lowest quality, because several run at once. */
 export async function computer(browser: Browser, path = '/', voice = false) {
+  // Those of an earlier test are turned off first. They would all go on playing, and with some 18 of them the browser hardly moves.
+  const by = test.info().testId + test.info().repeatEachIndex, old = on.filter(c => c.by !== by);
+  on = on.filter(c => c.by === by);
+  await Promise.all(old.map(c => c.context.close().catch(() => {})));
   const context = await browser.newContext({ viewport: { width: 800, height: 450 } }), page = await context.newPage();
+  on.push({ context, by });
   await page.addInitScript(() => localStorage.setItem('tiny-magic', JSON.stringify({ settings: { quality: 0 } })));
   return { context, page, problems: (voice && await fakeMicrophone(page), await open(page, { path, voice })) };
 }

@@ -7,13 +7,15 @@ import type { SpellView } from '../spell-view';
 import type { Air } from './air';
 import { clump, flatLine, fronds, mottle, paved, ringOf, rubble, rune, soil, tablet, tuft } from './builders';
 import { drift, flowing, Glows, Pools, shaft } from './flow';
-import { near, Site, toward, type Lamp, type Layer, type PlaceView, type Seen } from './kit';
+import { Meadow } from './meadow';
+import { near, Site, soft, toward, type Lamp, type Layer, type PlaceView, type Seen } from './kit';
 import { cells, disc, ground, hills, scatter, slab, trim, turned, type Flat } from './shapes';
 
 const { PI, sin, cos, hypot, abs, min, max } = Math;
 const AIR: Air = {
   top: 0x0c2c3c, middle: 0x2c7470, horizon: 0xf2dc92, below: 0x1c3a34, sun: 0xfff2c0, sunAt: [-0.22, 0.2, -1], sunSize: 0.14,
   cloud: 0x4f9a88, clouds: 0.42, cloudSize: 1.3, stars: 0.4, fog: 0x5c9084, near: 30, far: 125, light: 0xffe2a4, bright: 2.6, fill: 0xc8ecdc, filling: 0.95, sky: 0x86b8b4, ground: 0x7c6444, around: 1.8,
+  grade: { shade: 0x0f6a7a, tint: 0.55, rich: 1.12, glow: 0.8, ring: 0x7cf4c8 },
 };
 const TEAL = 0x5ff2dc, WELLS = thingsOf({ place: 'tree', seats: 1 }), POOLS = WELLS.map(({ x, z, r }) => ({ x, z, r: r * 0.93 }));
 const FALL: [number, number, number] = [0x8f2f22, 0xd9622a, 0xffc04e], RED: [number, number, number] = [0x6c1f2a, 0xb83a2c, 0xf08a3c], MOSS: [number, number, number] = [0x3f6236, 0x6f9444, 0xb0c860];
@@ -27,19 +29,22 @@ export class Roots implements PlaceView {
   readonly root: THREE.Group;
   readonly air = AIR;
   private readonly pools = new Pools(POOLS, flowing('stars', 0x0a1a4a, 0x2f7fc4, 0xd8fbff, 0x2c3a36), 0.03);
+  private readonly meadow: Meadow;
   private readonly light = new Glows(WELLS.map(({ x, z, r }) => ({ x, z, r: r * 1.9 })), 0x3ad8e0, 0.42);
 
   constructor() {
     const site = new Site(), lamps: Lamp[] = WELLS.map(({ x, z }) => ({ at: [x, 0.5, z], color: TEAL, reach: 4, power: 0.3 }));
-    this.floor(site, lamps);
+    const grass = this.floor(site, lamps);
     this.elder(site);
     this.beyond(site);
     this.root = site.build();
+    this.meadow = new Meadow(this.root, { count: 36000, near: 0.5, far: 20.5, high: (x, z) => { const r = hypot(x, z); return r < 7.2 ? -0.035 : r < 17.3 ? hills(x * 2.4, z * 2.4, 4) * 0.075 - 0.022 : -0.05 + (r - 17) * 0.1; }, bare: POOLS.map(({ x, z, r }) => ({ x, z, r: r + 0.35 })), soil: grass, tips: [0x7fa850, 0x5f9450, 0xa8bc58, 0x5aa078], low: 0.2, tall: 0.5 });
+    this.root.add(this.meadow.root);
     this.root.add(this.pools.mesh, this.light.mesh, shaft([-13, 24, -20], [-4, 0, -3], 1.6, 3.6, 0xffeeb0, 0.3), shaft([3, 26, -24], [7.5, 0, 3], 1.2, 2.8, 0xffeeb0, 0.24), shaft([-20, 24, -6], [-11, 0, 7], 1.2, 2.4, 0xffeeb0, 0.2),
       drift({ kind: 'leaf', count: 130, colors: [0xe8762c, 0xffb84a, 0xc0402c, 0xffd46a], high: 15, wide: 46, speed: 0.75 }), drift({ kind: 'mote', count: 260, colors: [TEAL, 0xa8fff0, 0xfff0a8], high: 8, wide: 42, size: 1.0 }));
   }
 
-  private floor(site: Site, lamps: Lamp[]) {
+  private floor(site: Site, lamps: Lamp[]): Paint {
     const stone = near(paved([0x7b8078, 0x868a7e, 0x6f756f, 0x929484], { vary: 0.16, edge: 1.2, dim: 14 }), lamps), old = near(paved([0xaaa68c, 0xb8b298], { vary: 0.14, dim: 14 }), lamps), dark = near(paved([0x4c5a54, 0x55645c], { edge: 1.3, dim: 14 }), lamps), roll = dice(8);
     // An old pavement: rings round the middle, and broken stones further out, with grass between them.
     site.add('floor', turned([[1.5, -0.2], [1.5, -0.03], [1.44, 0.006], [0, 0.006]], 10), old);
@@ -58,7 +63,7 @@ export class Roots implements PlaceView {
     site.add('floor', flatLine(rune('snake', 2.1), 0.15), plain(TEAL, 0.1), { at: [0, 0.016, 0] });
     (['circle', 'loops', 'heart', 'snake', 'star', 'loops', 'snake', 'up', 'heart', 'loops'] as RuneId[]).forEach((id, i) => { const a = ((i + 0.5) / 10) * PI * 2; site.add('glow', flatLine(rune(id, 0.8), 0.085), plain(0x58d8c4, 0.1), { at: [sin(a) * 5.92, 0.012, cos(a) * 5.92], turn: [0, a + PI, 0] }); });
     // Grass, with fallen leaves lying thicker the further out it is.
-    const littered = (under: Paint, size: number, from: number): Paint => (p, to) => { under(p, to); to.lerp(hue(p.t < 0.5 ? 0x7a4a34 : 0xa8683a), 0.62 * step(0.42, 0.85, mottle(p.at.x + 40, p.at.z - 12, size)) * step(from, from + 7, hypot(p.at.x, p.at.z))); };
+    const littered = (under: Paint, size: number, from: number): Paint => soft((p, to) => { under(p, to); to.lerp(hue(p.t < 0.5 ? 0x7a4a34 : 0xa8683a), 0.62 * step(0.42, 0.85, mottle(p.at.x + 40, p.at.z - 12, size)) * step(from, from + 7, hypot(p.at.x, p.at.z))); });
     const grass = near(littered(soil(0x2f4a3a, 0x6a8a50, { size: 1.6, dim: 17, steep: 0x4a3e30 }), 2.6, 8), lamps);
     site.add('floor', ground(0.5, 7.2, () => -0.035, 4, 30), grass);
     site.add('floor', ground(7.1, 17.5, (x, z) => hills(x * 2.4, z * 2.4, 4) * 0.075 - 0.022 - (POOLS.some(p => hypot(p.x - x, p.z - z) < p.r + 0.9) ? 0.2 : 0), 12, 72), grass);
@@ -75,6 +80,7 @@ export class Roots implements PlaceView {
     const spots: Record<number, number[]> = {};
     for (let i = 0; i < 1500; i++) { const a = roll() * PI * 2, r = 3 + 21 * Math.sqrt(roll()), x = sin(a) * r, z = cos(a) * r, b = roll() * 6, k = 0.09 + roll() * 0.09; if (roll() > 0.12 + 0.9 * step(0.45, 0.8, mottle(x + 40, z - 12, 2.6)) * step(4, 13, r) || r > 17) continue; if (POOLS.some(p => hypot(p.x - x, p.z - z) < p.r + 0.2)) continue; (spots[i % 4] ??= []).push(x + sin(b) * k, 0.02, z + cos(b) * k, x + cos(b) * k * 0.5, 0.045, z - sin(b) * k * 0.5, x - sin(b) * k, 0.02, z - cos(b) * k, x + sin(b) * k, 0.02, z + cos(b) * k, x - sin(b) * k, 0.02, z - cos(b) * k, x - cos(b) * k * 0.5, 0.045, z + sin(b) * k * 0.5); }
     for (const [i, at] of Object.entries(spots)) site.add('floor', new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at, 3)), (p, to) => { to.copy(hue([FALL[1], FALL[2], RED[1], FALL[0]][+i])).multiplyScalar(0.8 + p.chance * 0.35); });
+    return grass;
   }
 
   /** The great tree: its trunk far too wide to see round, and its roots over everything. */
@@ -144,6 +150,8 @@ export class Roots implements PlaceView {
     }
     site.add('far', ground(45, 140, (x, z) => 2.6 + hills(x * 0.5, z * 0.5, 3) * 3 + (hypot(x, z) - 45) * 0.05, 5, 36), soil(0x2f4530, 0x6c8040, { size: 9, dim: 999 }));
   }
+
+  dense(share: number): void { this.meadow.dense = share; }
 
   react(events: GameEvent[], spells: SpellView): void {
     for (const e of events) if (e.type === 'drank' || e.type === 'woken') spells.scatter(e.x as number, 0.3, e.z as number, 60, { colors: [TEAL, 0xd8fbff, 0x7fb8ff], width: 2.4, speed: 1.6, size: 0.2, life: 1.3, pull: 2.4 });

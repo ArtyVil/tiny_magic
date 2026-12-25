@@ -22,6 +22,12 @@ export function gait(ahead: number, right: number): { turn: number; way: 1 | -1 
   return { turn: Math.max(-MOST_TURN, Math.min(MOST_TURN, turn)) || 0, way: back ? -1 : 1 };
 }
 
+/** How long, high and wide a body is drawn. A dodge stretches it the way it goes, and landing squashes it, both from 0 to 1. */
+export function stretch(dash: number, landed: number, ahead: number, right: number): Point {
+  const long = 0.2 * dash, flat = 0.13 * landed;
+  return { x: (1 + long * Math.abs(right)) * (1 - long * 0.35 * Math.abs(ahead)) * (1 + flat * 0.5), y: (1 - long * 0.45) * (1 - flat), z: (1 + long * Math.abs(ahead)) * (1 - long * 0.35 * Math.abs(right)) * (1 + flat * 0.5) };
+}
+
 /** The line a cape follows down from the shoulders, as points from its top. `stream` is how far it is blown back and `flap` how much it ripples, both from 0 to 1. */
 export function drape(rows: number, length: number, o: { stream: number; side: number; flap: number; clock: number }): Point[] {
   const step = length / rows, line: Point[] = [{ x: 0, y: 0, z: 0 }];

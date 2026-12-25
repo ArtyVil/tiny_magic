@@ -5,7 +5,8 @@ import { hiss, playLayers, tone, type Layer } from './layers';
 import { Score, type Scene } from './score';
 
 export type SoundName = SpellKind | StrikeKind | Outcome | 'retry' | 'warn' | 'hit' | 'win' | 'lose' | 'slam' | 'dodge' | 'blocked' | 'explode' | 'thud' | 'roar' | 'breath'
-  | 'roots' | 'breach' | 'planted' | 'trampled' | 'tide' | 'zap' | 'attuned' | 'cooling' | 'tap' | 'aligned';
+  | 'roots' | 'breach' | 'planted' | 'trampled' | 'tide' | 'zap' | 'attuned' | 'cooling' | 'tap' | 'aligned'
+  | 'clay' | 'wood' | 'pebble' | 'ice' | 'soft' | 'smash';
 
 const BOOM = [hiss(900, 70, 0.7, 0, 0.9), tone('sine', 120, 35, 0.6, 0, 0.7)];
 const GUST = hiss(300, 1600, 0.7, 0, 0.6, 0.2);
@@ -105,6 +106,13 @@ const SOUNDS: Record<SoundName, Layer[]> = {
   slam: BOOM, explode: BOOM,
   dodge: [hiss(900, 2200, 0.2, 0, 0.3, 0.05)],
   blocked: [tone('triangle', 294, 196, 0.3, 0, 0.4), hiss(1200, 300, 0.12, 0, 0.5)],
+  // Loose things that are knocked about.
+  clay: [tone('triangle', 920, 860, 0.13, 0, 0.16, 0.002), tone('sine', 1480, 1400, 0.09, 0, 0.09, 0.002), hiss(2400, 1200, 0.04, 0, 0.25, 0.001)],
+  wood: [tone('triangle', 330, 250, 0.1, 0, 0.34, 0.002), tone('sine', 560, 470, 0.06, 0, 0.16, 0.002), hiss(900, 500, 0.05, 0, 0.35, 0.001)],
+  pebble: [hiss(2600, 1500, 0.05, 0, 0.5, 0.001), tone('triangle', 640, 520, 0.05, 0, 0.14, 0.001)],
+  ice: [tone('sine', 2350, 2300, 0.2, 0, 0.1, 0.002), tone('triangle', 3300, 3240, 0.12, 0, 0.05, 0.002), hiss(5200, 3600, 0.04, 0, 0.2, 0.001)],
+  soft: [tone('sine', 140, 80, 0.12, 0, 0.45, 0.004), hiss(420, 200, 0.1, 0, 0.3, 0.004)],
+  smash: [hiss(3600, 900, 0.28, 0, 0.6, 0.001), tone('triangle', 1250, 900, 0.1, 0, 0.15, 0.001), tone('triangle', 980, 760, 0.12, 0.05, 0.12, 0.001), tone('triangle', 1610, 1300, 0.09, 0.11, 0.08, 0.001), hiss(2600, 1500, 0.12, 0.12, 0.25, 0.002)],
   thud: [tone('sine', 150, 60, 0.18, 0, 0.5), hiss(500, 150, 0.12, 0, 0.4)],
 };
 
@@ -157,9 +165,11 @@ export function playScene(now: Scene): void {
   if (context?.state === 'running' && loud.volume && (loud.music || loud.around)) score.step(now);
 }
 
-export function playSound(name: SoundName): void {
+/** `strong` makes it softer, from 0 to 1. */
+export function playSound(name: SoundName, strong = 1, pitch = 1): void {
   if (!context || context.state !== 'running' || !loud.volume) return;
-  playLayers(context, out, SOUNDS[name]);
+  const layers = SOUNDS[name];
+  playLayers(context, out, strong === 1 ? layers : layers.map(l => ({ ...l, loud: Math.max(0.0002, (l.loud ?? 0.3) * strong) })), undefined, pitch);
   const over = OVER_MUSIC[name], now = context.currentTime;
   if (!over) return;
   back.gain.cancelScheduledValues(now);

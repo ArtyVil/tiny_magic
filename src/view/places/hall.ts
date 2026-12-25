@@ -14,6 +14,7 @@ const { PI, sin, cos, hypot, abs, max, min } = Math;
 const AIR: Air = {
   top: 0x4a3f8c, middle: 0xa483c8, horizon: 0xffd29a, below: 0xb9825c, sun: 0xfff0c8, sunAt: [0.42, 0.3, -1], sunSize: 0.12,
   cloud: 0xffdcb0, clouds: 0.52, cloudSize: 1.2, fog: 0xd3a184, near: 30, far: 190, light: 0xffd498, bright: 2.7, fill: 0xd6c4ff, filling: 1.0, sky: 0xbfa9e4, ground: 0x9a7350, around: 1.75,
+  grade: { shade: 0x5a3aa8, tint: 0.55, rich: 1.1, glow: 0.7, ring: 0xffb050 },
 };
 const SAND = [0xb87f45, 0xf0c27c], TILE = [0xc79a68, 0xbb8d5c, 0xd0a674, 0xb38655], TINTS = [0x7f9a7c, 0x7d90a8, 0xa9705a, 0xa4a068], GOLD = 0xffc85a, FIRE = 0xff8a30, TEAL = 0x3f9c94, RUST = 0xb04e34, CREAM = 0xe9cf9c;
 const FIRES: { at: Spot; size: number }[] = [{ at: [-6.4, 2.02, -20.4], size: 1.35 }, { at: [6.4, 2.02, -20.4], size: 1.35 }, { at: [0, 2.7, 20.6], size: 1.7 }, { at: [-21.4, 4.35, -11.2], size: 0.8 }, { at: [21.4, 4.35, -11.2], size: 0.8 }, { at: [-21.4, 4.35, 3.8], size: 0.8 }, { at: [21.4, 4.35, 3.8], size: 0.8 }];

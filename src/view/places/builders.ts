@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RUNE_SHAPES } from '../../casting/rune';
 import type { RuneId } from '../../spells';
 import { clamp, crystal, dice, hue, plain, rock, shaded, step, tube, curve, type Line, type Paint, type Put, type Spot } from '../bosses/clay';
-import { rising, type Layer, type Site } from './kit';
+import { rising, soft, type Layer, type Site } from './kit';
 import { cutout, hills, inset, sector, shape, slab, turned, wedge, brick, type Flat } from './shapes';
 
 const { PI, sin, cos, max, min, hypot, abs } = Math;
@@ -205,6 +205,7 @@ export function clump(site: Site, at: Spot, size: number, colors: [dark: number,
   const paint: Paint = (p, to) => { const k = clamp((above ? 0.42 - p.out.y * 0.16 : p.out.y * 0.45 + 0.45) + (p.chance - 0.5) * (above ? 0.9 : 0.5)); if (k < 0.5) to.copy(hue(dark)).lerp(hue(middle), k * 2); else to.copy(hue(middle)).lerp(hue(light), k * 2 - 1); };
   site.add(layer, rock(size, size * flat, size * 0.95, seed, corners, 2.2), paint, { at, turn: [0, roll() * 6, 0] }, 0.07 * size);
   if (!leaves) return;
+  const middleOf = at[1];
   const spots: number[] = [], ts: number[] = [], v = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
   for (let i = 0; i < leaves; i++) {
     const up = 1 - 1.6 * roll(), turn = roll() * PI * 2, r = Math.sqrt(1 - min(1, up * up)), long = (leaf || size * 0.36) * (0.72 + roll() * 0.56);
@@ -215,7 +216,11 @@ export function clump(site: Site, at: Spot, size: number, colors: [dark: number,
     spots.push(...p, ...q, ...e, ...p, ...e, ...s);
     ts.push(...Array(6).fill(1));
   }
-  site.add(layer, shape(spots, ts), (p, to) => { to.copy(hue(p.chance < 0.4 ? middle : light)).multiplyScalar(0.85 + p.chance * 0.3); }, { at }, 0.1 * size);
+  const loose = site.add(layer, shape(spots, ts), (p, to) => { const k = p.chance * 0.55 + (p.out.y * 0.5 + 0.5) * 0.1 + (p.at.y - middleOf) / (size * flat) * 0.28 + 0.18; if (k < 0.4) to.copy(hue(dark)).lerp(hue(middle), max(0, k) / 0.4); else to.copy(hue(middle)).lerp(hue(light), min(1, (k - 0.4) / 0.5)); }, { at }, -0.1 * size), { position, normal } = loose.attributes;
+  const heart = new THREE.Vector3();
+  for (let i = 0; i < position.count; i++) heart.add(v.fromBufferAttribute(position, i));
+  heart.divideScalar(position.count);
+  for (let i = 0; i < position.count; i++) { v.fromBufferAttribute(position, i).sub(heart); v.y /= flat; v.normalize(); normal.setXYZ(i, v.x, v.y, v.z); }
 }
 /** Grass or reeds: thin blades that bend. */
 export function tuft(site: Site, [x, y, z]: Spot, high: number, count: number, colors: number[], seed: number, layer: Layer = 'leaf', spread = 0.35): void {
@@ -241,10 +246,10 @@ export type { Put };
 /** Turns numbers for a place on the ground into ones that don't repeat, for paint that changes over a surface. */
 export const mottle = (x: number, z: number, size = 1): number => clamp(0.5 + 0.5 * hills(x * 3.1 / size, z * 3.1 / size, 1.7) + 0.25 * sin(x * 2.3 / size + z * 3.7 / size));
 /** Ground such as grass, sand or snow: two colours that flow into each other, and darker away from the middle. */
-export const soil = (dark: number, light: number, { size = 1, dim = 16, steep = dark }: { size?: number; dim?: number; steep?: number } = {}): Paint => (p, to) => {
+export const soil = (dark: number, light: number, { size = 1, dim = 16, steep = dark }: { size?: number; dim?: number; steep?: number } = {}): Paint => soft((p, to) => {
   to.copy(hue(dark)).lerp(hue(light), clamp(mottle(p.at.x, p.at.z, size) * 0.8 + p.t * 0.3 - 0.05)).lerp(hue(steep), step(0.92, 0.6, p.out.y));
   to.multiplyScalar(1 - 0.3 * step(dim, dim + 9, hypot(p.at.x, p.at.z)));
-};
+});
 export interface Birch { high?: number; leaves: [number, number, number]; seed: number; lean?: Flat; layer?: Layer; rich?: number }
 /** A birch: a pale trunk with dark marks, and leaves in clumps that start well above anyone's head. */
 export function birch(site: Site, at: Spot, { high = 9, leaves, seed, lean = [0, 0], layer = 'tall', rich = 1 }: Birch): void {
@@ -262,9 +267,9 @@ export function birch(site: Site, at: Spot, { high = 9, leaves, seed, lean = [0,
     for (let i = 0; i < many; i++) {
       const t = 0.62 + (i / many) * 0.36, p = way.getPointAt(min(1, t)), a = i * 2.4 + roll(), r = high * (0.2 + roll() * 0.1) * (1.15 - t * 0.5), end: Spot = [p.x + sin(a) * r, p.y + high * (0.08 + roll() * 0.06), p.z + cos(a) * r];
       if (near) site.add(layer, tube(curve(p.toArray() as Spot, [p.x + sin(a) * r * 0.5, p.y + high * 0.03, p.z + cos(a) * r * 0.5], end), { radius: k => thick * 0.34 * (1 - k * 0.6), sides: 4, rings: 3 }), bark);
-      clump(site, end, high * (0.13 + roll() * 0.05) * rich, leaves, seed + i * 3, { leaves: near ? 34 : 9, layer: sway, corners: near ? 18 : 12 });
+      clump(site, end, high * (0.13 + roll() * 0.05) * rich, leaves, seed + i * 3, { leaves: near ? 105 : 16, layer: sway, corners: near ? 18 : 12 });
     }
-    clump(site, [top[0], high * 0.93, top[2]], high * 0.17 * rich, leaves, seed + 40, { leaves: near ? 40 : 12, layer: sway, corners: near ? 18 : 13 });
+    clump(site, [top[0], high * 0.93, top[2]], high * 0.17 * rich, leaves, seed + 40, { leaves: near ? 125 : 20, layer: sway, corners: near ? 18 : 13 });
   });
 }
 /** A ring of carved stones that stands on its edge, partly in the ground. It faces along z. */

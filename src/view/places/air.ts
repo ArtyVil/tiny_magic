@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Spot } from '../bosses/clay';
+import type { Grade } from '../picture';
 import { shared } from './kit';
 
 /** The sky, the light and the haze of a place. Changing them costs nothing, because it is the same lamps and the same sky every time. */
@@ -12,6 +13,7 @@ export interface Air {
   fog: number; near: number; far: number;
   /** The colour and strength of the light that casts shadows, of the one from behind the camera, and of the sky and the ground. */
   light: number; bright?: number; fill?: number; filling?: number; sky: number; ground: number; around?: number;
+  grade: Grade;
 }
 
 const FRAGMENT = `
@@ -29,7 +31,7 @@ const FRAGMENT = `
     c = mix(c, top, smoothstep(0.18, 0.75, w.y));
     c = mix(c, below, smoothstep(0.02, -0.42, w.y));
     float s = dot(w, normalize(sunAt)), day = sunSize > 0.0 ? 1.0 : 0.0, edge = 1.0 - sunSize * sunSize * 0.5;
-    c = mix(c, sun, day * smoothstep(edge - 0.0016, edge, s));
+    c = mix(c, sun * 1.5, day * smoothstep(edge - 0.0016, edge, s));
     c += sun * day * (0.3 * pow(max(s, 0.0), 22.0) + 0.16 * pow(max(s, 0.0), 5.0));
     if (stars > 0.0) {
       vec3 cell = floor(w * 70.0);
@@ -50,6 +52,7 @@ const FRAGMENT = `
       vec3 paint = mix(mix(cloud, middle, 0.45), cloud + sun * day * 0.18 * pow(max(s, 0.0), 6.0), lit);
       c = mix(c, w.y < 0.0 ? mix(paint, below, smoothstep(-0.1, -0.7, w.y) * 0.8) : paint, thick * 0.8 * smoothstep(0.0, 0.1, abs(w.y + 0.02)));
     }
+    c *= 1.0 + (grain(gl_FragCoord.xy * 0.37) - 0.5) * 0.03; // hides the steps between colours that are nearly the same
     gl_FragColor = vec4(c, 1.0);
     #include <colorspace_fragment>
   }`;

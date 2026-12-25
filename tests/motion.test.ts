@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { drape, gait, reach } from '../src/view/motion';
+import { drape, gait, reach, stretch } from '../src/view/motion';
 
 const far = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const shoulder = { x: 0.25, y: 0.47, z: 0 };
@@ -39,4 +39,15 @@ test('the cape hangs behind the legs at rest, streams back at a run, and keeps i
   expect(blown.z).toBeGreaterThan(end.z + 0.25);
   expect(blown.y).toBeGreaterThan(end.y);
   for (const line of [rest, run]) for (let i = 1; i < line.length; i++) expect(far(line[i], line[i - 1])).toBeCloseTo(0.11, 2);
+});
+
+test('a body stretches along a dodge, squashes when it lands, and keeps about its size', () => {
+  expect(stretch(0, 0, 1, 0)).toEqual({ x: 1, y: 1, z: 1 });
+  const ahead = stretch(1, 0, 1, 0), aside = stretch(1, 0, 0, -1), landed = stretch(0, 1, 0, 0);
+  expect(ahead.z).toBeGreaterThan(1.1);
+  expect(ahead.y).toBeLessThan(1);
+  expect(aside.x).toBeGreaterThan(1.1);
+  expect(landed.y).toBeLessThan(0.95);
+  expect(landed.x).toBeGreaterThan(1);
+  for (const s of [ahead, aside, landed]) { expect(s.x * s.y * s.z).toBeGreaterThan(0.9); expect(s.x * s.y * s.z).toBeLessThan(1.1); }
 });

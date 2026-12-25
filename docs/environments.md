@@ -69,14 +69,14 @@ Choose **Duel a shadow** on the title, pause or result screen to fight a wizard 
 | The lantern run | `src/game/lanterns.ts` |
 | Names, stories and tips | `src/ui/place-text.ts` |
 | How each place looks | `src/view/places/`: `garden`, `blades`, `hall`, `bones`, `hearth`, `stair`, `roots`, `rotunda` |
-| What they are made with | `src/view/places/`: `kit` (joins shapes, see-through surfaces), `shapes`, `builders` (arches, trees, columns and so on), `flow` (lava, water, flames, dust), `air` (sky, fog and light) |
+| What they are made with | `src/view/places/`: `kit` (joins shapes, see-through surfaces), `shapes`, `builders` (arches, trees, columns and so on), `flow` (lava, water, flames, dust), `air` (sky, fog, light and the grade of the picture), `ground` (the wind, and what the ground remembers), `meadow` (grass), `litter` (leaves), `props` (loose things) |
 
 `World.land` holds the state of the place. It is only numbers and names, because the match server sends it to everyone. The view reads it and never changes it.
 
 ### To add a place
 
 1. Add its name to `PlaceId`, and what stands in it to `THINGS` in `places.ts`. Anything with `solid` is walked around by wizards and bosses, stops shots unless it is `low`, and blocks nothing else.
-2. Give it a view: a class with a `root`, an `air`, and a `draw` that shows what is spent. Put it in `PLACE_VIEWS` in `src/view/places/index.ts`.
+2. Give it a view: a class with a `root`, an `air`, and a `draw` that shows what is spent. Put it in `PLACE_VIEWS` in `src/view/places/index.ts`. Its loose things, leaves and dust are listed in [graphics.md](graphics.md#to-add-something).
 3. Give it a name, a story and tips in `place-text.ts`.
 4. Give it music and background sounds, as [sound.md](sound.md) says.
 
@@ -89,7 +89,7 @@ Choose **Duel a shadow** on the title, pause or result screen to fight a wizard 
 - **Nothing can hide the fight.** The landmark stands straight ahead, tall things stand outside the circle, and whatever gets between the camera and the wizard turns into a grid of dots that can be seen through.
 - **Spells didn't need a second version for duels.** They still aim at `world.golem`, and in a duel a stand-in for the rival is there while each spell does its work.
 - **Online, your own computer still decides where you walk.** In a duel a push is therefore sent to the wizard who is pushed, and a hit counts after 0.2 seconds, so a dodge that is still on its way saves them.
-- **The number of lights is always six.** Three.js makes every surface anew when it changes, which stops the picture for half a second. So lava, lamps and crystals only look bright, and one real light follows whoever holds the brightest spell. Before, each wizard had their own, and the game stopped for a moment whenever a friend joined.
+- **The number of lights is always six.** Three.js makes every surface anew when it changes, which stops the picture for half a second. So lava, lamps and crystals only look bright and glow, and one real light follows whoever holds the brightest spell. Before, each wizard had their own, and the game stopped for a moment whenever a friend joined.
 
 ## Assets
 
@@ -97,7 +97,7 @@ There are none to download, license or load: no pictures, models or recordings w
 
 ## What was measured
 
-On a laptop with Intel Iris Xe graphics, at 1280 by 720 and medium quality.
+On a laptop with Intel Iris Xe graphics, at 1280 by 720 and medium quality, when the places were made. Since then grass, loose things, glow and more were added: [graphics.md](graphics.md#what-was-measured) has the numbers of today.
 
 | Place | Triangles | Draws | One frame, with everything in it |
 |---|---|---|---|

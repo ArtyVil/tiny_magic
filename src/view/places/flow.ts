@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clamp, dice, hue, type Spot } from '../bosses/clay';
+import { SHINE, shine } from '../shine';
 import { glowing, lay, shared, things } from './kit';
 import type { Flat } from './shapes';
 
@@ -24,6 +25,7 @@ const LOOKS: Record<Kind, string> = {
     vec2 cell = floor(q * 4.5); float seed = grain(cell); c += hot * step(0.8, seed) * smoothstep(0.32, 0.05, length(fract(q * 4.5) - 0.5)) * (0.45 + 0.55 * sin(time * 2.4 + seed * 90.0));
     c += hot * 0.2 * smoothstep(0.5, 0.7, soft(q * 1.9 - time * 0.05));`,
 };
+const POWER: Record<Kind, number> = { lava: 1.5, water: 0.25, storm: 1.1, stars: 0.8 };
 export type Flow = THREE.ShaderMaterial;
 /** A surface that moves. `show` can fade it towards `rest`, for something that is used up. */
 export function flowing(kind: Kind, deep: number, bright: number, hot: number, rest = deep): Flow {
@@ -52,6 +54,7 @@ export function flowing(kind: Kind, deep: number, bright: number, hot: number, r
       void main() {
         vec3 c;
         ${LOOKS[kind]}
+        ${SHINE(POWER[kind])}
         c = mix(rest * (0.8 + 0.4 * soft(p * 2.0)), c, show * full);
         gl_FragColor = vec4(c, 1.0);
         #include <colorspace_fragment>
@@ -104,7 +107,7 @@ export class Glows {
       vertexShader: 'attribute float ready; varying vec2 p; varying float full; void main() { p = position.xz; full = ready; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }',
       fragmentShader: `uniform vec3 color; uniform float time; varying vec2 p; varying float full;
         void main() { float d = length(p), rim = smoothstep(0.945, 0.965, d) * smoothstep(1.0, 0.985, d);
-          gl_FragColor = vec4(color * full * ${strong.toFixed(2)} * (pow(1.0 - d, 1.6) * (0.92 + 0.08 * sin(time * 5.0)) + rim * 0.5), 1.0);
+          gl_FragColor = vec4(color * full * ${(strong * 1.9).toFixed(2)} * (pow(max(0.0, 1.0 - d), 1.6) * (0.92 + 0.08 * sin(time * 5.0)) + rim * 0.5), 1.0);
           #include <colorspace_fragment>
         }`,
     }), spots.length);
@@ -171,10 +174,10 @@ export class Flames {
 export interface Drifting { kind: 'ember' | 'leaf' | 'snow' | 'mote' | 'bubble'; count: number; colors: number[]; size?: number; /** How far each second. */ speed?: number; high?: number; wide?: number }
 /** Embers, leaves, snow or bubbles all round the place. One draw, and nothing to work out for each frame. */
 export function drift({ kind, count, colors, size = 1, speed = 1, high = 15, wide = 46 }: Drifting): THREE.Points {
-  const roll = dice(count + kind.length), at = new Float32Array(count * 3), tint = new Float32Array(count * 3), luck = new Float32Array(count);
+  const roll = dice(count + kind.length), tone = new THREE.Color(), at = new Float32Array(count * 3), tint = new Float32Array(count * 3), luck = new Float32Array(count);
   for (let i = 0; i < count; i++) {
     at.set([roll(), roll(), roll()], i * 3);
-    hue(colors[Math.floor(roll() * colors.length) % colors.length]).toArray(tint, i * 3);
+    shine(tone.copy(hue(colors[Math.floor(roll() * colors.length) % colors.length])), kind === 'ember' || kind === 'mote' ? 1.6 : 0).toArray(tint, i * 3);
     luck[i] = roll();
   }
   const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(at, 3)).setAttribute('tint', new THREE.BufferAttribute(tint, 3)).setAttribute('luck', new THREE.BufferAttribute(luck, 1));

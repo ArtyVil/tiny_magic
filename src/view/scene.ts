@@ -17,6 +17,7 @@ import { Garden } from './places/garden';
 import { Weather } from './places/air';
 import { shared, type PlaceView } from './places/kit';
 import type { Quality } from './quality';
+import { Picture } from './picture';
 import { SpellView } from './spell-view';
 import { colorOf } from './spell-colors';
 import { loadout } from '../game/loadout';
@@ -24,6 +25,8 @@ import { heightAt, type PlaceId } from '../game/places';
 import type { StrikeKind } from '../game/weapons';
 import type { SpellKind } from '../spells';
 import { inTheWay } from './camera';
+import { Follow } from './follow';
+import { Life } from './life';
 import { part, solid } from './look';
 import { Stage, type Showing } from './stage';
 import { magicCircle } from './weapons/circle';
@@ -51,6 +54,12 @@ export class SceneView {
   readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 400);
   readonly renderer: THREE.WebGLRenderer;
   readonly spells = new SpellView();
+  private readonly picture: Picture;
+  /** What answers to the fight: loose things, leaves, grass and the ground. */
+  readonly life: Life;
+  private readonly follow = new Follow();
+  /** How much of what isn't needed to play is drawn. */
+  private share = 1;
   private readonly strikes = new StrikeView(this.spells, id => this.wizards.get(id)?.look.band ?? 0xffffff);
   /** One of each kind of surface that spells and attacks are made of. Never seen. */
   private readonly samples = new THREE.Group();
@@ -59,6 +68,8 @@ export class SceneView {
   private keeping = 0;
   /** How much the screen shakes, from 0 to 1. */
   shake = 1;
+  /** What the last picture showed: a place, or the character being chosen. */
+  private seen: PlaceId | 'stage' | null = null;
   /** While a character is being chosen, they stand here alone and the fight is out of sight. */
   showing: Showing | null = null;
 
@@ -69,6 +80,8 @@ export class SceneView {
   private readonly sun = this.weather.sun;
   /** Where the fight is, and the places that are kept, the last one seen at the end. */
   private readonly places = new Map<PlaceId, PlaceView>();
+  /** The place that will probably be needed next. */
+  private next: PlaceId | null = null;
   /** Which lamps of the lantern run burn. */
   lamps: (i: number) => boolean = () => true;
   /** How high each wizard stands. */
@@ -106,6 +119,8 @@ export class SceneView {
     return { group, fill, beam };
   });
   private readonly place = new THREE.Object3D();
+  /** Whether the player's system asks for less motion. */
+  private readonly calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   private trauma = 0;
   private flinch = 0;
   /** The colour a boss flashes when hit, which is the element that hit it. */
@@ -118,7 +133,10 @@ export class SceneView {
   private clock = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, powerPreference: 'high-performance' }); // the picture smooths its own edges
+    this.picture = new Picture(this.renderer);
+    this.life = new Life(this.renderer, this.spells);
+    this.fight.add(this.life.root);
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.enabled = this.sun.castShadow = true; // for good, see setQuality
     this.sun.shadow.mapSize.set(1024, 1024);
@@ -157,6 +175,7 @@ export class SceneView {
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.picture.resize();
   }
 
   /** How a boss looks. Each is made when it is first needed, or before that while there is no fight. */
@@ -180,6 +199,7 @@ export class SceneView {
     }
     this.places.delete(id);
     this.places.set(id, view);
+    view.dense?.(this.share);
     for (const [old, { root }] of [...this.places].slice(0, -2)) {
       this.places.delete(old);
       this.scene.remove(root);
@@ -193,6 +213,26 @@ export class SceneView {
     return view;
   }
 
+  /** Says where the next fight will probably be, so that it can be made while nothing is moving yet. */
+  expect(id: PlaceId): void { if (!this.places.has(id)) this.next = id; }
+  /** Makes the expected place and draws it once where nobody sees it, which puts all of it on the graphics card. */
+  private warm(here: PlaceId) {
+    const id = this.next;
+    if (!id) return;
+    this.next = null;
+    if (id === here) return;
+    const { root } = this.placeView(id), boss = id in BOSS_VIEWS ? this.boss(id as BossId).root : null, { visible } = this.fight, shown = boss?.visible;
+    this.placeView(here); // this one is still the last one seen
+    root.visible = this.fight.visible = true;
+    if (boss) boss.visible = true;
+    this.picture.use();
+    this.renderer.render(this.scene, this.camera);
+    root.visible = false;
+    this.fight.visible = visible;
+    if (boss) boss.visible = shown!;
+    this.keep();
+  }
+
   /** Prepares a boss for the graphics card, both solid and see-through, which need different programs. */
   private ready({ root, body }: BossView) {
     this.compile(root);
@@ -203,12 +243,14 @@ export class SceneView {
 
   setQuality(level: Quality): void {
     this.spells.density = [0.35, 0.6, 1, 1][level];
+    this.life.dense = this.share = [0.25, 0.5, 1, 1][level];
     this.renderer.setPixelRatio([0.6, 0.75, 1, Math.min(1.5, window.devicePixelRatio)][level]);
     // Really turning shadows off makes Three.js prepare every surface again, which freezes the picture for over a second.
     // So they stay on, but can't be seen and are not drawn any more.
     const { shadow } = this.sun;
     shadow.autoUpdate = level >= 2;
     shadow.intensity = level >= 2 ? 1 : 0;
+    this.picture.setQuality(level);
     this.resize();
   }
 
@@ -217,8 +259,10 @@ export class SceneView {
     for (const boss of this.bosses.values()) boss.react?.(events);
     if (!this.showing) this.places.get(w.land.place)?.react?.(events, this.spells);
     this.strikes.react(events, w);
+    if (!this.showing) this.life.react(events);
     for (const e of events) {
-      if (e.type === 'player-hit' && e.who === me) this.trauma = 1;
+      if (e.type === 'player-hit' && e.who === me) { this.trauma = 0.85; this.follow.jolt(1, Math.random() < 0.5 ? -1 : 1); }
+      if (e.type === 'dodge' && e.who === me) this.follow.dash();
       if (e.type === 'slam' || (e.type === 'blocked' && e.who === me)) this.trauma = Math.max(this.trauma, 0.5);
       if (e.type === 'enrage') this.trauma = 1;
       if (e.type === 'breath' || e.type === 'roots' || e.type === 'breach') this.trauma = Math.max(this.trauma, 0.7);
@@ -229,6 +273,7 @@ export class SceneView {
         this.wobble = Math.max(this.wobble, e.weapon ? 0.5 : 1);
         this.hitColor = e.kind === 'rock' ? 0xffffff : colorOf(e.kind as SpellKind); // it flashes in the colour of what hit it
       }
+      if (e.type === 'release' && e.who === me) this.follow.cast();
       if (e.type === 'release') this.wizards.get(e.who as number)?.swing(colorOf(e.kind as SpellKind));
       if (e.type === 'strike') {
         this.wizards.get(e.who as number)?.strike(e.kind as StrikeKind, e.slot as number);
@@ -239,8 +284,16 @@ export class SceneView {
 
   draw(w: World, aim: number, pitch: number, dt: number): void {
     this.clock += dt;
-    const { showing } = this;
+    const { showing } = this, here = showing ? 'stage' : w.land.place;
+    this.renderer.info.reset();
+    if (this.seen !== here) {
+      this.picture.spread(showing ? 0 : w.player.x, showing ? 0 : w.player.z);
+      this.seen = here;
+    }
+    this.warm(w.land.place);
     this.drawPlace(w, dt);
+    if (!showing) this.life.enter(w);
+    const { grade } = this.placeView(w.land.place).air;
     if (this.stage.root.visible !== !!showing) {
       this.stage.root.visible = !!showing;
       this.fight.visible = !showing;
@@ -250,7 +303,7 @@ export class SceneView {
     if (showing) {
       this.stage.draw(showing, this.camera, { width: this.canvas.clientWidth, height: this.canvas.clientHeight }, dt, this.clock);
       this.look(0, 0);
-      this.renderer.render(this.scene, this.camera);
+      this.picture.draw(this.scene, this.camera, grade, dt, !this.shake || this.calm.matches);
       return;
     }
     this.drawWizards(w, dt);
@@ -258,11 +311,12 @@ export class SceneView {
     this.drawRocks(w);
     this.spells.draw(w, dt);
     this.strikes.draw(w, dt);
+    this.life.draw(w, w.paused ? 0 : dt);
     this.moveCamera(w, aim, pitch, dt);
     this.look(w.player.x, w.player.z);
     this.seeThrough(w, dt);
     this.prepare();
-    this.renderer.render(this.scene, this.camera);
+    this.picture.draw(this.scene, this.camera, grade, dt, !this.shake || this.calm.matches);
     this.keep();
   }
 
@@ -279,6 +333,7 @@ export class SceneView {
     for (const view of this.bosses.values()) this.ready(view);
   }
   private compile(things: THREE.Object3D) {
+    this.picture.use();
     this.renderer.compile(things, this.camera, this.scene);
     this.keep();
   }
@@ -302,15 +357,18 @@ export class SceneView {
     shared.who.value.set(x, 1.15, z).applyMatrix4(this.camera.matrixWorldInverse);
   }
 
-  private moveCamera({ player: p }: World, aim: number, pitch: number, dt: number) {
+  private moveCamera({ player: p, land }: World, aim: number, pitch: number, dt: number) {
+    const { follow } = this;
+    follow.step({ x: p.x, z: p.z, up: heightAt(land, p), aim }, dt, this.shake * (this.calm.matches ? 0 : 1));
     this.trauma = Math.max(0, this.trauma - dt * 2.2);
     const jolt = this.trauma ** 2 * 0.25 * this.shake, t = this.clock * 38;
     this.camera.position.set(
-      p.x - Math.sin(aim) * CAMERA_BACK + Math.cos(aim) * CAMERA_RIGHT + Math.sin(t) * jolt,
-      Math.max(0.6, CAMERA_UP - pitch * 4) + Math.sin(t * 1.3) * jolt,
-      p.z + Math.cos(aim) * CAMERA_BACK + Math.sin(aim) * CAMERA_RIGHT + Math.cos(t * 0.9) * jolt,
+      follow.x - Math.sin(aim) * CAMERA_BACK + Math.cos(aim) * CAMERA_RIGHT + Math.sin(t) * jolt,
+      follow.up + Math.max(0.6, CAMERA_UP - pitch * 4) + Math.sin(t * 1.3) * jolt,
+      follow.z + Math.cos(aim) * CAMERA_BACK + Math.sin(aim) * CAMERA_RIGHT + Math.cos(t * 0.9) * jolt,
     );
-    this.camera.rotation.set(pitch - 0.14, -aim + CAMERA_TURN, 0, 'YXZ');
+    this.camera.rotation.set(pitch - 0.14, -aim + CAMERA_TURN, follow.roll, 'YXZ');
+    if (Math.abs(this.camera.fov - FOV - follow.wide) > 0.01) { this.camera.fov = FOV + follow.wide; this.camera.updateProjectionMatrix(); }
   }
 
   /** Fades a boss that has got between the camera and the wizard, and brings it back once it is out of the way. */
@@ -351,7 +409,7 @@ export class SceneView {
         this.fight.add(look.root);
       }
       look.draw(p, dt, this.clock, {
-        team: w.players.length > 1, rival: w.duel !== null && p.side !== w.player.side, shadow: w.duel !== null && !w.online && p !== w.player, hidden: w.effects.some(e => e.kind === 'runestorm' && e.by === p.id), time: w.time,
+        team: w.players.length > 1, rival: w.duel !== null && p.side !== w.player.side, shadow: w.duel !== null && !w.online && p !== w.player, motion: this.calm.matches ? 0 : Math.min(1, this.shake), hidden: w.effects.some(e => e.kind === 'runestorm' && e.by === p.id), time: w.time,
         elements: loadout(p.kit)?.build.elements, out: w.strikes.filter(s => s.kind === 'moon' && s.by === p.id && s.age >= 0).map(s => s.slot),
       });
       const was = this.lifts.get(p.id) ?? 0, lift = was + (heightAt(w.land, p) - was) * ease(16, dt);
