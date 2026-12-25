@@ -30,7 +30,7 @@ async function serve() {
     query = db.ask;
     // Tests treat one of the four characters as if it belonged to an admin, and need a super admin to begin with.
     if (process.env.ACCOUNTS_SPECIAL) SPECIAL.add(process.env.ACCOUNTS_SPECIAL);
-    if (process.env.ACCOUNTS_FRESH) extra.set('/test/super', async who => { await makeSuper(db, who); });
+    if (process.env.ACCOUNTS_FRESH) extra.set('/test/super', async who => { await db.ask(`update accounts set role = 'admin' where role = 'super'`); await makeSuper(db, who); });
   }
   const app = createApp({ query, secret: address ?? 'only on this computer' });
   createServer(async (q, a) => {
@@ -52,7 +52,7 @@ async function setUp() {
     if (what === 'migrate') { const ran = await migrate(db); console.log(ran.length ? `Done in ${WHERE}: ${ran.join(', ')}.` : `Up to date: ${WHERE}.`); }
     else if (what === 'super' && name) {
       const who = await makeSuper(db, name);
-      console.log(who ? `${who} is now the super admin in ${WHERE}.` : `Nobody is called ${name} in ${WHERE}. Make the account in the game first.`);
+      console.log(who?.code ? `${who.name} is the super admin in ${WHERE} already. If you can’t sign in, choose “Forgot password” in the game and use this code, once, until this time tomorrow: ${who.code}` : who ? `${who.name} is now the super admin in ${WHERE}.` : `Nobody is called ${name} in ${WHERE}. Make the account in the game first.`);
       if (!who) process.exitCode = 1;
     } else { console.log('Use: npm run accounts, npm run accounts:migrate, or npm run accounts:super -- Name'); process.exitCode = 1; }
   } finally { await db.close(); }

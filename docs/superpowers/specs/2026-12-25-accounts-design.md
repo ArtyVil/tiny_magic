@@ -33,12 +33,12 @@ Not part of it: email, Google sign-in, fight results, a leaderboard, the special
 
 | | Player | Admin | Super admin |
 |---|---|---|---|
-| Play, keep progress, change or delete the own account | ✓ | ✓ | ✓ (deleting needs the command line) |
+| Play, keep progress, change or delete the own account | ✓ | ✓ | ✓ (but not delete it) |
 | Find players, block, sign out, give a reset code, delete, appoint as admin | | players only | everyone but themselves |
 | Notice, totals, log | | ✓ | ✓ |
 | Take admin rights away, give out special characters and change them | | | ✓ |
 
-The website can’t make a super admin. A command on the user’s computer does, and an index in the database allows only one. Everyone else sees that account as an ordinary admin: an ordinary admin who tries to change *any* admin gets the same refusal, what only the super admin did is left out of the log they see, and the addresses only the super admin may use answer “not found”.
+The website can’t make a super admin. A command on the user’s computer does, once. The role never goes to another account, and an index in the database allows only one. Everyone else sees that account as an ordinary admin: an ordinary admin who tries to change *any* admin gets the same refusal, what only the super admin did is left out of the log they see, and the addresses only the super admin may use answer “not found”.
 
 ### Rights and the terminal
 

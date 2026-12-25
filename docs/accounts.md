@@ -56,7 +56,9 @@ Do these in order. It takes about ten minutes.
 
 3. Reload the game. Your account page now has **Admin page**.
 
-This is the only way to become the super admin, and there is only ever one. Running it with another name hands the role over, and the one before becomes an ordinary admin. The super admin's account can't be deleted in the game: hand the role over first, then delete it on the account page.
+This is the only way to become the super admin, and it works once. After that the role can't go to any other account, neither in the game nor with this command, and the account can't be deleted, blocked or changed by any admin.
+
+**If you lose both your password and your recovery code,** run the same command with your own name again. It then gives you a code for **Forgot password** that works once, for a day.
 
 ## Who may do what
 

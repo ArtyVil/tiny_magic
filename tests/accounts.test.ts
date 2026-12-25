@@ -42,7 +42,8 @@ async function admin(name?: string) {
 }
 async function superAdmin() {
   const p = await player();
-  expect(await makeSuper(db, p.name.toUpperCase())).toBe(p.name);
+  await db.ask(`update accounts set role = 'admin' where role = 'super'`); // only the tests can do this
+  expect(await makeSuper(db, p.name.toUpperCase())).toEqual({ name: p.name });
   return p;
 }
 const roleOf = async (id: string) => (await db.ask('select role from accounts where id = $1', [id]))[0]?.role;
@@ -299,14 +300,18 @@ test('nobody but the super admin can change rights, and no admin can hand on mor
   expect((await s.ask('GET', '/admin/about')).log.map((l: any) => l.what)).toContain('deny delete, log');
 });
 
-test('there is one super admin, who can’t be made or removed through the game', async () => {
-  const first = await superAdmin(), second = await superAdmin();
+test('there is one super admin, who can’t be made or removed through the game, and nobody ever follows them', async () => {
+  const first = await admin(), second = await superAdmin();
+  await expect(makeSuper(db, first.name)).rejects.toThrow('nobody else can become one');
   expect([await roleOf(first.id), await roleOf(second.id)]).toEqual(['admin', 'super']);
   await expect(db.ask(`update accounts set role = 'super' where id = $1`, [first.id])).rejects.toThrow(/one_super/);
   for (const what of ['delete', 'dismiss', 'block']) expect((await second.ask('POST', '/admin/players', { id: second.id, what })).status).toBe(403);
   expect((await second.ask('POST', '/leave', { now: GOOD })).status).toBe(403);
   expect((await second.ask('POST', '/admin/players', { id: first.id, what: 'delete' })).status).toBe(200);
   expect(await makeSuper(db, 'nobody-here')).toBeNull();
+  // Without the password and the recovery code, the command still lets the same account back in.
+  const { code } = (await makeSuper(db, second.name))!, back = await browser().ask('POST', '/recover', { name: second.name, code, password: 'a new and better one' });
+  expect(back.account.can).toContain('admins');
 });
 
 test('a notice is posted, shown to everyone and taken down', async () => {

@@ -29,7 +29,7 @@ async function person(name: string, role?: 'admin' | 'super') {
     return answer;
   }) as typeof fetch);
   expect(await account.signUp(name, 'moss and lanterns')).toHaveProperty('code');
-  if (role === 'super') await makeSuper(db, name);
+  if (role === 'super') { await db.ask(`update accounts set role = 'admin' where role = 'super'`); await makeSuper(db, name); }
   if (role === 'admin') await db.ask(`update accounts set role = 'admin' where name = $1`, [name]);
   await account.refresh();
   const terminal = new Terminal(account);

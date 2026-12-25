@@ -203,7 +203,7 @@ export function createApp({ query, secret, cost = COST }: Options): (request: Re
       return { code };
     }],
     'POST /leave': ['player', async c => {
-      if (c.me.role === 'super') throw new No(403, 'This account can only be deleted with the command line. The steps are in docs/accounts.md.');
+      if (c.me.role === 'super') throw new No(403, 'This account runs the game, so it can’t be deleted.');
       await proveIt(c);
       await query('delete from accounts where id = $1', [c.me.id]);
       setCookie(c, '', 0);
