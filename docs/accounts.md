@@ -34,7 +34,7 @@ Do these in order. It takes about ten minutes.
    npm run accounts:migrate
    ```
 
-   It should say `Done in the database at ep-….neon.tech: 001_accounts.sql.` If it names the folder `.accounts` instead, it didn't find the address.
+   It should say `Done in the database at ep-….neon.tech:` and the names of the files. If it names the folder `.accounts` instead, it didn't find the address.
 5. **Give the address to Vercel.** Open the game's project on Vercel, then **Settings**, **Environment Variables**. Add the name `DATABASE_URL` with the same address as its value, for **Production** only, and mark it as sensitive.
 6. **Publish the game.** Vercel uses the new value only from the next deployment.
 7. **Check it.** Open `https://tiny-magic-ashen.vercel.app/api/notice`. It should show `{"text":""}`.
@@ -63,14 +63,42 @@ This is the only way to become the super admin, and there is only ever one. Runn
 | | Player | Admin | Super admin |
 |---|---|---|---|
 | Play, keep progress, change the own password | ✓ | ✓ | ✓ |
-| Block, sign out, delete or appoint players, and give them a reset code | | ✓ | ✓ |
-| Do the same to admins, and take their rights away | | | ✓ |
-| Post a notice, see totals and the log | | ✓ | ✓ |
+| Block, sign out, delete or appoint players, and give them a reset code | | what they are allowed | ✓ |
+| Do the same to admins, take their admin rights away, and decide what each admin may do | | | ✓ |
+| Post a notice, see totals and the log | | what they are allowed | ✓ |
 | Give special characters to admins and change their powers | | | ✓ |
 
 The server checks this for every request, whatever the page shows. The game never tells anyone but the super admin that the role exists, and other admins see that account as one of theirs. The code and this page are public on GitHub, though, so anyone who reads them can learn that there is such a role. They can't learn who has it.
 
 **A player forgot their password and lost their code:** open **Admin page**, find them, and choose **Make a reset code**. It works once, for a day. Make sure first that you are talking to the right person.
+
+## The terminal
+
+**Admin page** has a **Terminal** tab, where everything can be typed. The server checks each command just as it checks the buttons. Type `help` to see the commands you may use. The up and down keys bring back what you typed.
+
+What each admin may do is six rights. An admin whom the super admin appoints starts with all of them, and one whom another admin appoints gets at most what that admin has.
+
+| Right | What it allows |
+|---|---|
+| `block` | Block players, let them back in and sign them out |
+| `reset` | Make reset codes |
+| `delete` | Delete players. Only the super admin can delete another admin |
+| `appoint` | Make players admins |
+| `notice` | Post notices and take them down |
+| `log` | See the totals and the log |
+
+Only the super admin has these commands. For everyone else the terminal says that there is no such command:
+
+| Command | What it does |
+|---|---|
+| `deny Bob delete log` | Takes these rights from Bob, at once |
+| `allow Bob delete`, `allow Bob all` | Gives them back |
+| `rights Bob`, `admins` | Shows what Bob, or every admin, may do |
+| `dismiss Bob` | Makes Bob a player again |
+| `characters`, `give wick Bob`, `take wick` | Shows the special characters, gives one to an admin and takes it back |
+| `tune wick health 1.5` | Changes how strong a special character is |
+
+Everyone else's commands depend on their rights: `players`, `admins`, `show`, `rights`, `block`, `unblock`, `signout`, `reset`, `delete`, `appoint`, `notice`, `post`, `unpost`, `totals`, `log` and `clear`. `delete` asks for the name again before it does anything.
 
 ## Special characters
 
@@ -110,10 +138,12 @@ The changed spells you found, your character and elements, your best lantern run
 |---|---|
 | `api/index.ts` | The one function on Vercel, which answers everything under `/api` |
 | `accounts/app.ts` | Every address, and who may use it |
-| `accounts/migrations/` | The tables. To change them, add a file `002_….sql`, never edit an old one, and run `npm run accounts:migrate` before you publish |
+| `accounts/migrations/` | The tables. To change them, add a file with the next number, such as `003_….sql`, never edit an old one, and run `npm run accounts:migrate` before you publish |
 | `src/online/account.ts` | Signing in and saving, on the game's side |
 | `src/ui/account-menu.ts`, `src/ui/admin-menu.ts` | The pages |
+| `src/ui/terminal.ts` | What can be typed in the terminal |
+| `src/online/rights.ts` | The rights an admin can have. A new one also needs a migration that gives it to the admins there are |
 | `src/ui/full-screen.ts` | Full screen |
-| `tests/accounts.test.ts`, `tests/account.test.ts`, `tests/e2e/accounts.spec.ts`, `tests/e2e/full-screen.spec.ts` | The tests. They use a real Postgres in memory, never Neon |
+| `tests/accounts.test.ts`, `tests/account.test.ts`, `tests/terminal.test.ts`, `tests/e2e/accounts.spec.ts`, `tests/e2e/full-screen.spec.ts` | The tests. They use a real Postgres in memory, never Neon |
 
 Files in `accounts/` and `api/` have to end their imports in `.js`, or Vercel can't find them.

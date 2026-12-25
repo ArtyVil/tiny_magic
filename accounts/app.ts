@@ -1,4 +1,5 @@
 import { SPECIAL, readTuning } from '../src/game/specials.js';
+import { RIGHT_IDS, type Right } from '../src/online/rights.js';
 import type { Query, Row } from './db.js';
 import { COST, checkPassword, hash, hashPassword, keyedHash, newCode, newToken, tidyCode } from './secrets.js';
 
@@ -7,13 +8,13 @@ const SESSION = 90 * DAY, RENEW = DAY, PASS = 2 * MINUTE, RESET = DAY;
 const LONGEST_BODY = 10_000, LONGEST_NOTICE = 200, PAGE = 50, LOG_LINES = 100;
 const NAME = /^[A-Za-z0-9_-]{3,14}$/, SHORTEST = 8, LONGEST = 200;
 const RESERVED = /^(admin|administrator|moderator|mod|system|tiny-?_?magic)$/i;
-const ADMINS_ONLY = 'Admins can’t change other admins.', WRONG = 'That name and password don’t belong together.', NOT_FOUND = 'There is nothing here.';
+const ADMINS_ONLY = 'Admins can’t change other admins.', NO_RIGHT = 'Your admin rights don’t include that.', WRONG = 'That name and password don’t belong together.', NOT_FOUND = 'There is nothing here.';
 
 /** An answer other than yes. The text is shown to the player. */
 class No extends Error { constructor(readonly status: number, text: string, readonly wait?: number) { super(text); } }
 
 type Role = 'player' | 'admin' | 'super';
-interface Me { id: string; name: string; role: Role; token: string; renewed: boolean }
+interface Me { id: string; name: string; role: Role; rights: Right[]; token: string; renewed: boolean }
 interface Call { request: Request; url: URL; body: Row; me: Me; address: string; secure: boolean; headers: Headers }
 type Route = [needs: 'nobody' | Role, run: (c: Call) => Promise<unknown>];
 
@@ -80,42 +81,47 @@ export function createApp({ query, secret, cost = COST }: Options): (request: Re
     const cookies = (request.headers.get('cookie') ?? '').split(/;\s*/), start = `${cookieName(secure)}=`, token = cookies.find(k => k.startsWith(start))?.slice(start.length);
     if (!token) return null;
     const kept = hash(token), row = await one(
-      `select a.id, a.name, a.role, s.until < now() + make_interval(secs => $2) as old from sessions s join accounts a on a.id = s.account where s.token = $1 and s.until > now() and not a.blocked`, [kept, SESSION - RENEW]);
+      `select a.id, a.name, a.role, a.rights, s.until < now() + make_interval(secs => $2) as old from sessions s join accounts a on a.id = s.account where s.token = $1 and s.until > now() and not a.blocked`, [kept, SESSION - RENEW]);
     if (!row) return null;
     if (row.old) await query(`with a as (update accounts set seen = now() where id = $3) update sessions set until = now() + make_interval(secs => $2) where token = $1`, [kept, SESSION, row.id]);
-    return { id: row.id, name: row.name, role: row.role, token, renewed: row.old };
+    return { id: row.id, name: row.name, role: row.role, rights: rightsOf(row as Me), token, renewed: row.old };
   }
 
+  const rightsOf = ({ role, rights }: Pick<Me, 'role' | 'rights'>): Right[] => (role === 'super' ? RIGHT_IDS : role === 'admin' ? RIGHT_IDS.filter(r => rights.includes(r)) : []);
+  const need = (c: Call, ...any: Right[]) => { if (!any.some(r => c.me.rights.includes(r))) throw new No(403, NO_RIGHT); };
+
   /** What a player gets to know about their own account. Nothing here says that there is more than one kind of admin. */
-  async function about({ id, name, role }: Pick<Me, 'id' | 'name' | 'role'>) {
+  async function about({ id, name, role, rights }: Pick<Me, 'id' | 'name' | 'role' | 'rights'>) {
     const [save, specials] = await Promise.all([
       one('select found, run, build, settings from saves where account = $1', [id]),
       role === 'player' ? [] : query('select character, tuning from specials where account = $1', [id]),
     ]);
-    return { id, name, admin: role !== 'player', can: role === 'super' ? ['admins', 'characters'] : [], specials: specials.map(s => ({ character: s.character, tuning: readTuning(s.tuning) })), save: save ?? null };
+    return { id, name, admin: role !== 'player', can: [...rightsOf({ role, rights }), ...(role === 'super' ? ['admins', 'characters'] : [])], specials: specials.map(s => ({ character: s.character, tuning: readTuning(s.tuning) })), save: save ?? null };
   }
 
   // --- What admins do ---
 
   /** Who acts, and on whom they may. It is part of every statement below, so the rule and the change can't come apart. */
-  const BY = `with me as (select id, name, role from accounts where id = $2 and role <> 'player' and not blocked)`;
+  const by = (right: Right) => `with me as (select id, name, role, rights from accounts where id = $2 and role <> 'player' and not blocked and (role = 'super' or '${right}' = any(rights)))`;
   const MAY = `a.id = $1 and a.id <> me.id and (a.role = 'player' or me.role = 'super')`;
-  const ACTIONS: Record<string, { sql: string; code?: boolean; hidden?: string }> = {
-    block: { sql: `update accounts a set blocked = true from me where ${MAY} returning a.id, a.name, a.role` },
-    unblock: { sql: `update accounts a set blocked = false from me where ${MAY} returning a.id, a.name, a.role` },
-    'sign out': { sql: `update accounts a set seen = a.seen from me where ${MAY} returning a.id, a.name, a.role` },
-    'reset code': { sql: `update accounts a set reset = $4, reset_until = now() + make_interval(secs => ${RESET}) from me where ${MAY} returning a.id, a.name, a.role`, code: true },
-    delete: { sql: `delete from accounts a using me where ${MAY} returning a.id, a.name, a.role` },
-    appoint: { sql: `update accounts a set role = 'admin' from me where ${MAY} and a.role = 'player' and not a.blocked returning a.id, a.name, a.role`, hidden: 'false' },
-    dismiss: { sql: `update accounts a set role = 'player' from me where ${MAY} and a.role = 'admin' and me.role = 'super' returning a.id, a.name, a.role`, hidden: 'true' },
+  const ACTIONS: Record<string, { right: Right; sql: string; code?: boolean; hidden?: string }> = {
+    block: { right: 'block', sql: `update accounts a set blocked = true from me where ${MAY} returning a.id, a.name, a.role` },
+    unblock: { right: 'block', sql: `update accounts a set blocked = false from me where ${MAY} returning a.id, a.name, a.role` },
+    'sign out': { right: 'block', sql: `update accounts a set seen = a.seen from me where ${MAY} returning a.id, a.name, a.role` },
+    'reset code': { right: 'reset', sql: `update accounts a set reset = $4, reset_until = now() + make_interval(secs => ${RESET}) from me where ${MAY} returning a.id, a.name, a.role`, code: true },
+    delete: { right: 'delete', sql: `delete from accounts a using me where ${MAY} returning a.id, a.name, a.role` },
+    // Nobody can hand on more than they have, or an admin could get a right back through a second account.
+    appoint: { right: 'appoint', sql: `update accounts a set role = 'admin', rights = case when me.role = 'super' then '{${RIGHT_IDS}}' else me.rights end from me where ${MAY} and a.role = 'player' and not a.blocked returning a.id, a.name, a.role`, hidden: 'false' },
+    dismiss: { right: 'appoint', sql: `update accounts a set role = 'player' from me where ${MAY} and a.role = 'admin' and me.role = 'super' returning a.id, a.name, a.role`, hidden: 'true' },
   };
   async function change(me: Me, whom: string, what: string) {
     const action = Object.hasOwn(ACTIONS, what) ? ACTIONS[what] : null;
     if (!action) throw new No(400, 'Admins can’t do that.');
     if (whom === me.id) throw new No(403, 'This is your own account. Change it on your account page.');
+    if (!me.rights.includes(action.right)) throw new No(403, NO_RIGHT);
     const code = action.code ? newCode() : null;
     const done = await one(
-      `${BY}, done as (${action.sql}),
+      `${by(action.right)}, done as (${action.sql}),
        gone as (delete from sessions where $3 in ('block', 'sign out') and account in (select id from done)),
        freed as (update specials set account = null where $3 = 'dismiss' and account in (select id from done)),
        noted as (insert into log (admin, what, whom, hidden) select me.name, $3, done.name, ${action.hidden ?? `done.role <> 'player'`} from done, me)
@@ -139,7 +145,7 @@ export function createApp({ query, secret, cost = COST }: Options): (request: Re
     'POST /join': ['nobody', async c => {
       const name = newName(c.body.name), password = newPassword(c.body.password, name), code = newCode();
       await count(`join ${c.address}`, 10, HOUR);
-      const made = await one('insert into accounts (name, password, recovery) values ($1, $2, $3) on conflict do nothing returning id, name, role', [name, await hashPassword(password, cost), hash(code)]);
+      const made = await one('insert into accounts (name, password, recovery) values ($1, $2, $3) on conflict do nothing returning id, name, role, rights', [name, await hashPassword(password, cost), hash(code)]);
       if (!made) throw new No(409, 'Someone already has that name. Choose another.');
       await begin(c, made.id);
       return { account: await about(made as Me), code };
@@ -147,7 +153,7 @@ export function createApp({ query, secret, cost = COST }: Options): (request: Re
     'POST /in': ['nobody', async c => {
       const name = text(c.body.name, 'name').trim(), password = text(c.body.password, 'password').slice(0, LONGEST);
       await countGuess(name, c.address);
-      const found = await one('select id, name, role, password, blocked from accounts where name_key = lower($1)', [name]);
+      const found = await one('select id, name, role, rights, password, blocked from accounts where name_key = lower($1)', [name]);
       if (!await checkPassword(password, found?.password, cost)) throw new No(401, WRONG);
       if (found!.blocked) throw new No(403, 'An admin has blocked this account. You can still play without it.');
       await forgive(name, c.address);
@@ -161,7 +167,7 @@ export function createApp({ query, secret, cost = COST }: Options): (request: Re
       await countGuess(name, c.address);
       const found = await one(
         `with done as (update accounts set password = $3, recovery = $4, reset = null, reset_until = null, seen = now()
-           where name_key = lower($1) and not blocked and (recovery = $2 or (reset = $2 and reset_until > now())) returning id, name, role),
+           where name_key = lower($1) and not blocked and (recovery = $2 or (reset = $2 and reset_until > now())) returning id, name, role, rights),
          gone as (delete from sessions where account in (select id from done)) select * from done`, [name, given, await hashPassword(password, cost), hash(code)]);
       if (!found) throw new No(401, 'That name and code don’t belong together, or the code has been used.');
       await forgive(name, c.address);
@@ -222,11 +228,13 @@ export function createApp({ query, secret, cost = COST }: Options): (request: Re
 
     'GET /admin/players': ['admin', async c => {
       const find = (c.url.searchParams.get('find') ?? '').toLowerCase().slice(0, 14).replace(/[\\%_]/g, '\\$&'), after = (c.url.searchParams.get('after') ?? '').toLowerCase().slice(0, 14);
-      const rows = await query(`select id, name, role, blocked, created, seen from accounts where name_key like $1 and name_key > $2 order by name_key limit ${PAGE + 1}`, [`%${find}%`, after]);
-      return { players: rows.slice(0, PAGE).map(({ role, ...p }) => ({ ...p, admin: role !== 'player', you: p.id === c.me.id })), more: rows.length > PAGE };
+      const name = c.url.searchParams.get('name')?.toLowerCase().slice(0, 14) ?? null, admins = c.url.searchParams.has('admins');
+      const rows = await query(`select id, name, role, rights, blocked, created, seen from accounts where name_key like $1 and name_key > $2 and ($3::text is null or name_key = $3) and (not $4 or role <> 'player') order by name_key limit ${PAGE + 1}`, [`%${find}%`, after, name, admins]);
+      return { players: rows.slice(0, PAGE).map(({ role, rights, ...p }) => ({ ...p, admin: role !== 'player', you: p.id === c.me.id, ...(c.me.role === 'super' && { rights: rightsOf({ role, rights }) }) })), more: rows.length > PAGE };
     }],
     'POST /admin/players': ['admin', async c => change(c.me, id(c.body.id), text(c.body.what, 'action'))],
     'PUT /admin/notice': ['admin', async c => {
+      need(c, 'notice');
       const now = text(c.body.text, 'text').replace(/\s+/g, ' ').trim();
       if (now.length > LONGEST_NOTICE) throw new No(400, `A notice can have ${LONGEST_NOTICE} characters at most.`);
       await query(
@@ -235,14 +243,28 @@ export function createApp({ query, secret, cost = COST }: Options): (request: Re
       return { text: now };
     }],
     'GET /admin/about': ['admin', async c => {
-      const [totals, log, notice] = await Promise.all([
-        one(`select count(*)::int as players, count(*) filter (where seen > now() - interval '7 days')::int as week, count(*) filter (where created > now() - interval '7 days')::int as new, count(*) filter (where blocked)::int as blocked, count(*) filter (where role <> 'player')::int as admins from accounts`),
-        query(`select at, admin, what, whom from log where not hidden or $1 order by id desc limit ${LOG_LINES}`, [c.me.role === 'super']),
+      need(c, 'notice', 'log');
+      const sees = c.me.rights.includes('log'), [totals, log, notice] = await Promise.all([
+        sees && one(`select count(*)::int as players, count(*) filter (where seen > now() - interval '7 days')::int as week, count(*) filter (where created > now() - interval '7 days')::int as new, count(*) filter (where blocked)::int as blocked, count(*) filter (where role <> 'player')::int as admins from accounts`),
+        sees && query(`select at, admin, what, whom from log where not hidden or $1 order by id desc limit ${LOG_LINES}`, [c.me.role === 'super']),
         one('select text from notice'),
       ]);
-      return { totals, log, notice: notice?.text ?? '' };
+      return { ...(sees && { totals, log }), notice: notice?.text ?? '' };
     }],
 
+    'PUT /admin/rights': ['super', async c => {
+      const list = (v: unknown) => { if (!Array.isArray(v) || !v.every(r => RIGHT_IDS.includes(r))) throw new No(400, 'There is no such right.'); return RIGHT_IDS.filter(r => v.includes(r)); };
+      const whom = id(c.body.id), allow = list(c.body.allow ?? []), deny = list(c.body.deny ?? []);
+      if (whom === c.me.id) throw new No(403, 'You have every right already.');
+      if (!allow.length && !deny.length) throw new No(400, 'Say which right.');
+      const done = await one(
+        `with me as (select name from accounts where id = $2 and role = 'super'),
+         done as (update accounts a set rights = array(select r from unnest($3::text[]) r where (r = any(a.rights) or r = any($4::text[])) and r <> all($5::text[])) from me where a.id = $1 and a.role = 'admin' returning a.name, a.rights),
+         noted as (insert into log (admin, what, whom, hidden) select me.name, $6, done.name, true from done, me)
+         select name, rights from done`, [whom, c.me.id, RIGHT_IDS, allow, deny, [allow.length && `allow ${allow.join(', ')}`, deny.length && `deny ${deny.join(', ')}`].filter(Boolean).join('; ')]);
+      if (!done) throw new No(409, 'Only admins have rights. Make them an admin first.');
+      return done;
+    }],
     'GET /admin/characters': ['super', async () => {
       const [kept, admins] = await Promise.all([query('select character, account, tuning from specials'), query(`select id, name from accounts where role <> 'player' order by name_key`)]);
       return { admins, characters: [...SPECIAL].map(character => { const row = kept.find(k => k.character === character); return { character, account: row?.account ?? null, tuning: readTuning(row?.tuning) }; }) };

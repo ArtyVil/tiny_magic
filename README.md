@@ -138,7 +138,7 @@ You can play everything without an account. With one (**Sign in** on the title s
 
 You get a recovery code when you make the account. Write it down: it is the way back in if you forget the password. If you lose both, an admin can give you a new code.
 
-**Admins** play like everyone else, and also have an admin page. There they can find players, block them, sign them out, give them a reset code, delete them or make them an admin, post a notice on the title screen, and see totals and a log of what admins did. An admin can also have a character of their own that nobody else can play.
+**Admins** play like everyone else, and also have an admin page. There they can find players, block them, sign them out, give them a reset code, delete them or make them an admin, post a notice on the title screen, and see totals and a log of what admins did. Not every admin has every one of these rights. Everything can also be typed in the page's **Terminal**: type `help` there to begin. An admin can also have a character of their own that nobody else can play.
 
 Setting it up, making the first admin and how it is kept safe is in [docs/accounts.md](docs/accounts.md).
 

@@ -58,7 +58,8 @@ export class Account {
     await Promise.all([this.refresh(), this.ask('GET', '/notice').then(a => { if (a.ok && typeof a.data.text === 'string') { this.notice = a.data.text; this.onChange(); } })]);
   }
 
-  private async refresh(): Promise<void> {
+  /** Asks who is signed in and what they may do. */
+  async refresh(): Promise<void> {
     const { ok, status, data } = await this.ask('GET', '/me');
     this.on = status !== 0 ? ok || status >= 500 && status !== 501 : this.kept !== null;
     if (ok && data.account) this.enter(data.account);

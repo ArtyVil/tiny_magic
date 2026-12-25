@@ -15,7 +15,10 @@ test('accounts', async ({ page }) => {
   await page.getByRole('button', { name: `${name}’s account` }).click(); await shot('own');
   await page.getByRole('button', { name: 'Admin page' }).click(); await page.getByTestId('players').getByRole('listitem').first().waitFor(); await shot('players');
   for (const tab of ['Notice', 'Totals and log', 'Characters']) { await page.getByRole('tab', { name: tab }).click(); await page.waitForTimeout(400); await shot(tab.toLowerCase().replaceAll(' ', '-')); }
-  await page.setViewportSize({ width: 390, height: 844 }); await shot('phone-characters');
+  await page.getByRole('tab', { name: 'Terminal' }).click();
+  for (const line of ['admins', 'rights', 'totals', 'deny Bob delete']) { await page.getByLabel('Command', { exact: true }).fill(line); await page.keyboard.press('Enter'); await page.waitForTimeout(500); }
+  await shot('terminal'); await page.setViewportSize({ width: 390, height: 844 }); await shot('phone-terminal'); await page.getByRole('tab', { name: 'Characters' }).click(); await page.waitForTimeout(400);
+  await shot('phone-characters');
   await page.getByRole('tab', { name: 'Players' }).click(); await page.waitForTimeout(400); await shot('phone-players');
   await page.reload(); await page.waitForFunction(() => (window as W).__tiny.account.live); await page.waitForTimeout(500); await shot('phone-title');
   await page.getByRole('button', { name: 'Settings' }).click(); await shot('phone-settings');

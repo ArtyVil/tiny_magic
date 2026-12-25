@@ -54,7 +54,7 @@ export function dropStore(account: string, storage = browserStorage()): void { t
 /** Whose progress this browser plays with, so that it is there before the network answers and without it. */
 export interface Kept {
   id: string; name: string; admin: boolean;
-  /** What only some admins may do. */
+  /** What this admin may do. */
   can: string[];
   /** The characters that only this admin can play. */
   specials: { character: string; tuning: Tuning }[];

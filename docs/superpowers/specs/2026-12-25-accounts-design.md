@@ -40,6 +40,10 @@ Not part of it: email, Google sign-in, fight results, a leaderboard, the special
 
 The website can’t make a super admin. A command on the user’s computer does, and an index in the database allows only one. Everyone else sees that account as an ordinary admin: an ordinary admin who tries to change *any* admin gets the same refusal, what only the super admin did is left out of the log they see, and the addresses only the super admin may use answer “not found”.
 
+### Rights and the terminal
+
+Asked for later: a terminal in the game, where the super admin switches each right of each admin on or off, and admins only use their own. The rights are a list in the table `accounts`, and each action checks its right inside its own SQL statement. An admin who appoints another hands on their own rights at most, or a right that was taken away could come back through a second account. The terminal (`src/ui/terminal.ts`) only turns words into the same requests as the pages. To an ordinary admin, a command of the super admin is one that doesn't exist.
+
 ### Special characters
 
 `SPECIAL` in `src/game/specials.ts` names them, and is empty until the first is made. The table `specials` says whose each is and how it is tuned (health, speed, strength, mana, mana returned; from half to double). To play one with friends, the game asks the API for a pass that works once, for two minutes. The match server trades the pass for the character and its numbers, and turns away anyone without a good one. Alone, the browser runs the whole game, so there the lock can only be a menu.

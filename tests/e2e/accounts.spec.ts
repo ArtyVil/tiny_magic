@@ -153,16 +153,24 @@ test('the super admin appoints an admin, who runs the game without seeing that r
   await wick.getByLabel('Health').fill('1.5');
   await wick.getByRole('button', { name: 'Save Wick' }).click();
   await expect(panel.getByRole('status').first()).toHaveText('Wick is saved.');
+  const type = async (line: string) => { await panel.getByLabel('Command', { exact: true }).fill(line); await panel.getByLabel('Command', { exact: true }).press('Enter'); };
+  await panel.getByRole('tab', { name: 'Terminal' }).click();
+  await expect(panel.getByLabel('Command', { exact: true })).toBeFocused();
+  await type(`deny ${helper.name} delete`);
+  await expect(panel.getByTestId('terminal')).toContainText(`${helper.name} may now: block, reset, appoint, notice, log.`);
+  await panel.getByLabel('Command', { exact: true }).press('ArrowUp');
+  await expect(panel.getByLabel('Command', { exact: true })).toHaveValue(`deny ${helper.name} delete`);
 
   await helper.page.addInitScript(() => localStorage.setItem('tiny-magic-special', 'wick'));
   await helper.page.reload();
   panel = await admin(helper);
-  await expect(panel.getByRole('tab')).toHaveText(['Players', 'Notice', 'Totals and log']);
+  await expect(panel.getByRole('tab')).toHaveText(['Players', 'Notice', 'Totals and log', 'Terminal']);
   await panel.getByLabel('Find a player').fill(boss.name);
   await expect(panel.getByTestId('players').getByRole('listitem')).toHaveCount(1);
   await expect(panel.getByTestId('players')).toContainText('Admin. Last here');
   await expect(panel.getByTestId('players').getByRole('button')).toHaveCount(0); // admins can't change admins
   await pick(panel, victim.name);
+  await expect(panel.getByRole('button', { name: 'Delete account' })).toHaveCount(0); // that right was taken away
   await panel.getByRole('button', { name: 'Make a reset code' }).click();
   await expect(panel.getByTestId('reset-code')).toHaveText(/^[A-Z2-9-]{19}$/);
   await panel.getByRole('button', { name: 'Block', exact: true }).click();
@@ -174,6 +182,15 @@ test('the super admin appoints an admin, who runs the game without seeing that r
   await panel.getByRole('tab', { name: 'Totals and log' }).click();
   await expect(panel.getByTestId('log')).toContainText(`${helper.name} blocked ${victim.name}.`);
   await expect(panel.getByTestId('log')).not.toContainText('Wick');
+  await panel.getByRole('tab', { name: 'Terminal' }).click();
+  await type('allow me all');
+  await expect(panel.getByTestId('terminal')).toContainText('There is no command “allow”.');
+  await type('signout <img src=x onerror=alert(1)>');
+  await expect(panel.getByTestId('terminal')).toContainText('Nobody is called <img.');
+  await type(`show ${victim.name}`);
+  await expect(panel.getByTestId('terminal')).toContainText(`${victim.name}: player, blocked`);
+  await type('help');
+  await expect(panel.getByTestId('terminal')).toContainText('unpost');
   expect((await panel.innerText()).toLowerCase()).not.toContain('super');
 
   // The helper's own character is there for them, and for nobody else.
@@ -209,7 +226,7 @@ for (const large of [false, true])
     const panel = dialog(page, 'Admin page');
     await expect(panel.getByRole('listitem').first()).toBeVisible();
     await fits('Admin page');
-    for (const tab of ['Notice', 'Totals and log', 'Characters']) {
+    for (const tab of ['Notice', 'Totals and log', 'Characters', 'Terminal']) {
       await panel.getByRole('tab', { name: tab }).click();
       await expect(panel.locator('.book-body > *').first()).toBeVisible();
       await fits('Admin page');

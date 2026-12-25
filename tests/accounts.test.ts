@@ -4,6 +4,7 @@ import { createApp, noAccounts } from '../accounts/app';
 import { makeSuper, migrate, type Setup } from '../accounts/migrate';
 import { checkPassword, hashPassword, newCode, tidyCode } from '../accounts/secrets';
 import { SPECIAL } from '../src/game/specials';
+import { RIGHT_IDS } from '../src/online/rights';
 
 let pg: PGlite, db: Setup, app: (r: Request) => Promise<Response>;
 beforeAll(async () => {
@@ -245,7 +246,7 @@ test('an admin can’t touch other admins, and can’t tell the super admin from
   }
   expect(seen[0]).toBe(seen[1]);
   expect((await a.ask('GET', '/admin/characters')).text).toBe((await a.ask('GET', '/admin/nothing')).text);
-  expect((await a.ask('GET', '/me')).account.can).toEqual([]);
+  expect((await a.ask('GET', '/me')).account.can).toEqual(RIGHT_IDS);
 
   await s.ask('POST', '/admin/players', { id: b.id, what: 'dismiss' });
   await s.ask('PUT', '/admin/notice', { text: 'Hello' });
@@ -255,6 +256,47 @@ test('an admin can’t touch other admins, and can’t tell the super admin from
   expect(JSON.stringify([theirs, await a.ask('GET', '/admin/players')])).not.toMatch(/super|dismiss/);
   expect(own.log.map((l: any) => l.what)).toContain('dismiss');
   expect(theirs.log[0]).toMatchObject({ admin: s.name, what: 'post notice' });
+});
+
+test('the super admin decides what each admin may do, and the server holds them to it at once', async () => {
+  const s = await superAdmin(), a = await admin(), p = await player(), set = (body: unknown, by = s) => by.ask('PUT', '/admin/rights', body);
+  const needs: [string, string, string, unknown?][] = [
+    ...(['block', 'unblock', 'sign out'].map(what => ['block', 'POST', '/admin/players', { id: p.id, what }]) as [string, string, string, unknown][]),
+    ['reset', 'POST', '/admin/players', { id: p.id, what: 'reset code' }], ['notice', 'PUT', '/admin/notice', { text: '' }], ['log', 'GET', '/admin/about'],
+    ['appoint', 'POST', '/admin/players', { id: p.id, what: 'appoint' }], ['delete', 'POST', '/admin/players', { id: p.id, what: 'delete' }],
+  ];
+  expect((await set({ id: a.id, deny: RIGHT_IDS })).rights).toEqual([]);
+  expect((await a.ask('GET', '/me')).account).toMatchObject({ admin: true, can: [] });
+  for (const [, ...call] of needs) expect(await a.ask(...call), String(call)).toMatchObject({ status: 403, text: 'Your admin rights don’t include that.' });
+  expect(await roleOf(p.id)).toBe('player');
+  for (const [right, ...call] of needs) { // each right opens its own door, and only that one
+    expect((await set({ id: a.id, allow: [right], deny: RIGHT_IDS.filter(r => r !== right) })).rights).toEqual([right]);
+    if (call[2] && (call[2] as any).what === 'delete') await db.ask(`update accounts set role = 'player' where id = $1`, [p.id]);
+    for (const [other, ...no] of needs) if (other !== right && !(right === 'notice' && other === 'log')) expect((await a.ask(...no)).status, `${right}: ${no}`).toBe(403);
+    expect((await a.ask(...call)).status, String(call)).toBe(200);
+  }
+  await set({ id: a.id, allow: ['notice'], deny: ['log'] });
+  expect(Object.keys(await a.ask('GET', '/admin/about')).sort()).toEqual(['headers', 'notice', 'set', 'status']); // no totals and no log with it
+});
+
+test('nobody but the super admin can change rights, and no admin can hand on more than they have', async () => {
+  const s = await superAdmin(), a = await admin(), b = await admin(), p = await player(), nothing = await a.ask('PUT', '/admin/nothing', {});
+  await s.ask('PUT', '/admin/rights', { id: a.id, deny: ['delete', 'log'] });
+  for (const id of [a.id, b.id, p.id, s.id]) expect(await a.ask('PUT', '/admin/rights', { id, allow: ['delete'] })).toMatchObject({ status: 404, text: nothing.text });
+  expect((await p.ask('PUT', '/admin/rights', { id: p.id, allow: ['delete'] })).status).toBe(404);
+  expect((await browser().ask('PUT', '/admin/rights', { id: a.id, allow: ['delete'] })).status).toBe(401);
+  await a.ask('POST', '/admin/players', { id: p.id, what: 'appoint' });
+  expect((await p.ask('GET', '/me')).account.can).toEqual(['block', 'reset', 'appoint', 'notice']);
+  await s.ask('POST', '/admin/players', { id: p.id, what: 'dismiss' });
+  await s.ask('POST', '/admin/players', { id: p.id, what: 'appoint' });
+  expect((await p.ask('GET', '/me')).account.can).toEqual(RIGHT_IDS);
+
+  expect((await s.ask('PUT', '/admin/rights', { id: s.id, deny: ['log'] })).status).toBe(403);
+  expect((await s.ask('PUT', '/admin/rights', { id: (await player()).id, allow: ['log'] })).status).toBe(409);
+  for (const bad of [{ allow: ['super'] }, { allow: 'log' }, { allow: ['characters'] }, {}]) expect((await s.ask('PUT', '/admin/rights', { id: a.id, ...bad })).status, JSON.stringify(bad)).toBe(400);
+  expect((await s.ask('GET', `/admin/players?name=${a.name}`)).players[0].rights).toEqual(['block', 'reset', 'appoint', 'notice']);
+  expect(JSON.stringify([await b.ask('GET', '/admin/players?admins'), await b.ask('GET', '/admin/about')])).not.toMatch(/rights|allow|deny/); // other admins don't hear of it
+  expect((await s.ask('GET', '/admin/about')).log.map((l: any) => l.what)).toContain('deny delete, log');
 });
 
 test('there is one super admin, who can’t be made or removed through the game', async () => {
