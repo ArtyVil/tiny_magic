@@ -5,15 +5,18 @@ import { nextToCast } from './casting/waiting';
 import { scoreRune } from './casting/rune';
 import { Controls } from './controls';
 import { TouchPad, isTouchDevice, mode } from './ui/touch';
+import { CHARACTERS } from './game/characters';
 import type { BossId } from './game/elements';
-import { NEUTRAL, kitOf, loadout } from './game/loadout';
+import { LanternRun } from './game/lanterns';
+import { KITS, NEUTRAL, buildOf, kitOf, loadout } from './game/loadout';
+import { Shadow } from './game/shadow';
 import type { StrikeKind } from './game/weapons';
-import { cast, createWorld, refusal, setKit, step, type CastResult, type GameEvent, type Input, type Refused, type World } from './game/world';
+import { cast, createDuel, createWorld, refusal, setKit, step, type CastResult, type GameEvent, type Input, type Refused, type World } from './game/world';
 import { Match, type Trouble } from './online/match';
 import { SPELLS, wordsFor, type CastId, type Castable, type MixId, type SpellKind } from './spells';
 import { playSound, setQuiet, setVolume, startSound, type SoundName } from './ui/sound';
 import { Hud } from './ui/hud';
-import { Screens } from './ui/screens';
+import { Screens, type ShadowChoice } from './ui/screens';
 import { loadPlace, loadStore, saveName, savePlace, saveStore, type Settings } from './ui/store';
 import { VoiceStatus } from './ui/voice-status';
 import { QualityControl, type Quality } from './view/quality';
@@ -59,6 +62,10 @@ const game = {
   asked: null as Extract<CastScore, { kind: 'judged' }> | null,
   /** Free retries in a row, with friends. */
   retries: 0,
+  /** Who plays the other wizard in a duel alone, and which one was chosen. */
+  shadow: null as Shadow | null,
+  chosen: { skill: 'fair', character: null } as ShadowChoice,
+  run: new LanternRun(),
 };
 game.world.paused = true;
 
@@ -67,7 +74,7 @@ const screens = new Screens({
   practise: () => begin('practice', game.world.golem?.boss),
   fight: () => begin('fight', game.world.golem?.boss),
   quit: () => backToTitle(),
-  status: () => { const w = game.world, g = w.golem!; return { boss: g.boss, practice: g.dummy, bossHp: g.hp, bossMax: g.maxHp, hp: w.player.hp, maxHp: w.player.maxHp, seconds: w.time }; },
+  status: () => { const w = game.world, g = w.golem!; return { boss: g.boss, practice: g.dummy, rival: w.duel && (w.players.find(p => p.id === g.rival)?.name ?? null), bossHp: g.hp, bossMax: g.maxHp, hp: w.player.hp, maxHp: w.player.maxHp, seconds: w.time }; },
   choose: build => {
     saved.build = build;
     saveStore(saved);
@@ -76,6 +83,8 @@ const screens = new Screens({
   practiseBoss: boss => begin('practice', boss),
   fightBoss: boss => begin('fight', boss),
   chooseBoss: boss => game.match?.setBoss(boss),
+  chooseDuel: format => game.match?.setDuel(format),
+  duel: beginDuel,
   resume: () => void resume(),
   allowMicrophone: () => listener.prepare(),
   change: settings => { applySettings(settings); saveStore(saved); },
@@ -116,16 +125,26 @@ function begin(phase: 'practice' | 'fight', boss: BossId = 'golem') {
   void resume();
 }
 
+/** A duel against a wizard that the game plays, with elements of its own. */
+function beginDuel(choice: ShadowChoice = game.chosen) {
+  const any = buildOf(Math.floor(Math.random() * KITS)), character = choice.character ?? any.character;
+  const world = createDuel([{ id: 1, slot: 0, name: 'You', kit: kit() }, { id: 2, slot: 1, name: plain ? 'The shadow' : `${CHARACTERS[character].name}’s shadow`, kit: plain ? NEUTRAL : kitOf({ ...any, character }) }], 0, false);
+  fresh(world);
+  Object.assign(game, { chosen: choice, shadow: new Shadow(choice.skill, Math.random) });
+  void resume();
+}
+
 /** Puts everything on this computer at the start of a world. */
 function fresh(world: World, match: Match | null = null) {
-  Object.assign(game, { world, match, waiting: null, asked: null, over: 0, isNew: [], retries: 0 });
+  Object.assign(game, { world, match, waiting: null, asked: null, over: 0, isNew: [], retries: 0, shadow: null, run: new LanternRun() });
   world.paused = !match;
   const old = hud;
   hud = new Hud(match !== null);
   hud.flashes = saved.settings.flashes;
   hud.project = (x, y, z) => { const s = view.project(x, y, z); return s.seen ? [s.x, s.y] : null; };
   old.root.replaceWith(hud.root);
-  controls.aim = controls.pitch = 0;
+  controls.aim = world.player?.aim ?? 0;
+  controls.pitch = 0;
 }
 
 async function join(name: string, code: string | null, key?: string): Promise<string | null> {
@@ -138,6 +157,7 @@ async function join(name: string, code: string | null, key?: string): Promise<st
   history.replaceState(null, '', location.pathname + location.search); // the link has done its job
   fresh(match.world, match);
   match.onCast = castAnswered;
+  match.onStart = aim => { controls.aim = aim; controls.pitch = 0; };
   match.onOver = result => {
     const { isNew } = game;
     game.isNew = [];
@@ -149,14 +169,14 @@ async function join(name: string, code: string | null, key?: string): Promise<st
 }
 
 /** What the lobby menu shows. */
-const lobby = ({ code, world, ready, starting, boss }: Match) => ({ code, link: `${location.origin}${location.pathname}#${code}`, players: world.players, me: world.me, ready, starting, boss });
+const lobby = ({ code, world, ready, starting, boss, duel }: Match) => ({ code, link: `${location.origin}${location.pathname}#${code}`, players: world.players, me: world.me, ready, starting, boss, duel });
 
 /** The menu that suits where the team is: the lobby, or a fight that goes on. */
 function teamMenu() {
   const { match } = game;
   if (!match) return;
   match.setReady(false); // nobody starts a fight inside a menu
-  if (match.world.phase === 'fight') screens.menu(); else screens.lobby(lobby(match));
+  if (match.world.phase === 'fight') screens.menu(match.world.duel !== null); else screens.lobby(lobby(match));
 }
 
 function leave() {
@@ -303,6 +323,7 @@ const SOUND_OF: Record<string, SoundName> = {
   warn: 'warn', slam: 'slam', throw: 'dodge', charge: 'warn', dodge: 'dodge', 'player-hit': 'hit', blocked: 'blocked', deflected: 'blocked',
   interrupted: 'thud', explode: 'explode', breath: 'breath', enrage: 'roar', bolt: 'storm', cracked: 'thud', marked: 'warn', frozen: 'frost', expired: 'fizzle', won: 'win', lost: 'lose', down: 'lose', revived: 'work', popped: 'bubble', reborn: 'phoenix', shattered: 'frost', grown: 'nature',
   roots: 'roots', breach: 'breach', planted: 'planted', trampled: 'trampled', tide: 'tide', tidefrozen: 'glacier',
+  toppled: 'slam', chipped: 'thud', boiled: 'steam', doused: 'fizzle', grounded: 'zap', drank: 'bubble', woken: 'lantern', filled: 'bubble', drill: 'tap', closing: 'firewhirl', jolted: 'thud',
   zap: 'zap', attuned: 'attuned', aligned: 'aligned', parried: 'blocked', warded: 'blocked',
 };
 /** Things that friends hear too. The rest is only for the wizard it happens to. */
@@ -320,9 +341,25 @@ function playEvents(events: GameEvent[]) {
     if (e.type === 'merge') discover(e.kind as MixId);
     if (e.type === 'warn' && world.golem && world.golem.boss !== 'golem') playSound('roar');
     else if (e.type === 'release' || e.type === 'combo') playSound(e.kind as SoundName);
-    else if (e.type === 'golem-hit' && !e.steady) playSound(e.weapon ? 'tap' : 'thud');
+    else if ((e.type === 'golem-hit' && !e.steady) || e.type === 'struck') playSound(e.weapon ? 'tap' : 'thud');
+    else if (e.type === 'settled') playSound(world.phase === 'won' ? 'win' : 'lose');
     else if (e.type === 'strike') playSound(e.kind as StrikeKind);
     else if (SOUND_OF[e.type]) playSound(SOUND_OF[e.type]);
+  }
+}
+
+/** The run past the lamps at the edge of the practice area. It is only ever this player's own. */
+function runLanterns(w: World) {
+  const { run } = game, what = run.step(w.player, w.time);
+  view.lamps = i => run.lit(i);
+  if (!what) return;
+  playSound(what === 'done' ? 'aligned' : what === 'over' ? 'fizzle' : 'lantern');
+  if (what === 'started') hud.note('Lantern run', 'Reach the other five lamps as fast as you can.');
+  else if (what === 'over') hud.note('The lanterns burn low', 'Touch any lamp to start again.');
+  else if (what === 'done') {
+    const best = saved.run === null || run.took < saved.run, time = `${run.took.toFixed(1)} seconds`;
+    hud.note(`All six in ${time}`, best ? (saved.run === null ? 'That is your first time to beat.' : `Your best yet. It was ${saved.run.toFixed(1)}.`) : `Your best is ${saved.run!.toFixed(1)}.`);
+    if (best) { saved.run = run.took; saveStore(saved); }
   }
 }
 
@@ -333,13 +370,14 @@ function frame(now: number) {
   if (!w.paused) {
     if (saved.settings.quality === 'auto') setQuality(quality.sample(now - last));
     judgeWaiting();
-    const input = controls.active ? controls.read() : { ...STILL, aim: controls.aim }, events = match ? match.frame(dt, input) : step(w, dt, input, game.random);
+    const input = controls.active ? controls.read() : { ...STILL, aim: controls.aim }, events = match ? match.frame(dt, input) : step(w, dt, input, game.random, game.shadow ? new Map([[2, game.shadow.play(w, w.players[1])]]) : undefined);
     setQuiet(input.chanting);
     playEvents(events);
     view.react(events, w.me, w);
     hud.react(events, w);
+    if (w.phase === 'practice') runLanterns(w);
     if (match && screens.open === 'lobby') screens.update(lobby(match));
-    if (!match && (w.phase === 'won' || w.phase === 'lost') && (game.over += dt) >= RESULT_DELAY) stopFor(() => screens.result(w, game.isNew));
+    if (!match && (w.phase === 'won' || w.phase === 'lost') && (game.over += dt) >= RESULT_DELAY) stopFor(() => screens.result({ phase: w.phase, time: w.time, stats: w.stats, golem: w.golem, winners: w.duel ? w.players.filter(p => p.side === w.duel!.winner).map(p => p.name) : undefined }, game.isNew));
   } else if (screens.open === 'title' || screens.open === 'friends') controls.aim = Math.sin(now / 9000) * 0.12 - 0.3;
   last = now;
   if (w.player.kit !== hears) { hears = w.player.kit; listener.listenFor(wordsFor(known())); }
@@ -349,7 +387,7 @@ function frame(now: number) {
   pad.root.hidden = !pad.enabled || screens.open !== null;
   voice.root.hidden = screens.open !== null && screens.open !== 'title' && screens.open !== 'pause' && screens.open !== 'lobby';
   view.draw(w, controls.aim, controls.pitch, dt);
-  hud.update(w, controls.strokeSoFar(), dt, game.waiting, match && { code: match.code, ready: match.ready, starting: match.starting, lost: match.lost, project: (x, y, z) => view.project(x, y, z) });
+  hud.update(w, controls.strokeSoFar(), dt, game.waiting, match && { code: match.code, ready: match.ready, starting: match.starting, lost: match.lost, project: (x, y, z) => view.project(x, y, z) }, game.run);
   requestAnimationFrame(frame);
 }
 
@@ -365,4 +403,4 @@ loadVoice();
 requestAnimationFrame(frame);
 
 if (import.meta.env.MODE === 'test')
-  Object.assign(window, { __tiny: { get world() { return game.world; }, get match() { return game.match; }, set random(fn: () => number) { game.random = fn; }, listener, controls, view, saved } });
+  Object.assign(window, { __tiny: { get world() { return game.world; }, get match() { return game.match; }, set random(fn: () => number) { game.random = fn; }, start(world: World) { fresh(world); world.paused = false; }, listener, controls, view, saved } });

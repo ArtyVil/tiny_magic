@@ -85,7 +85,7 @@ for (const id of CHARACTER_IDS)
     await page.evaluate(() => { const t = (window as W).__tiny; t.random = () => 0.1; t.controls.aim = 0; });
     await expect(page.getByTestId('lesson')).toHaveCount(7);
     for (const s of signaturesOf(id)) {
-      const before = await page.evaluate(() => { const t = (window as W).__tiny, p = t.world.player; p.mana = 75; p.castPause = 0; p.staff = []; return t.world.time; }) as number;
+      const before = await page.evaluate(() => { const t = (window as W).__tiny, p = t.world.player; p.mana = 75; p.castPause = 0; p.staff = []; t.world.effects = []; return t.world.time; }) as number; // a lantern of Wick’s that runs out would give mana back
       await drawRune(page, s.rune);
       await expect.poll(async () => (await world(page)).staff[0]?.kind).toBe(s.id);
       const now = await world(page);
@@ -109,7 +109,7 @@ test('a spell that is cooling down or costs too much says so, and costs nothing'
   await expect(said).toContainText('Still hour is ready');
   await drawRune(page, castOf('stillness').rune);
   await expect(said).toContainText(/Still hour isn’t ready for \d+ seconds/);
-  await page.evaluate(() => { (window as W).__tiny.world.player.mana = 3; });
+  await page.evaluate(() => Object.defineProperty((window as W).__tiny.world.player, 'mana', { get: () => 3, set: () => {}, enumerable: true })); // however long drawing takes
   await drawRune(page, castOf('water').rune);
   await expect(said).toContainText('Not enough mana for Surf');
   const w = await world(page);

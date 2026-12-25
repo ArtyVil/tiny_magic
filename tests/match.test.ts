@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Input } from '../src/game/world';
-import { createTeamWorld } from '../src/game/world';
+import { createDuel, createTeamWorld } from '../src/game/world';
 import { Match, type Socket } from '../src/online/match';
 import type { State, ToClient, ToServer } from '../src/online/messages';
 
@@ -212,4 +212,78 @@ test('what weapons send out glides between two messages, and a held button is to
   expect(told.length).toBeGreaterThan(15);
   expect(told.length).toBeLessThan(25);
   expect(told.every(s => s.t === 'move' && s.strike)).toBe(true);
+});
+
+/** A message from the server in the middle of a duel between Ada and Grace. */
+function duelState(at: number, change: (w: State['w']) => void = () => {}, over: Partial<State> = {}): State {
+  const { time, phase, players, effects, strikes, rocks, land, duel } = createDuel([{ id: 1, slot: 0, name: 'Ada' }, { id: 2, slot: 1, name: 'Grace' }], 0), w = structuredClone({ time, phase, players, golem: null, effects, strikes, rocks, land, duel });
+  change(w);
+  return { t: 'state', at, round: 2, ready: [], boss: 'golem', duel: 0, starting: null, w, events: [], ...over };
+}
+
+test('choosing a duel tells the server, and the choice comes back', async () => {
+  const m = await joined();
+  m.setDuel(2);
+  expect(latest().sent.at(-1)).toEqual({ t: 'duel', format: 2 });
+  expect(m.duel).toBeNull();
+  latest().hear(state(0.05, () => {}, { duel: 2 }));
+  expect(m.duel).toBe(2);
+});
+
+test('in a duel the rival stands where a boss would, and is followed as they glide', async () => {
+  const m = await joined(), starts: number[] = [];
+  m.onStart = aim => starts.push(aim);
+  latest().hear(duelState(1));
+  frames(m, 1);
+  expect(starts).toEqual([m.world.player.aim]);
+  expect(m.world).toMatchObject({ duel: { format: 0 }, land: { place: 'duel' }, golem: { rival: 2 } });
+  latest().hear(duelState(1.1, w => { w.players[1].x = 3; }));
+  frames(m, 12);
+  const rival = m.world.players[1];
+  expect(rival.x).toBeGreaterThan(2);
+  expect(rival.body).toMatchObject({ x: rival.x, z: rival.z });
+  expect(m.world.golem).toMatchObject({ x: rival.x, z: rival.z });
+  latest().hear(state(1.2, () => {}, { round: 3 }));
+  frames(m, 12);
+  expect(m.world.duel).toBeNull();
+  expect(m.world.golem!.rival).toBeUndefined();
+  expect(starts).toHaveLength(2);
+});
+
+test('a push moves your own wizard at once', async () => {
+  const m = await joined();
+  latest().hear(duelState(1));
+  frames(m, 1);
+  const { z } = m.world.player;
+  latest().hear(duelState(1.05, () => {}, { events: [{ type: 'shoved', who: 1, angle: 0, far: 3 }] }));
+  frames(m, 30);
+  expect(m.world.player.z).toBeCloseTo(z - 3, 0);
+  latest().hear(duelState(1.1, () => {}, { events: [{ type: 'shoved', who: 2, angle: 0, far: 3 }] }));
+  frames(m, 30);
+  expect(m.world.player.z).toBeCloseTo(z - 3, 0);
+});
+
+test('a duel that is over is won or lost for each wizard by their side', async () => {
+  const m = await joined();
+  latest().hear(duelState(1, w => { w.phase = 'won'; w.duel!.winner = 0; }));
+  frames(m, 20);
+  expect(m.world.phase).toBe('won');
+  latest().hear(duelState(1.4, w => { w.phase = 'won'; w.duel!.winner = 1; }));
+  frames(m, 20);
+  expect(m.world.phase).toBe('lost');
+});
+
+test.each([
+  ['on the second side', (w: State['w']) => { [w.players[0].side, w.players[1].side] = [1, 0]; }],
+  ['whose rival has left', (w: State['w']) => { w.players.pop(); }],
+])('someone %s gets back to the lobby from a duel at once, and the game goes on', async (_, change) => {
+  const m = await joined();
+  latest().hear(duelState(1, change));
+  frames(m, 6);
+  latest().hear(duelState(1.05, change));
+  frames(m, 3);
+  latest().hear(state(1.1, () => {}, { round: 3 }));
+  frames(m, 1);
+  expect(m.world).toMatchObject({ duel: null, phase: 'practice', land: { place: 'training' }, golem: { dummy: true } });
+  expect(() => frames(m, 30)).not.toThrow();
 });

@@ -43,7 +43,7 @@ test('wrong codes, full games and started fights are explained', async ({ browse
   await late.page.getByRole('button', { name: 'Join', exact: true }).click();
   await expect(late.page.getByText('already has four wizards')).toBeVisible();
   await startFight(pages);
-  expect((await world(pages[3])).golem.maxHp).toBe(1036);
+  expect((await world(pages[3])).golem.maxHp).toBe(1073);
   await late.page.getByRole('button', { name: 'Join', exact: true }).click();
   await expect(late.page.getByText('already started')).toBeVisible();
   expect(all.flatMap(c => c.problems)).toEqual([]);
@@ -123,7 +123,7 @@ test('after a reload the same place is taken back, and leaving tells the others'
   await b.getByRole('button', { name: 'Leave the game' }).click();
   await expect(b.getByRole('button', { name: 'Start practice' })).toBeVisible();
   await expect.poll(async () => (await world(a)).players.length).toBe(1);
-  expect((await world(a)).golem.maxHp).toBe(280);
+  expect((await world(a)).golem.maxHp).toBe(290);
   await b.getByRole('button', { name: 'Start practice' }).click();
   await expect.poll(async () => { const w = await world(b); return [w.online, w.paused]; }).toEqual([false, false]);
 });

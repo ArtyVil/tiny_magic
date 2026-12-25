@@ -2,6 +2,7 @@ import { ahead, angleTo, distance, evading, hitPlayer, hurtGolem, standing, turn
 import { crack, emptyMechanics, stepMechanics, type Mark, type Sapling } from './mechanics';
 import { STEAM_RADIUS } from './effects';
 import { BOSSES, type Volley } from './bosses';
+import { aside, douse, sheltered, solidAt, solidsOf, topple, type Land } from './places';
 import type { BossId } from './elements';
 import { ARENA_RADIUS, keepInside, type Player, type World } from './world';
 
@@ -36,6 +37,8 @@ const DAMAGE = 20;
 const SLAM_FROM = 3.2, CLOSE = 5, APPROACH_SECONDS = 3, RECOVER_SECONDS = 0.4;
 export const ROCK_SPEED = 11;
 const ROCK_SECONDS = 3, CHARGE_SECONDS = 1.4, CHARGE_REACH = 2;
+/** How long a golem that has run into a column is stunned, and how long its skin stays cracked. */
+const TOPPLED_SECONDS = 1.2, TOPPLED_CRACKS = 4;
 const PLAYER_BODY = 0.5, STEAM_MISS_CHANCE = 0.6, MISS_ANGLE = 0.6;
 
 export type Attack = 'slam' | 'throw' | 'charge' | 'breath' | 'roots' | 'breach';
@@ -70,6 +73,8 @@ export interface Golem {
   misses: boolean;
   /** Wizards who have dodged through this charge. */
   passed: number[];
+  /** In a duel, the wizard this stands in for. */
+  rival?: number;
   /** The practice target: it never moves, attacks or falls. */
   dummy: boolean;
 }
@@ -89,8 +94,9 @@ export function createGolem(dummy: boolean, wizards = 1, boss: BossId = 'golem',
 
 export function stepGolem(w: World, dt: number, random: () => number): void {
   const g = w.golem;
-  if (!g) return;
+  if (!g || w.duel) return;
   if (!g.dummy && g.state !== 'held') act(w, g, dt, random);
+  if (g.dummy && w.land.place === 'training') drill(w, g, dt);
   stepMechanics(w, g, dt);
   stepRocks(w, dt);
   if (!w.online) keepApart(w.player, g); // online, each wizard's own computer does this
@@ -116,7 +122,7 @@ function act(w: World, g: Golem, dt: number, random: () => number) {
       break;
     case 'walk':
       if (g.next === 'slam' && far > SLAM_FROM && g.timer > 0 && !rooted(g.boss)) {
-        move(g, prof.walk * haste * g.speedScale * dt);
+        move(w.land, g, prof.walk * haste * g.speedScale * dt);
         break;
       }
       // Too far to slam after all this walking: throw or charge instead.
@@ -176,12 +182,13 @@ function strike(w: World, g: Golem, random: () => number) {
   w.events.push({ type: g.attack!, x: g.x, z: g.z });
   const hurt = BOSSES[g.boss].fight.hurt, reach = BOSSES[g.boss].fight.breath, volley = BOSSES[g.boss].fight.volley;
   if (g.attack === 'slam' && !g.misses) for (const q of w.players) if (distance(g, q) <= slamRadius(g.boss)) hitPlayer(w, hurt.slam, g, q);
+  if (g.attack === 'slam') douse(w, s => distance(g, s) <= slamRadius(g.boss));
   if (g.attack === 'roots' && !g.misses) for (const q of w.players) if (inLanes(g, q, PLAYER_BODY)) hitPlayer(w, hurt.charge, g, q);
   if (g.attack === 'breach' && !g.misses) for (const q of w.players) if (distance(ring, q) <= BREACH_RADIUS) hitPlayer(w, hurt.charge, g, q);
   if (g.attack === 'breath' && !g.misses) {
-    for (const q of w.players) {
-      if (distance(g, q) - PLAYER_BODY <= reach.range && turnBetween(angleTo(g, q), g.angle) <= reach.half) hitPlayer(w, hurt.breath, g, q);
-    }
+    const reaches = (q: { x: number; z: number }) => distance(g, q) - PLAYER_BODY <= reach.range && turnBetween(angleTo(g, q), g.angle) <= reach.half;
+    for (const q of w.players) if (reaches(q) && !(standing(q) && sheltered(w, q))) hitPlayer(w, hurt.breath, g, q);
+    douse(w, reaches);
   }
   if (g.attack === 'throw') {
     const from = ahead(g, g.angle, GOLEM_BODY), fan = g.enraged ? volley.enraged : volley.count;
@@ -204,7 +211,14 @@ export function inLanes(g: Golem, p: { x: number; z: number }, body: number): bo
 }
 
 function charge(w: World, g: Golem, dt: number) {
-  const atEdge = move(g, BOSSES[g.boss].fight.chargeSpeed * g.speedScale * dt);
+  const atEdge = move(w.land, g, BOSSES[g.boss].fight.chargeSpeed * g.speedScale * dt, true);
+  const column = solidsOf(w.land).find(s => !s.low && distance(g, s) <= s.r + GOLEM_BODY);
+  if (column) { // it brings the column down on its own head
+    topple(w, column.i, g.angle);
+    crack(w, TOPPLED_CRACKS);
+    Object.assign(g, { state: 'held', attack: null, next: null, passed: [], timer: TOPPLED_SECONDS });
+    return;
+  }
   for (const p of w.players) {
     if (g.misses || !standing(p) || g.passed.includes(p.id) || distance(g, p) > CHARGE_REACH) continue;
     if (evading(w, p)) g.passed.push(p.id);
@@ -218,10 +232,47 @@ function rest(g: Golem) {
   Object.assign(g, { state: 'rest', attack: null, next: null, spot: null, misses: false, passed: [], timer: BOSSES[g.boss].fight.rest });
 }
 
-/** Walks the way it faces. Returns true at the arena's edge. */
-function move(g: Golem, far: number): boolean {
-  Object.assign(g, ahead(g, g.angle, g.rootLeft > 0 ? 0 : far));
+/** Walks the way it faces, round anything solid unless it is charging. Returns true at the arena's edge. */
+function move(land: Land, g: Golem, far: number, charging = false): boolean {
+  if (g.rootLeft > 0) far = 0;
+  const to = ahead(g, g.angle, far);
+  if (!charging && aside(land, to, GOLEM_BODY)) {
+    const back = distance(g, to), side = Math.sin(angleTo(g, to) - g.angle) < 0 ? -1 : 1; // the way it is already turning
+    if (back < far) Object.assign(to, ahead(to, g.angle + (side * Math.PI) / 2, far - back));
+    aside(land, to, GOLEM_BODY);
+  }
+  Object.assign(g, to);
   return keepInside(g, GOLEM_BODY);
+}
+
+/** Where the practice target stands, and what it does there. */
+const HOME = { x: 0, z: -1 }, DRILL_SPEED = 4.6, SPAR_RESTS = 2.4, SPAR_HURTS = 8;
+/** The practice target stands still, moves about, or throws rocks at whoever is nearest. */
+function drill(w: World, g: Golem, dt: number): void {
+  const moving = w.land.drill === 'moving', to = moving ? { x: Math.sin(w.time * 0.55) * 7, z: -2 + Math.sin(w.time * 0.9) * 2.5 } : HOME;
+  if (moving && g.state !== 'walk') Object.assign(g, { state: 'walk', attack: null });
+  if (g.state === 'walk') { // until it is back home
+    Object.assign(g, ahead(g, angleTo(g, to), Math.min(distance(g, to), DRILL_SPEED * g.speedScale * (g.rootLeft > 0 ? 0 : 1) * dt)));
+    if (moving || distance(g, HOME) > 0.05) return;
+    Object.assign(g, { state: 'rest', timer: SPAR_RESTS });
+  }
+  if (w.land.drill !== 'sparring') {
+    if (g.attack) Object.assign(g, { state: 'rest', attack: null, timer: SPAR_RESTS });
+    return;
+  }
+  const p = w.players.filter(standing).sort((a, b) => distance(a, g) - distance(b, g))[0];
+  if (!p) return;
+  g.angle = angleTo(g, p);
+  if ((g.timer -= dt * g.speedScale) > 0) return;
+  if (g.state !== 'warn') {
+    Object.assign(g, { state: 'warn', attack: 'throw', timer: WARNING.throw });
+    w.events.push({ type: 'warn', attack: 'throw' });
+    return;
+  }
+  const from = ahead(g, g.angle, GOLEM_BODY);
+  w.rocks.push({ id: w.nextId++, x: from.x, z: from.z, dx: Math.sin(g.angle), dz: -Math.cos(g.angle), friendly: false, left: ROCK_SECONDS });
+  w.events.push({ type: 'throw', x: g.x, z: g.z });
+  Object.assign(g, { state: 'rest', attack: null, timer: SPAR_RESTS });
 }
 
 function stepRocks(w: World, dt: number) {
@@ -229,6 +280,7 @@ function stepRocks(w: World, dt: number) {
     rock.x += rock.dx * ROCK_SPEED * dt;
     rock.z += rock.dz * ROCK_SPEED * dt;
     rock.left -= dt;
+    if (solidAt(w.land, rock)) { w.events.push({ type: 'chipped', x: rock.x, z: rock.z }); return false; }
     if (rock.friendly) {
       if (w.golem && distance(rock, w.golem) <= GOLEM_BODY + 0.5) {
         crack(w); // a rock turned back splits the golem's stoneskin
@@ -238,7 +290,7 @@ function stepRocks(w: World, dt: number) {
     } else for (const p of w.players) {
       if (!standing(p) || rock.passed?.includes(p.id) || distance(rock, p) > PLAYER_BODY + 0.4) continue;
       const dodging = evading(w, p);
-      hitPlayer(w, w.golem ? BOSSES[w.golem.boss].fight.hurt.throw : DAMAGE, { x: rock.x - rock.dx * 3, z: rock.z - rock.dz * 3 }, p); // judged from where it came
+      hitPlayer(w, w.golem?.dummy ? SPAR_HURTS : w.golem ? BOSSES[w.golem.boss].fight.hurt.throw : DAMAGE, { x: rock.x - rock.dx * 3, z: rock.z - rock.dz * 3 }, p); // judged from where it came
       if (!dodging) return false;
       (rock.passed ??= []).push(p.id);
     }

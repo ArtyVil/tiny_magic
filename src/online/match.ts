@@ -1,5 +1,7 @@
-import { createTeamWorld, movePlayer, type GameEvent, type Input, type Player, type Stats, type World } from '../game/world';
+import { BODY, createTeamWorld, movePlayer, type GameEvent, type Input, type Player, type Stats, type World } from '../game/world';
+import { facing, shoved } from '../game/duel';
 import { keepApart } from '../game/golem';
+import { aside, layLand, placeOf } from '../game/places';
 import { nimble, swiftness } from '../game/combat';
 import { DASH_SECONDS } from '../game/signatures';
 import type { Build } from '../game/loadout';
@@ -18,7 +20,7 @@ export interface Socket {
   close(): void;
 }
 export type Trouble = Refusal | 'offline';
-export interface Result { phase: 'won' | 'lost'; time: number; stats: Stats; boss?: BossId }
+export interface Result { phase: 'won' | 'lost'; time: number; stats: Stats; boss?: BossId; /** After a duel, the names of those who won. */ winners?: string[] }
 
 const ANSWER_MS = 10_000, RETRY_MS = 1000, GIVE_UP_MS = 30_000, PING_MS = 2000, SEND_EVERY = 0.05;
 /** How far behind the server the others are shown, in seconds, so there is always a next place to glide to. */
@@ -37,11 +39,15 @@ export class Match {
   ready: number[] = [];
   /** Who the team will fight next. */
   boss: BossId = 'golem';
+  /** How they will fight each other instead, or null. */
+  duel: number | null = null;
   starting: number | null = null;
   /** The connection has dropped, and it is trying to get back. */
   lost = false;
   onCast: (result: CastResult) => void = () => {};
   onOver: (result: Result) => void = () => {};
+  /** Everyone has been put at the start of another arena, and this wizard looks this way. */
+  onStart: (aim: number) => void = () => {};
   /** The game is over for this computer. */
   onEnd: (why: Trouble) => void = () => {};
 
@@ -76,6 +82,7 @@ export class Match {
   setReady(on: boolean): void { this.send({ t: 'ready', on }); }
   setBuild(build: Build): void { this.who.build = build; this.send({ t: 'build', build }); }
   setBoss(boss: BossId): void { this.send({ t: 'boss', boss }); }
+  setDuel(format: number): void { this.send({ t: 'duel', format }); }
   cast(score: Extract<CastScore, { kind: 'judged' }>): void { this.send({ t: 'cast', score }); }
 
   leave(): void {
@@ -133,11 +140,13 @@ export class Match {
         const first = !this.states.length;
         for (const e of m.events) if (e.type === 'dash' && e.who === this.world.me && this.own) // not a moment later than it has to be
           this.own.dodge = { x: Math.sin(e.aim as number), z: -Math.cos(e.aim as number), left: DASH_SECONDS };
+        else if (e.type === 'shoved' && e.who === this.world.me && this.own) shoved(this.own, e.angle as number, e.far as number);
         if (first) this.shownAt = m.at - BEHIND;
         this.states.push(m);
         if (this.states.length > 40) this.states.shift(); // a hidden tab draws nothing, so nothing else clears these
         this.ready = m.ready;
         this.boss = m.boss ?? 'golem';
+        this.duel = m.duel ?? null;
         this.starting = m.starting;
         if (!first) break;
         this.show(m);
@@ -173,9 +182,9 @@ export class Match {
     socket?.close();
   }
 
-  /** Fills the world with everything between the two messages either side of now. */
+  /** Fills the world with everything between the two messages either side of now. A round that is over isn’t shown any longer, since your own wizard is already in the next. */
   private show(latest: State) {
-    const later = this.states.find(s => s.at > this.shownAt) ?? latest;
+    const later = this.states.find(s => s.at > this.shownAt && s.round === latest.round) ?? latest;
     const earlier = this.states[this.states.indexOf(later) - 1], joined = earlier?.round === later.round ? earlier : undefined;
     const t = joined ? Math.max(0, Math.min(1, (this.shownAt - joined.at) / (later.at - joined.at))) : 1;
     const glide = <T extends { id: number; x: number; z: number }>(now: T[], before: T[] = []): T[] => now.map(b => {
@@ -183,14 +192,15 @@ export class Match {
       return a ? { ...b, x: mix(a.x, b.x, t), z: mix(a.z, b.z, t) } : { ...b };
     });
     const ago = joined ? (later.at - joined.at) * (1 - t) : 0;
-    const { w } = later, was = joined?.w, g = w.golem!, old = was?.golem;
+    const { w } = later, was = joined?.w, g = w.golem, old = was?.golem, duel = w.duel ?? null;
     Object.assign(this.world, {
-      phase: w.phase, time: w.time,
+      phase: duel && w.phase === 'won' && duel.winner !== w.players.find(p => p.id === this.world.me)?.side ? 'lost' : w.phase, time: w.time, duel,
+      land: w.land ?? layLand(placeOf(w.phase === 'practice' ? 'practice' : 'fight', g!.boss), w.players.length),
       players: glide(w.players, was?.players).map((p, i) => { const a = was?.players[i]; return a?.id === p.id ? { ...p, aim: turn(a.aim, p.aim, t) } : p; }),
       effects: glide(w.effects, was?.effects).map(e => ({ ...e, age: Math.max(0, e.age - ago) })),
       strikes: glide(w.strikes, was?.strikes).map(s => ({ ...s, age: s.age - ago })),
       rocks: glide(w.rocks, was?.rocks),
-      golem: old ? { ...g, x: mix(old.x, g.x, t), z: mix(old.z, g.z, t), angle: turn(old.angle, g.angle, t), timer: old.state === g.state ? mix(old.timer, g.timer, t) : g.timer } : { ...g },
+      golem: !g ? null : old ? { ...g, x: mix(old.x, g.x, t), z: mix(old.z, g.z, t), angle: turn(old.angle, g.angle, t), timer: old.state === g.state ? mix(old.timer, g.timer, t) : g.timer } : { ...g },
     });
   }
 
@@ -201,19 +211,23 @@ export class Match {
     const { own } = this;
     if (!own || latest.round !== this.round || truth.down) {
       this.own = { ...truth, dodge: { ...truth.dodge, left: 0 }, dodgeWait: 0, aim: truth.down ? own?.aim ?? 0 : truth.aim };
+      if (latest.round !== this.round) this.onStart(truth.aim);
       this.round = latest.round;
     } else {
-      const { x, z, aim, dodge, dodgeWait } = own;
-      this.own = { ...truth, x, z, aim, dodge, dodgeWait };
+      const { x, z, aim, dodge, dodgeWait, shove } = own;
+      this.own = { ...truth, x, z, aim, dodge, dodgeWait, shove };
     }
     const me = this.own!;
     let dodge = false;
     if (input && !me.down && !this.lost) {
       dodge = movePlayer(me, dt, input, true, swiftness(world, me), nimble(world, me));
-      if (world.golem) keepApart(me, { ...world.golem }); // a copy, because the golem isn't ours to move
+      aside(world.land, me, BODY);
+      if (world.golem && !world.duel) keepApart(me, { ...world.golem }); // a copy, because the golem isn't ours to move
       this.tell(me, dt, input, dodge);
     } else if (input) me.aim = input.aim;
     world.players = world.players.some(p => p.id === me.id) ? world.players.map(p => (p.id === me.id ? me : p)) : [...world.players, me];
+    for (const p of world.players) if (p.body) p.body = { ...p.body, x: p.x, z: p.z, angle: p.aim };
+    facing(world);
     for (const e of world.effects) if (WORN.has(e.kind) && e.by === me.id) Object.assign(e, { x: me.x, z: me.z, angle: me.aim });
     return dodge;
   }

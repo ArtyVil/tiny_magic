@@ -2,6 +2,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { bossesMade, countLinks, links, drawRune, open, world, type W } from './game';
 import { friendsOf, host, join, me, walkTo } from './team';
 import { CHARACTERS } from '../../src/game/characters';
+import { PRACTICE_MENDS } from '../../src/game/places';
 import { WEAPONS } from '../../src/game/weapons';
 import { CHARACTER_IDS, castOf, type CastId, type CharacterId } from '../../src/spells';
 
@@ -13,8 +14,10 @@ const stand = (page: Page, steps: number) => page.evaluate(s => { const t = (win
 /** A button of the mouse, without moving the mouse first, which would turn the wizard. */
 const button = (page: Page, type: 'mousedown' | 'mouseup') => page.evaluate(t => { (window as W).__tiny.view.canvas.dispatchEvent(new MouseEvent(t, { bubbles: true, button: 0 })); }, type);
 const click = async (page: Page) => { await button(page, 'mousedown'); await button(page, 'mouseup'); };
+/** Until the weapon can attack again. A click much sooner than that is ignored. */
+const rested = (page: Page) => expect.poll(async () => { const w = await world(page); return w.time >= w.player.weapon.next; }, { intervals: [30] }).toBe(true);
 /** Clicks as a player would, until something has come of it. A shot gets the time to land, since one click more could already use up what it brought. */
-const clickUntil = (page: Page, done: () => Promise<boolean>) => expect(async () => { if (await done()) return; await click(page); await expect.poll(done, { timeout: 2700 }).toBe(true); }).toPass({ timeout: 20_000 });
+const clickUntil = (page: Page, done: () => Promise<boolean>) => expect(async () => { if (await done()) return; await rested(page); await click(page); await expect.poll(done, { timeout: 2700 }).toBe(true); }).toPass({ timeout: 20_000 });
 
 async function practiceAs(page: Page, id: CharacterId, far: number, more: W = {}) {
   await page.addInitScript(d => { if (!localStorage.getItem('tiny-magic')) localStorage.setItem('tiny-magic', d); }, JSON.stringify({ build: { character: id, elements: CHARACTERS[id].start }, ...more }));
@@ -77,9 +80,13 @@ test('Linden’s third swing is a ground slam that heals, and so is the one afte
   await page.evaluate(() => { (window as W).__tiny.world.player.hp = 50; });
   for (const n of [1, 2]) await clickUntil(page, async () => await steps(page) >= n);
   await expect(row(page)).toContainText('Next, a ground slam');
+  await rested(page);
+  const before = await world(page);
   await click(page);
-  await expect.poll(async () => (await me(page)).hp).toBeGreaterThan(50);
-  expect(await bossHealth(page)).toBeLessThan(full);
+  await expect.poll(async () => (await world(page)).strikes.some((s: W) => s.kind === 'pound' && s.stage), { intervals: [30] }).toBe(true);
+  const now = await world(page);
+  expect(now.player.hp - before.player.hp - (now.time - before.time) * PRACTICE_MENDS).toBeGreaterThan(1); // more than practice gives by itself
+  expect(now.golem.hp).toBeLessThan(full);
   await expect(row(page)).not.toContainText('ground slam');
   await hold(page, 'nature');
   await click(page);

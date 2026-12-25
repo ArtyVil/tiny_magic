@@ -26,7 +26,7 @@ export interface Boss {
 
 export const BOSSES: Record<BossId, Boss> = {
   golem: {
-    id: 'golem', name: 'Stone golem', health: 280, glow: 0xff6a3d,
+    id: 'golem', name: 'Stone golem', health: 290, glow: 0xff6a3d,
     mechanic: { name: 'Stoneskin', text: 'Its skin turns away 40% of every hit. Turn one of its rocks back at it with Wind to crack the skin: for 10 seconds it takes 25% extra damage. A Boulder cracks it for 5.' },
     story: 'A slow giant of rock. Fire and lightning hurt it and roots split it, but water and wind slide off it.',
     attacks: [['Slam', 'Dodge it, or hold a Shield. Lightning breaks it off.'], ['Rock throw', 'Wind turns the rock around. A Shield stops it.'], ['Charge', 'Frost or Thorn vines stop it. Dodge through it.']],

@@ -5,10 +5,10 @@ function storage(value?: string): Storage {
   const map = new Map(value === undefined ? [] : [['tiny-magic', value]]);
   return { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) } as unknown as Storage;
 }
-const empty = { settings: DEFAULTS, found: [], build: null };
+const empty = { settings: DEFAULTS, found: [], build: null, run: null };
 
 test('what is saved comes back', () => {
-  const s = storage(), data = { settings: { volume: 0.2, mouse: 1.5, shake: 0, flashes: false, quality: 2 as const, largeText: true, touch: 'on' as const }, found: ['steam' as const, 'hail' as const], build: null };
+  const s = storage(), data = { settings: { volume: 0.2, mouse: 1.5, shake: 0, flashes: false, quality: 2 as const, largeText: true, touch: 'on' as const }, found: ['steam' as const, 'hail' as const], build: null, run: 14.2 };
   saveStore(data, s);
   expect(loadStore(s)).toEqual(data);
 });
@@ -27,7 +27,7 @@ test('wrong values are replaced one by one, and the good ones are kept', () => {
     settings: { volume: 9, mouse: -3, shake: 'x', flashes: 'no', quality: 8, largeText: true },
     found: ['steam', 'nonsense', 'steam', 4, 'fire'],
   });
-  expect(loadStore(storage(text))).toEqual({ settings: { ...DEFAULTS, volume: 1, mouse: 0.2, largeText: true }, found: ['steam'], build: null });
+  expect(loadStore(storage(text))).toEqual({ settings: { ...DEFAULTS, volume: 1, mouse: 0.2, largeText: true }, found: ['steam'], build: null, run: null });
 });
 
 test('refused storage is the same as none', () => {
@@ -52,4 +52,8 @@ test('a build that can’t be is forgotten, and everything else stays', () => {
     s.setItem('tiny-magic', JSON.stringify({ settings: { volume: 0.25 }, build }));
     expect([loadStore(s).build, loadStore(s).settings.volume]).toEqual([null, 0.25]);
   }
+});
+
+test.each(['"9"', '-1', '0', '1e9', 'null'])('a best run of %s is no run', run => {
+  expect(loadStore(storage(`{"run":${run}}`)).run).toBeNull();
 });

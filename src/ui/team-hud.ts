@@ -40,12 +40,12 @@ export class TeamHud {
     const practising = w.phase === 'practice';
     this.lobby.hidden = !practising && !team.lost;
     set(this.lobby, team.lost ? 'Connection lost. Trying to get back…' : `Game ${team.code}. ${waitingFor(w.players, w.me, team)}`);
-    for (const p of w.players) if (p.id !== w.me) this.friend(p, team, practising);
+    for (const p of w.players) if (p.id !== w.me) this.friend(w, p, team, practising);
     for (const [id, { root, tag }] of this.rows) if (!w.players.some(p => p.id === id)) { root.remove(); tag.remove(); this.rows.delete(id); }
     this.showHelp(w);
   }
 
-  private friend(p: Player, team: Team, practising: boolean) {
+  private friend(w: World, p: Player, team: Team, practising: boolean) {
     let row = this.rows.get(p.id);
     if (!row) {
       const health = el('i'), about = el('small'), who = el('span'), dot = () => el('b', { class: 'dot', style: `background:${robeColor(p.slot)}` });
@@ -58,24 +58,26 @@ export class TeamHud {
     set(row.who, who ? `, ${who}` : '');
     const held = p.staff.map(s => nameOf(s.kind)).join(' and ');
     row.health.style.transform = `scaleX(${p.hp / p.maxHp})`;
-    set(row.about, p.away ? 'Connection lost' : p.down ? 'Down. Needs help' : practising ? (team.ready.includes(p.id) ? 'Ready' : 'Not ready') : held ? `Holds ${held}` : '');
+    const rival = !!w.duel && p.side !== w.player.side;
+    row.root.classList.toggle('rival', rival);
+    set(row.about, p.away ? 'Connection lost' : p.down ? (rival ? 'Down' : 'Down. Needs help') : rival ? 'Rival' : practising ? (team.ready.includes(p.id) ? 'Ready' : 'Not ready') : held ? `Holds ${held}` : '');
     row.root.classList.toggle('trouble', p.down || p.away);
     const at = team.project(p.x, p.down ? 1.1 : NAME_HEIGHT, p.z), { clientWidth: wide, clientHeight: high } = document.documentElement;
     let { x, y } = at;
-    if (p.down) { // always findable: kept at the edge when out of view
+    if (p.down && !rival) { // always findable: kept at the edge when out of view
       if (!at.seen) { x = wide - x; y = high; }
       x = Math.max(EDGE, Math.min(wide - EDGE, x));
       y = Math.max(EDGE * 2, Math.min(high - EDGE * 3, y));
     }
-    row.tag.hidden = !p.down && !at.seen;
+    row.tag.hidden = rival || (!p.down && !at.seen); // a rival's name comes with their health, which the rest of the screen shows
     row.tag.classList.toggle('trouble', p.down);
     row.tag.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
   }
 
   private showHelp(w: World) {
-    const me = w.player, friend = standing(me) ? w.players.find(p => p.down && distance(p, me) <= HELP_RANGE) : undefined;
+    const me = w.player, friend = standing(me) ? w.players.find(p => p.down && (!w.duel || p.side === me.side) && distance(p, me) <= HELP_RANGE) : undefined;
     const who = me.down ? me : friend;
-    this.help.hidden = !who || w.phase !== 'fight';
+    this.help.hidden = !who || w.phase !== 'fight' || (me.down && !!w.duel && !w.players.some(p => p !== me && p.side === me.side)); // alone in a duel, nobody comes
     if (!who) return;
     set(this.helpTitle, me.down ? 'You are down' : `Helping ${who.name} up`);
     set(this.helpText, me.down ? (me.help > 0 ? 'A friend is helping you up.' : 'A friend can stand beside you to help you up.') : 'Stay close.');

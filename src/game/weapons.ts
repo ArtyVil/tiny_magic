@@ -1,8 +1,10 @@
 import { elementsOf, type CharacterId, type ElementId, type SpellKind } from '../spells';
-import { slow, toGolem, inCone, inLine } from './effects';
+import { inWay, slow, toGolem, inCone, inLine } from './effects';
 import { ahead, angleTo, distance, heal, hurtGolem, standing, turnBetween, wearing } from './combat';
 import { loadout } from './loadout';
 import { crush } from './mechanics';
+import { solidAt } from './places';
+import { against, alliesOf, goesFor } from './duel';
 import type { Player, World } from './world';
 
 /**
@@ -86,13 +88,15 @@ export interface Strike {
   stage: number;
   /** Turns towards the boss by itself. */
   seeks: boolean;
+  /** In a duel, the rival it was sent at. */
+  on?: number;
 }
 
 const FLIES: Record<StrikeKind, number> = { bolt: BOLT_RANGE / BOLT_SPEED, beam: 0.45, echo: ECHO_RANGE / BOLT_SPEED, moon: 4, sweep: 0.36, pound: 0.7, flame: 2.6, spirit: 3 };
 
 function send(w: World, p: Player, kind: StrikeKind, slot: number, angle: number, more: Partial<Strike> = {}): void {
   const from = kind === 'sweep' || kind === 'pound' || kind === 'beam' ? p : ahead(p, angle, 0.6);
-  w.strikes.push({ id: w.nextId++, kind, by: p.id, x: from.x, z: from.z, angle, age: 0, life: FLIES[kind], power: 1 + STREAK_HONES * p.streak, slot, element: loadout(p.kit)!.build.elements[slot], stage: 0, seeks: false, ...more });
+  w.strikes.push({ id: w.nextId++, kind, by: p.id, x: from.x, z: from.z, angle, age: 0, life: FLIES[kind], power: 1 + STREAK_HONES * p.streak, slot, element: loadout(p.kit)!.build.elements[slot], stage: 0, seeks: false, ...(w.golem?.rival !== undefined && { on: w.golem.rival }), ...more });
 }
 
 /** Whether the boss is roughly where a wizard is aiming. */
@@ -195,6 +199,7 @@ function home(s: Strike, p: Player, speed: number, dt: number): boolean {
   return far <= 0.7;
 }
 
+const FLYING: ReadonlySet<StrikeKind> = new Set(['bolt', 'echo', 'moon', 'flame', 'spirit']);
 /** Moves everything that weapons have sent out. */
 export function stepStrikes(w: World, dt: number): void {
   if (!w.strikes.length) return;
@@ -202,7 +207,12 @@ export function stepStrikes(w: World, dt: number): void {
     const p = w.players.find(q => q.id === s.by), was = s.age;
     s.age += dt;
     if (!p) { s.age = s.life; continue; }
-    if (s.age >= 0) move(w, s, p, was, s.age - Math.max(0, was));
+    if (s.age < 0) continue;
+    against(w, w.duel && goesFor(w, s), () => move(w, s, p, was, s.age - Math.max(0, was)));
+    if (FLYING.has(s.kind) && !s.stage && s.age < s.life && (solidAt(w.land, s) || inWay(w, s))) { // a column or a wall
+      if (s.kind === 'moon') s.stage = 1; else s.age = s.life;
+      w.events.push({ type: 'chipped', x: s.x, z: s.z });
+    }
   }
   w.strikes = w.strikes.filter(s => s.age < s.life);
 }
@@ -251,7 +261,7 @@ function move(w: World, s: Strike, p: Player, was: number, dt: number) {
       crush(w, s, POUND_REACH);
       if (toGolem(w, s) > POUND_REACH) break;
       hits(w, s, POUND);
-      for (const q of w.players) if (distance(q, s) <= POUND_CARES) heal(q, POUND_HEALS);
+      for (const q of alliesOf(w, p.id)) if (distance(q, s) <= POUND_CARES) heal(q, POUND_HEALS);
       break;
     case 'flame': // it comes back with a soul
       if (s.stage) { if (home(s, p, SOUL_SPEED, dt)) gone(); break; }

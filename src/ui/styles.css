@@ -107,6 +107,14 @@ body { overflow: hidden; height: 100vh; user-select: none; }
 .hud-runes span { display: flex; align-items: center; gap: 0.4rem; white-space: nowrap; padding: 0.15rem 0; }
 .hud-runes .rune { width: 1.4rem; height: 1.4rem; }
 
+/* Only while practising. */
+.hud-meter { left: 50%; top: 1rem; transform: translateX(-50%); text-align: center; line-height: 1.25; white-space: nowrap; }
+.hud-meter b { font-size: 1.7rem; font-weight: 850; color: var(--lamp); }
+.hud-meter .small { display: flex; justify-content: center; gap: 1.2rem; font-size: 0.95rem; }
+.hud-meter .run { display: block; margin-top: 0.3rem; font-size: 1.15rem; color: var(--lamp); }
+.touch .hud-meter { top: 3.4rem; font-size: 0.85rem; }
+.touch .hud-meter b { font-size: 1.2rem; }
+
 /* --- Friends --- */
 .dot { display: inline-block; width: 0.8em; height: 0.8em; margin-right: 0.4em; border: 2px solid var(--cream); border-radius: 50%; vertical-align: -0.05em; }
 .hud-lobby { right: 1.5rem; top: 1.1rem; max-width: 32rem; text-align: right; font-size: 1.1rem; }
@@ -118,6 +126,11 @@ body { overflow: hidden; height: 100vh; user-select: none; }
 .hud-friends .trouble small { color: var(--lamp); }
 .hud-name { left: 0; top: 0; font-size: 0.95rem; white-space: nowrap; }
 .hud-name.trouble { color: var(--lamp); font-size: 1.1rem; }
+.hud-rival { left: 0; top: 0; font-size: 0.95rem; white-space: nowrap; text-align: center; color: #ffc4b0; }
+.hud-rival .bar { width: 5.5rem; height: 0.55rem; margin: 0.1rem auto 0; border-width: 1.5px; }
+.hud-rival .bar > i { background: var(--ember); }
+.hud-rival.faint { opacity: 0.35; }
+.hud-friends .rival .bar > i { background: var(--ember); }
 .hud-help { left: 50%; top: 24%; transform: translateX(-50%); width: 20rem; text-align: center; }
 .hud-help .headline { font-size: 1.6rem; font-weight: 850; }
 .hud-help .bar { width: 100%; }
@@ -148,6 +161,9 @@ h4 { font-size: 1.02rem; font-weight: 800; margin: 0.8rem 0 0.3rem; color: var(-
 .row { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.1rem; }
 button, select { font: inherit; font-weight: 800; color: var(--cream); background: var(--night); border: 2.5px solid var(--cream); border-radius: 1.1rem 0.5rem 1.1rem 0.5rem; padding: 0.5rem 1.1rem; cursor: pointer; }
 button.main { background: var(--lamp); color: var(--night); border-color: var(--lamp); }
+button.chosen { color: var(--lamp); border-color: var(--lamp); }
+.picks { align-items: center; gap: 0.45rem; margin-top: 0.7rem; }
+.picks button { padding: 0.35rem 0.8rem; }
 button:hover { background: var(--cream); color: var(--night); border-color: var(--cream); }
 button:active { transform: translateY(2px); }
 button:disabled { background: transparent; color: var(--lilac); border-color: var(--lilac); cursor: default; transform: none; }

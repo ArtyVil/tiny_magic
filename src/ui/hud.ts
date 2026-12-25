@@ -5,7 +5,9 @@ import type { CastScore, RetryReason } from '../casting/chant';
 import { accuracyPower, type Outcome } from '../casting/odds';
 import type { Point } from '../casting/rune';
 import { distance, standing } from '../game/combat';
+import { covered, type Drill, type PlaceId } from '../game/places';
 import { GOLEM_HEALTH } from '../game/golem';
+import { LAMPS, type LanternRun } from '../game/lanterns';
 import { ATTUNED_POWER, CONSTELLATIONS } from '../game/attunement';
 import { blessed } from '../game/boons';
 import { NEUTRAL, loadout } from '../game/loadout';
@@ -15,6 +17,7 @@ import { ELEMENTS, SPELLS, SPELLS_EACH, castOf, elementName, isSpell, mixOf, nam
 import { cssColor } from '../view/spell-colors';
 import { listed, weaponNow } from './build-text';
 import { el, runeIcon } from './dom';
+import { DRILL_TEXT, PLACE_TEXT } from './place-text';
 import { TeamHud, type Team } from './team-hud';
 
 const SHOW_SECONDS = 3;
@@ -31,7 +34,11 @@ const NOTES: Record<string, string> = {
   expired: 'A held spell faded', 'player-hit': 'You were hit',
   popped: 'Your bubble took the hit', parried: 'Parried! The blow goes back at it', doomed: 'The boss is marked. Hit it hard for 6 seconds', blinded: 'Blinded! Its blows hurt less',
   reborn: 'The phoenix brings you back!', shattered: 'Shattered! Extra damage', grown: 'Your sprout grows into a tree',
+  boiled: 'The pool takes the breath for you', doused: 'A brazier goes out. Fire lights it again', grounded: 'The rod takes the bolt, and your staff is ready', drank: 'The well gives you mana',
+  jolted: 'Your chant was thrown off', closing: 'A ring of fire closes in. Go to the middle',
 };
+/** How long a stretch the damage meter looks back over, in seconds. */
+const METER = 10;
 
 const quoted = (words: string[]) => words.map(w => `“${w}”`).join(', ');
 const percent = (v: number) => `${Math.round(v * 100 + 1e-6)}%`;
@@ -77,8 +84,8 @@ export class Hud {
   private readonly foe = el('div', { class: 'hud hud-foe', 'data-hud': 'golem', 'data-testid': 'golem-health' }, this.foeName, this.foeHealthText, el('div', { class: 'bar' }, this.foeHealth));
   /** Damage not yet shown as a floating number, so a burn or a long spell adds up to one number. */
   private readonly damage = {
-    you: { last: PLAYER_HEALTH, pending: 0, age: 0, quiet: 0, world: null as World | null },
-    foe: { last: GOLEM_HEALTH, pending: 0, age: 0, quiet: 0, world: null as World | null },
+    you: { last: PLAYER_HEALTH, pending: 0, age: 0, quiet: 0, world: null as World | null, rival: undefined as number | undefined },
+    foe: { last: GOLEM_HEALTH, pending: 0, age: 0, quiet: 0, world: null as World | null, rival: undefined as number | undefined },
   };
   /** One row for each spell a wizard can hold. The top one is released first. */
   private readonly slots = Array.from({ length: STAFF_SLOTS }, () => {
@@ -112,6 +119,18 @@ export class Hud {
   private rows: { id: CastId; root: HTMLElement; when: HTMLElement }[] = [];
   private readonly practice = el('div', { class: 'hud hud-lessons', 'data-hud': 'lessons' }, this.lessonTitle, this.lessons, this.lessonHint);
   private readonly runes = el('div', { class: 'hud hud-runes' });
+  /** Only in practice: the damage done lately, how far the target is, what it does, and the lantern run. */
+  private readonly meterText = el('b', { 'data-testid': 'meter' });
+  private readonly meterFar = el('span', { 'data-testid': 'distance' });
+  private readonly meterDrill = el('span', { 'data-testid': 'drill' });
+  private readonly meterRun = el('span', { class: 'run', 'data-testid': 'lantern-run' });
+  private readonly meter = el('div', { class: 'hud hud-meter' }, el('div', {}, this.meterText, ` damage in ${METER} seconds`), el('div', { class: 'small' }, this.meterFar, this.meterDrill), this.meterRun);
+  private hits: { time: number; amount: number }[] = [];
+  /** The place that was announced last, and whether the pools have been explained. */
+  private place: PlaceId | null = null;
+  /** Over the head of each rival in a duel: their name and health. */
+  private readonly rivals = new Map<number, { root: HTMLElement; health: HTMLElement }>();
+  private filled = false;
   private readonly friends = new TeamHud();
   private readonly stroke = el('canvas', { id: 'stroke' });
   private readonly flash = el('div', { id: 'flash' });
@@ -125,7 +144,7 @@ export class Hud {
   /** `online` is for playing with friends. */
   constructor(private readonly online = false) {
     const you = el('div', { class: 'hud hud-you', 'data-hud': 'you' }, 'You ', this.healthText, this.wardText, el('div', { class: 'bar five' }, this.health), this.built);
-    this.root.append(this.flash, this.stroke, you, this.foe, el('div', { class: 'hud hud-aim' }), this.runes, this.practice, this.ready, this.cast);
+    this.root.append(this.flash, this.stroke, you, this.foe, el('div', { class: 'hud hud-aim' }), this.runes, this.practice, this.meter, this.ready, this.cast);
     if (online) this.root.append(this.friends.root);
     this.cast.hidden = this.runes.hidden = true;
     new ResizeObserver(([{ contentRect: r }]) => { this.size.width = Math.round(r.width); this.size.height = Math.round(r.height); }).observe(this.stroke);
@@ -160,14 +179,16 @@ export class Hud {
   }
 
   /** Called every frame. */
-  update(w: World, stroke: Point[], dt: number, waiting: CastScore | null = null, team: Team | null = null): void {
+  update(w: World, stroke: Point[], dt: number, waiting: CastScore | null = null, team: Team | null = null, run: LanternRun | null = null): void {
     if (w.player.kit !== this.kit) this.carry(w.player.kit);
     this.health.style.transform = `scaleX(${w.player.hp / w.player.maxHp})`;
     this.showBuild(w);
-    this.foe.hidden = w.phase === 'practice';
-    const g = w.golem!;
+    const g = w.golem!, rival = w.duel && w.players.find(p => p.id === g.rival && p.id !== w.me);
+    this.foe.hidden = w.phase === 'practice' || (!!w.duel && !rival); // the others may have left
+    this.showPlace(w);
+    this.showRivals(w);
     this.healthText.textContent = `${Math.ceil(w.player.hp)} / ${w.player.maxHp}`;
-    this.foeName.textContent = g.dummy ? 'Practice target ' : `${BOSSES[g.boss].name} `;
+    this.foeName.textContent = rival ? `${rival.name} ` : g.dummy ? 'Practice target ' : `${BOSSES[g.boss].name} `;
     this.foeHealthText.textContent = `${Math.ceil(g.hp)} / ${Math.round(g.maxHp)}`;
     this.showDamage('you', w, w.player.hp, dt, true);
     this.showDamage('foe', w, g.hp, dt, true);
@@ -176,6 +197,7 @@ export class Hud {
     this.practice.hidden = w.phase !== 'practice' && w.phase !== 'fight';
     this.practice.classList.toggle('reminder', !practising);
     this.titleLessons(practising);
+    this.showMeter(w, practising, run);
     this.showReady(w, waiting?.kind === 'judged' ? waiting : null);
     this.drawStroke(stroke);
     if (team) this.friends.update(w, team);
@@ -207,10 +229,50 @@ export class Hud {
     }
   }
 
+  /** Says where they are when a fight begins somewhere else, and what can be used there. */
+  private showPlace(w: World) {
+    if (this.place === w.land.place) return;
+    this.place = w.land.place;
+    const { name, tips } = PLACE_TEXT[w.land.place];
+    if (w.phase === 'fight') this.note(name, tips[0]);
+  }
+
+  private showRivals(w: World) {
+    for (const p of w.players) {
+      if (!w.duel || p.side === w.player.side) continue;
+      let tag = this.rivals.get(p.id);
+      if (!tag) {
+        const health = el('i');
+        this.rivals.set(p.id, tag = { health, root: el('div', { class: 'hud hud-rival', 'data-testid': 'rival' }, p.name, el('div', { class: 'bar' }, health)) });
+        this.root.append(tag.root);
+      }
+      const at = p.down ? null : this.project?.(p.x, 2.3, p.z);
+      tag.root.hidden = !at;
+      if (!at) continue;
+      tag.health.style.transform = `scaleX(${p.hp / p.maxHp})`;
+      tag.root.classList.toggle('faint', covered(w.land, w.player, p));
+      tag.root.style.transform = `translate(${at[0].toFixed(1)}px, ${at[1].toFixed(1)}px) translate(-50%, -100%)`;
+    }
+    for (const [id, { root }] of this.rivals) if (!w.duel || !w.players.some(p => p.id === id)) { root.remove(); this.rivals.delete(id); }
+  }
+
+  private showMeter(w: World, practising: boolean, run: LanternRun | null) {
+    this.meter.hidden = !practising;
+    if (!practising) return;
+    const set = (node: HTMLElement, text: string) => { if (node.textContent !== text) node.textContent = text; };
+    this.hits = this.hits.filter(h => w.time - h.time < METER && h.time <= w.time);
+    set(this.meterText, String(Math.round(this.hits.reduce((sum, h) => sum + h.amount, 0))));
+    const steps = Math.round(distance(w.player, w.golem!));
+    set(this.meterFar, `${steps} ${steps === 1 ? 'step' : 'steps'} away`);
+    set(this.meterDrill, DRILL_TEXT[w.land.drill].name);
+    this.meterRun.hidden = !run?.running;
+    if (run?.running) set(this.meterRun, `Lantern run: ${run.reached} of ${LAMPS.length}, ${run.seconds(w.time).toFixed(1)} s`);
+  }
+
   /** Shows what was lost as a number that floats up from the health bar. */
   private showDamage(side: 'you' | 'foe', w: World, hp: number, dt: number, visible: boolean) {
-    const d = this.damage[side];
-    if (d.world !== w) Object.assign(d, { world: w, last: hp, pending: 0, age: 0, quiet: 0 }); // a new fight starts again
+    const d = this.damage[side], rival = side === 'foe' ? w.golem!.rival : undefined;
+    if (d.world !== w || d.rival !== rival) Object.assign(d, { world: w, rival, last: hp, pending: 0, age: 0, quiet: 0 }); // a new fight, or another rival, starts again
     if (hp < d.last) { d.pending += d.last - hp; d.quiet = 0; }
     d.last = hp;
     if (d.pending <= 0) return;
@@ -222,7 +284,7 @@ export class Hud {
     if (!visible || amount < 1) return;
     const pop = el('span', { class: `hud hud-damage ${side}${side === 'foe' && amount < 5 ? ' little' : ''}`, 'data-testid': 'damage' }, `${side === 'you' ? '-' : ''}${amount}`);
     // Like in an action game, the number appears over the head of whoever was hurt, a little off centre so they do not stack.
-    const who = side === 'foe' ? w.golem! : w.player, high = side === 'you' ? 2.4 : w.golem!.dummy ? 2.4 : ({ golem: 3.6, dragon: 5, titan: 4.6, roc: 5.2, tree: 4.8, kraken: 4.6 })[w.golem!.boss];
+    const who = side === 'foe' ? w.golem! : w.player, high = side === 'you' || w.golem!.dummy || w.duel ? 2.4 : ({ golem: 3.6, dragon: 5, titan: 4.6, roc: 5.2, tree: 4.8, kraken: 4.6 })[w.golem!.boss];
     const spot = this.project?.(who.x, high, who.z);
     if (!spot) return;
     pop.style.left = `${spot[0] + (Math.random() - 0.5) * 70}px`;
@@ -244,26 +306,33 @@ export class Hud {
       if (e.type === 'planted') this.note('Saplings! Walk over them before they heal it');
       if (e.type === 'tide') this.note('High tide! Frost freezes it, and lightning runs through it');
       if (e.type === 'tidefrozen') this.note('The tide freezes and drains away');
+      if (e.type === 'toppled') this.note('The column falls on the golem! Hit it now');
+      if (e.type === 'drill') this.note(DRILL_TEXT[e.drill as Drill].note);
+      if (e.type === 'golem-hit' && w.phase === 'practice' && (e.by === undefined || e.by === w.me)) this.hits.push({ time: w.time, amount: e.amount as number });
+      if (['boiled', 'grounded', 'drank'].includes(e.type) && e.by !== w.me) continue; // a friend used it
       if (e.who !== undefined && e.who !== w.me) continue; // it happened to a friend
       if (e.type === 'merge') this.note(`Your spells merge into ${nameOf(e.kind as SpellKind)}`);
       if (e.type === 'attuned') this.note(e.constellation ? CONSTELLATIONS.find(c => c.id === e.constellation)!.name : 'Attuned', `Your spells hit ${percent(ATTUNED_POWER)} harder for a while.`);
       if (e.type === 'chilled') this.note('Chilled. One more blow freezes you');
-      if (e.type === 'frozen') this.note('Frozen! You cannot cast for 2 seconds');
+      if (e.type === 'frozen') this.note('Frozen! You cannot cast for a moment');
       if (e.type === 'player-hit') this.flashLeft = 1;
       if (e.type === 'golem-hit' && e.weapon) continue; // weapons hit all the time
       if (e.type === 'golem-hit' && !e.steady && this.castLeft <= 1 && (e.scale as number) !== 1) this.note((e.scale as number) > 1 ? 'Weak to that! Extra damage' : 'It resists that element');
       else if (e.type === 'golem-hit' && e.armored && !e.steady && this.castLeft <= 1) this.note('Stoneskin takes the edge off. Turn a rock back at it');
       if (e.type === 'enrage') this.note(({ golem: 'The golem is furious!', dragon: 'The dragon roars with rage!', titan: 'The titan howls and the air freezes!', roc: 'The roc screams and the sky crackles!', tree: 'The tree groans and its roots writhe!', kraken: 'The kraken thrashes and the sea rises!' })[e.boss as BossId]);
-      const said = e.type === 'blinded' ? undefined : NOTES[e.type];
+      if (e.type === 'struck' && !e.weapon && this.castLeft <= 1 && Math.abs((e.scale as number) - 1) > 0.12) this.note((e.scale as number) > 1 ? 'They are weak to that! Extra damage' : 'They resist that element');
+      if (e.type === 'filled' && !this.filled) { this.filled = true; this.note('The pool fills you up', 'Your mana is full, and every spell is ready again.'); }
+      const said = e.type === 'blinded' ? undefined : w.duel && e.type === 'doomed' ? 'Your rival is marked. Hit them hard for 6 seconds' : NOTES[e.type];
       if (said && this.castLeft <= 1) this.note(said); // never cover a cast result that is still being read
     }
   }
 
   /** Says who has fallen and who is back. */
   private news(e: GameEvent, w: World) {
-    const name = w.players.find(p => p.id === e.who)?.name ?? 'A friend', mine = e.who === w.me;
+    const who = w.players.find(p => p.id === e.who), name = who?.name ?? 'A friend', mine = e.who === w.me, rival = w.duel && who?.side !== w.player.side;
     if (this.castLeft > 1 && !mine) return;
     if (e.type === 'revived') this.note(mine ? 'You are back up' : `${name} is back up`);
+    else if (rival) this.note(`${name} is down`);
     else if (!mine) this.note(`${name} is down`, 'Stand beside them to help them up.');
   }
 
@@ -351,7 +420,7 @@ export class Hud {
   }
 
   private hint(w: World, waiting: Extract<CastScore, { kind: 'judged' }> | null): string {
-    const recharging = w.player.castPause > 0, near = w.players.find(p => p.down && p.id !== w.me && distance(p, w.player) <= HELP_RANGE);
+    const recharging = w.player.castPause > 0, near = w.players.find(p => p.down && p.id !== w.me && (!w.duel || p.side === w.player.side) && distance(p, w.player) <= HELP_RANGE);
     if (w.player.down) return 'You can’t cast while you are down';
     if (near && standing(w.player)) return `Stay close to ${near.name}`;
     if (waiting && recharging) return `${waiting.mix ? 'Changed spell' : nameOf(waiting.spell)} is next, once you have recharged`;

@@ -1,10 +1,13 @@
 import type { Player, World } from '../game/world';
 import { CODE_LENGTH, NAME_LENGTH, readCode } from '../online/messages';
 import { BOSSES } from '../game/bosses';
+import { sidesFor } from '../game/duel';
 import { AFFINITY, BOSS_LIST, type BossId } from '../game/elements';
 import { ATTUNED_POWER, CHAIN_SECONDS, CLASHES, CLASH_COST, CLASH_MERGE, CONSTELLATIONS, HARMONIES, TRAITS } from '../game/attunement';
 import { CHARACTERS } from '../game/characters';
 import { kitOf, loadout, type Build } from '../game/loadout';
+import type { PlaceId } from '../game/places';
+import { SHADOW_SKILLS, type ShadowSkill } from '../game/shadow';
 import { SPECS } from '../game/spellbook';
 import { CHARACTER_IDS, ELEMENTS, MIX_IDS, MIX_NAMES, MIX_PAIRS, elementName, signaturesOf, spellsOf, type Castable, type CharacterId, type ElementId, type MixId } from '../spells';
 import { cssColor } from '../view/spell-colors';
@@ -12,6 +15,7 @@ import { numbers } from './build-text';
 import { WEAPONS } from '../game/weapons';
 import { aboutWeapon, CharacterScreen, KIND_NAMES, listOf } from './character-screen';
 import { el, runeIcon } from './dom';
+import { PLACE_TEXT } from './place-text';
 import { mode } from './touch';
 import { MOUSE_RANGE, loadName, type Saved, type Settings } from './store';
 import { robeColor, waitingFor } from './team-hud';
@@ -37,6 +41,7 @@ const ADVICE: Record<BossId, string> = {
   tree: 'Use Fire and Wind, and walk over its saplings before they heal it. Stand between the root lanes.',
   kraken: 'Use Lightning and Nature. When its ring stops, step out or dodge. Any Frost spell ends the tide.',
 };
+const DUEL_ADVICE = 'Put a standing stone between you while you recharge, and dodge as a spell is let go. Whoever holds the star in the middle alone recharges faster.';
 const WINNER: Record<BossId, string> = { golem: 'The golem', dragon: 'The dragon', titan: 'The titan', roc: 'The roc', tree: 'The ancient tree', kraken: 'The kraken' };
 
 export interface Actions {
@@ -47,6 +52,10 @@ export interface Actions {
   fightBoss(boss: BossId): void;
   /** Picks who the team fights next, in the lobby. */
   chooseBoss(boss: BossId): void;
+  /** The same for a duel between friends: 0 for everyone alone, or a way to make two pairs. */
+  chooseDuel(format: number): void;
+  /** Fights a wizard that the game plays. Without a choice, it is the same one again. */
+  duel(choice?: ShadowChoice): void;
   /** Plays as this character with these elements from now on. */
   choose(build: Build): void;
   /** Goes back to the game that is running. */
@@ -54,7 +63,7 @@ export interface Actions {
   /** Gives up and goes back to the title screen. */
   quit(): void;
   /** How the fight stands, for the pause menu. */
-  status(): { boss: BossId; practice: boolean; bossHp: number; bossMax: number; hp: number; maxHp: number; seconds: number };
+  status(): { boss: BossId; practice: boolean; /** The other wizard's name in a duel. */ rival: string | null; bossHp: number; bossMax: number; hp: number; maxHp: number; seconds: number };
   allowMicrophone(): Promise<boolean>;
   change(settings: Settings): void;
   /** Joins friends, or starts a new game without a code. Gives back what went wrong, or null. */
@@ -63,15 +72,17 @@ export interface Actions {
   leave(): void;
 }
 /** The game with friends, as the lobby shows it. */
-export interface Lobby { code: string; link: string; players: Player[]; me: number; ready: number[]; starting: number | null; boss: BossId }
-type Name = 'title' | 'friends' | 'lobby' | 'menu' | 'pause' | 'microphone' | 'result' | 'book' | 'settings' | 'credits' | 'bosses' | 'character';
+export interface Lobby { code: string; link: string; players: Player[]; me: number; ready: number[]; starting: number | null; boss: BossId; duel: number | null }
+/** Which wizard a shadow is, or anyone, and how well it plays. */
+export interface ShadowChoice { skill: ShadowSkill; character: CharacterId | null }
+type Name = 'title' | 'shadow' | 'friends' | 'lobby' | 'menu' | 'pause' | 'microphone' | 'result' | 'book' | 'settings' | 'credits' | 'bosses' | 'character';
 
 /** Joins names the way a sentence does: a, b and c. */
 const NAMES = new Intl.ListFormat('en-GB');
 const share = (v: number) => `${Math.round(v * 100)}%`;
 const button = (label: string, act: () => void, main = false) => el('button', { type: 'button', class: main ? 'main' : '', onclick: act }, label);
 
-type BookTab = 'elements' | 'characters' | 'traits' | 'bosses' | 'mixes';
+type BookTab = 'elements' | 'characters' | 'traits' | 'bosses' | 'places' | 'mixes';
 
 /** The menus. One is open at a time, and Esc goes back. */
 export class Screens {
@@ -81,6 +92,8 @@ export class Screens {
   /** Where a character is being chosen, and the elements last chosen with each. */
   private picker: CharacterScreen | null = null;
   private readonly memory = new Map<CharacterId, ElementId[]>();
+  /** The shadow that was chosen last. */
+  private shadow: ShadowChoice = { skill: 'fair', character: null };
   /** The menu that Close and Esc lead back to, if this one was opened from another. */
   private from: { name: Name; screen: HTMLElement } | null = null;
   private screen: HTMLElement | null = null;
@@ -140,7 +153,7 @@ export class Screens {
       el('p', {}, 'Speak a chant or draw a rune. The better you cast it, the likelier it is to work.'),
       el('div', { class: 'row' }, button('Start practice', () => this.ready('Practise as', practise), true), button('Skip to the fight', () => this.ready('Fight as', fight)), this.online && button('Play with friends', () => this.friends())),
       this.playing('Choose', () => this.title()),
-      el('div', { class: 'row' }, button('Choose a boss', () => this.bossMenu()), button('Spellbook', () => this.book()), button('Settings', () => this.settings()), button('Credits', () => this.credits())),
+      el('div', { class: 'row' }, button('Choose a boss', () => this.bossMenu()), button('Duel a shadow', () => this.shadowMenu()), button('Spellbook', () => this.book()), button('Settings', () => this.settings()), button('Credits', () => this.credits())),
     ));
     this.show('title', screen);
   }
@@ -170,14 +183,16 @@ export class Screens {
     const form = el('form', { onsubmit: e => { e.preventDefault(); void go(typed.value.trim() !== ''); } },
       row('Your name', name), row('A friend’s code', typed), status,
       el('div', { class: 'row' }, el('button', { type: 'submit', class: code ? 'main' : '' }, 'Join'), button('Start a new game', () => void go(false), !code), button('Back', () => this.title())));
-    const screen = this.panel('Play with friends', el('p', {}, 'Two to four wizards fight a boss together. Start a game and send the code, or join with a friend’s.'), form);
+    const screen = this.panel('Play with friends', el('p', {}, 'Two to four wizards fight a boss together, or each other. Start a game and send the code, or join with a friend’s.'), form);
     this.show('friends', screen);
     if (!name.value) name.focus();
   }
 
   private readonly members = el('ul', { class: 'members', 'data-testid': 'members' });
   private readonly waiting = el('p', { role: 'status' });
-  private readonly bosses = el('div', { class: 'row', role: 'group', 'aria-label': 'Who to fight' });
+  private readonly bosses = el('div', { class: 'row picks', role: 'group', 'aria-label': 'Who to fight' });
+  /** For a duel between four: who fights with whom. */
+  private readonly sides = el('div', { class: 'row picks', role: 'group', 'aria-label': 'Sides' });
 
   /** The lobby's menu. Practice carries on behind it. */
   lobby(game: Lobby): void {
@@ -188,20 +203,29 @@ export class Screens {
     this.show('lobby', this.panel('Your game',
       el('p', {}, 'Friends can join with this code or the link.'),
       el('div', { class: 'invite' }, el('strong', { class: 'code', 'data-testid': 'code' }, game.code), copy, link),
-      this.members, this.bosses, this.waiting,
+      this.members, this.bosses, this.sides, this.waiting,
       el('div', { class: 'row' }, button('I’m ready', this.act.ready, true), button('Practise first', this.act.resume)),
       el('div', { class: 'row' }, !this.plain && button('Change character', () => this.character('Play as', () => this.lobby(game))), button('Spellbook', () => this.book()), button('Settings', () => this.settings()), button('Leave the game', this.act.leave))));
     this.update(game);
   }
 
   /** Keeps the open lobby up to date. */
-  update({ players, me, ready, starting, boss }: Lobby): void {
-    const picks = BOSS_LIST.map(b => {
-      const pick = el('button', { type: 'button', class: b === boss ? 'main' : '', 'aria-pressed': String(b === boss), 'data-testid': `boss-${b}`, onclick: () => this.act.chooseBoss(b) }, BOSSES[b].name);
-      return pick;
-    });
-    const shown = `${boss}`;
-    if (this.bosses.dataset.now !== shown) { this.bosses.dataset.now = shown; this.bosses.replaceChildren(el('span', {}, 'Fight: '), ...picks); }
+  update({ players, me, ready, starting, boss, duel }: Lobby): void {
+    const pick = (id: string, label: string, on: boolean, act: () => void) => el('button', { type: 'button', class: on ? 'chosen' : '', 'aria-pressed': String(on), 'data-testid': id, onclick: act }, label);
+    const shown = `${boss} ${duel}`;
+    if (this.bosses.dataset.now !== shown) {
+      this.bosses.dataset.now = shown;
+      this.bosses.replaceChildren(el('span', {}, 'Fight: '), ...BOSS_LIST.map(b => pick(`boss-${b}`, BOSSES[b].name, duel === null && b === boss, () => this.act.chooseBoss(b))), pick('duel', 'Each other', duel !== null, () => this.act.chooseDuel(0)));
+    }
+    this.sides.hidden = duel === null || players.length !== 4;
+    const names = players.map(p => p.name), sides = JSON.stringify([duel, names]);
+    if (!this.sides.hidden && this.sides.dataset.now !== sides) {
+      this.sides.dataset.now = sides;
+      const mine = players.findIndex(p => p.id === me), pairs = (format: number) => [0, 1].map(side => sidesFor(4, format).flatMap((s, i) => (s === side ? [names[i]] : [])).join(' and ')).join(' against ');
+      const partner = (format: number) => { const all = sidesFor(4, format); return names[all.findIndex((s, i) => i !== mine && s === all[mine])]; };
+      this.sides.replaceChildren(el('span', {}, 'You fight: '), ...[0, 1, 2, 3].map(f => pick(`sides-${f}`, f ? `With ${partner(f)}` : 'Alone', f === duel, () => this.act.chooseDuel(f))),
+        el('small', {}, duel ? `${pairs(duel)}.` : 'Everyone fights everyone.'));
+    }
     const about = (p: Player) => (p.away ? 'Connection lost' : ready.includes(p.id) ? 'Ready' : 'Not ready yet');
     const who = (p: Player) => { const l = loadout(p.kit); return l && `${l.character.name}, ${l.character.role.toLowerCase()}, with ${listOf(l.build.elements)}`; };
     const now = JSON.stringify(players.map(p => [p.id, p.name, p.kit, about(p)]));
@@ -214,9 +238,9 @@ export class Screens {
   }
 
   /** The menu during a fight with friends, which can't be paused. */
-  menu(): void {
+  menu(duel = false): void {
     this.show('menu', this.panel('The fight goes on',
-      el('p', {}, 'Your friends are still fighting, and the boss can still hit you.'),
+      el('p', {}, duel ? 'The others are still fighting, and they can still hit you.' : 'Your friends are still fighting, and the boss can still hit you.'),
       el('div', { class: 'row' }, button('Back to the fight', this.act.resume, true), button('Spellbook', () => this.book()), button('Settings', () => this.settings()), button('Leave the game', this.act.leave))));
   }
 
@@ -228,12 +252,12 @@ export class Screens {
     const keys: [string, string][] = mode.touch ? [['Left stick', 'Move'], ['Drag right side', 'Look around'], ['Dodge', 'Dodge'], ['Hold Chant', 'Chant'], ['Rune, then drag', 'Draw a rune'], ['Cast', 'Release a spell, or attack'], ['Hold Cast', 'Keep attacking'], ['Both', 'Merge both'], ['Spells', 'More spells']] : [['W A S D', 'Move'], ['Shift', 'Dodge'], ['Hold E', 'Chant'], ['Hold right mouse', 'Draw a rune'], ['Click', 'Release a spell, or attack'], ['Hold click, or F', 'Keep attacking'], ['Space', 'Merge both'], ['Q', 'More spells']];
     this.show('pause', this.panel('Paused',
       el('div', { class: 'status', 'data-testid': 'pause-status' },
-        el('div', { class: 'foe', style: `--spell:#${boss.glow.toString(16).padStart(6, '0')}` }, el('b', {}, boss.name), el('small', {}, `${s.practice ? 'Practice' : 'Fight'} · ${time}`)),
-        s.practice ? null : bar('Boss', s.bossHp, s.bossMax, 'boss'), bar('You', s.hp, s.maxHp, 'you')),
+        el('div', { class: 'foe', style: `--spell:#${boss.glow.toString(16).padStart(6, '0')}` }, el('b', {}, s.rival ?? boss.name), el('small', {}, `${s.practice ? 'Practice' : s.rival ? 'Duel' : 'Fight'} · ${time}`)),
+        s.practice ? null : bar(s.rival ? 'Rival' : 'Boss', s.bossHp, s.bossMax, 'boss'), bar('You', s.hp, s.maxHp, 'you')),
       el('div', { class: 'row' }, button('Resume', this.act.resume, true)),
-      el('div', { class: 'grid' }, button('Spellbook', () => this.book()), button('Settings', () => this.settings()), button('Choose a boss', () => this.bossMenu()),
+      el('div', { class: 'grid' }, button('Spellbook', () => this.book()), button('Settings', () => this.settings()), button('Choose a boss', () => this.bossMenu()), button('Duel a shadow', () => this.shadowMenu()),
         button(s.practice ? 'Restart the fight' : 'Back to practice', () => (s.practice ? this.act.fight() : this.act.practise())),
-        !this.plain && button('Change character', () => (s.practice ? this.character('Practise as', this.act.resume) : this.character('Fight as', this.act.fight))), button('Quit to title', this.act.quit)),
+        !this.plain && button('Change character', () => (s.practice ? this.character('Practise as', this.act.resume) : this.character('Fight as', s.rival ? () => this.act.duel() : this.act.fight))), button('Quit to title', this.act.quit)),
       el('dl', { class: 'keys' }, ...keys.flatMap(([k, what]) => [el('dt', {}, k), el('dd', {}, what)])),
       el('p', { class: 'hint' }, 'Esc opens this menu. You can hold two spells.'),
     ));
@@ -267,13 +291,14 @@ export class Screens {
     };
     const panel = this.panel('Spellbook',
       el('p', {}, 'Say the chant, or draw the rune in one stroke. Start with “great”, or draw taller than half the screen, for a stronger spell that takes a second longer.'),
-      el('div', { class: 'row tabs', role: 'tablist' }, tab('elements', 'Spells'), tab('characters', 'Characters'), tab('traits', 'Elements'), tab('bosses', 'Bosses'), tab('mixes', 'Changed spells')),
+      el('div', { class: 'row tabs', role: 'tablist' }, tab('elements', 'Spells'), tab('characters', 'Characters'), tab('traits', 'Elements'), tab('bosses', 'Bosses'), tab('places', 'Places'), tab('mixes', 'Changed spells')),
       body, el('div', { class: 'row' }, button('Close', () => this.back(), true)));
     panel.firstElementChild!.classList.add('wide');
     if (this.bookTab === 'elements') this.bookElements(body);
     else if (this.bookTab === 'characters') this.bookCharacters(body);
     else if (this.bookTab === 'traits') this.bookTraits(body);
     else if (this.bookTab === 'bosses') this.bookBosses(body);
+    else if (this.bookTab === 'places') this.bookPlaces(body);
     else this.bookMixes(body);
     if (this.open === 'book') { const from = this.from; this.show('book', panel); this.from = from; } // redrawn in place
     else this.sub('book', panel);
@@ -337,12 +362,22 @@ export class Screens {
     for (const boss of BOSS_LIST) {
       const table = AFFINITY[boss], rows = ELEMENTS.map(e => e.id).sort((a, b) => table[b] - table[a]);
       body.append(
-        el('h3', {}, BOSSES[boss].name), el('p', {}, BOSSES[boss].story), el('p', {}, el('b', {}, `${BOSSES[boss].mechanic.name}. `), BOSSES[boss].mechanic.text),
+        el('h3', {}, BOSSES[boss].name), el('p', {}, BOSSES[boss].story), el('p', {}, el('b', {}, `${BOSSES[boss].mechanic.name}. `), BOSSES[boss].mechanic.text), el('p', {}, el('b', {}, `${PLACE_TEXT[boss].name}. `), PLACE_TEXT[boss].tips[0]),
         el('ul', { class: 'affinity' }, ...rows.map(id => el('li', { class: `${table[id] > 1 ? 'weak' : table[id] < 1 ? 'strong' : ''}`, style: `--spell:${cssColor(id)}` },
           el('b', {}, elementName(id)), el('span', {}, table[id] > 1 ? `Weak, ×${table[id]}` : table[id] < 1 ? `Resists, ×${table[id]}` : 'Normal, ×1')))),
         el('ul', { class: 'book' }, ...BOSSES[boss].attacks.map(([name, answer]) => el('li', { class: 'mix' }, el('span', {}, el('b', {}, name), el('small', {}, answer))))));
     }
     body.append(el('h3', {}, 'Soaked'), el('p', {}, 'Water leaves a boss soaked for 5 seconds. Lightning does 1.5 times as much to it, Frost slows it for 1.5 times as long, and fire cannot burn it. A changed spell takes the average of its two elements.'));
+  }
+
+  /** Where everything takes place, and what can be used there. */
+  private bookPlaces(body: HTMLElement) {
+    const of: Record<PlaceId, string> = { training: 'Practice', duel: 'Duels', ...(Object.fromEntries(BOSS_LIST.map(b => [b, BOSSES[b].name])) as Record<BossId, string>) };
+    body.append(
+      el('p', {}, 'Every place has something in it that helps whoever uses it. Most of it is spent after one use. It comes back by itself, or at once when a spell of the right element touches it.'),
+      ...(['training', 'duel', ...BOSS_LIST] as PlaceId[]).flatMap(id => [
+        el('h3', {}, PLACE_TEXT[id].name), el('p', {}, el('b', {}, `${of[id]}. `), PLACE_TEXT[id].story), el('ul', { class: 'plain' }, ...PLACE_TEXT[id].tips.map(t => el('li', {}, t))),
+      ]));
   }
 
   private bookMixes(body: HTMLElement) {
@@ -364,7 +399,7 @@ export class Screens {
       const weak = ids.filter(x => table[x] > 1), resists = ids.filter(x => table[x] < 1);
       return el('li', { class: 'boss-card', 'data-testid': `boss-card-${id}`, style: `--spell:#${boss.glow.toString(16).padStart(6, '0')}` },
         el('h3', {}, boss.name), el('p', {}, boss.story),
-        el('p', { class: 'mechanic' }, el('b', {}, `${boss.mechanic.name}. `), boss.mechanic.text),
+        el('p', { class: 'mechanic' }, el('b', {}, `${boss.mechanic.name}. `), boss.mechanic.text), el('p', {}, el('b', {}, `${PLACE_TEXT[id].name}. `), PLACE_TEXT[id].tips[0]),
         el('p', { class: 'weak' }, el('b', {}, 'Weak to '), names(weak)), el('p', { class: 'resists' }, el('b', {}, 'Resists '), names(resists)),
         el('small', {}, `${boss.health} health`),
         el('div', { class: 'row' }, button('Fight', () => this.ready('Fight as', () => this.act.fightBoss(id)), true), button('Practice', () => this.ready('Practise as', () => this.act.practiseBoss(id)))));
@@ -373,6 +408,25 @@ export class Screens {
       el('div', { class: 'row' }, button('Spellbook', () => this.book()), button('Close', () => this.back(), true)));
     panel.firstElementChild!.classList.add('wide');
     this.sub('bosses', panel);
+  }
+
+  /** Chooses the wizard that the game plays in a duel, and how well it plays. */
+  shadowMenu(): void {
+    const { shadow } = this, about = el('p', { class: 'hint' });
+    const choice = <T>(label: string, all: readonly (readonly [T, string])[], now: () => T, set: (v: T) => void) => {
+      const buttons = all.map(([value, name]) => el('button', { type: 'button', onclick: () => { set(value); mark(); } }, name));
+      const mark = () => {
+        all.forEach(([value], i) => { buttons[i].classList.toggle('chosen', value === now()); buttons[i].setAttribute('aria-pressed', String(value === now())); });
+        about.textContent = SHADOW_SKILLS.find(s => s.id === shadow.skill)!.text;
+      };
+      mark();
+      return [el('h3', {}, label), el('div', { class: 'row picks', role: 'group', 'aria-label': label }, ...buttons)];
+    };
+    this.sub('shadow', this.panel('Duel a shadow',
+      el('p', {}, `The game plays a wizard of its own against you, in ${PLACE_TEXT.duel.name.replace('The', 'the')}. ${PLACE_TEXT.duel.tips[0]}`),
+      ...(this.plain ? [] : choice<CharacterId | null>('Whose shadow', [[null, 'Anyone’s'], ...CHARACTER_IDS.map(c => [c, CHARACTERS[c].name] as const)], () => shadow.character, v => { shadow.character = v; })),
+      ...choice<ShadowSkill>('How well it plays', SHADOW_SKILLS.map(s => [s.id, s.name] as const), () => shadow.skill, v => { shadow.skill = v; }), about,
+      el('div', { class: 'row' }, button('Start the duel', () => this.ready('Fight as', () => this.act.duel({ ...shadow })), true), button('Close', () => this.back()))));
   }
 
   settings(): void {
@@ -415,11 +469,12 @@ export class Screens {
   }
 
   /** `lobby` leads back to the friends you played with. */
-  result(w: Pick<World, 'phase' | 'time' | 'stats'> & { golem?: { boss: BossId } | null; boss?: BossId }, isNew: MixId[], lobby?: () => void): void {
-    const boss = w.boss ?? w.golem?.boss ?? 'golem';
+  result(w: Pick<World, 'phase' | 'time' | 'stats'> & { golem?: { boss: BossId } | null; boss?: BossId; /** After a duel, the names of those who won. */ winners?: string[] }, isNew: MixId[], lobby?: () => void): void {
+    const boss = w.boss ?? w.golem?.boss ?? 'golem', { winners } = w;
     const won = w.phase === 'won', seconds = Math.round(w.time), { casts, qualitySum, found } = w.stats;
     const stat = (name: string, value: string) => [el('dt', {}, name), el('dd', {}, value)];
-    this.show('result', this.panel(won ? `${WINNER[boss]} falls` : `${WINNER[boss]} wins`,
+    const ended = !winners ? `${WINNER[boss]} ${won ? 'falls' : 'wins'}` : !winners.length ? 'Nobody is left standing' : won ? (winners.length > 1 ? 'Your side wins the duel' : 'You win the duel') : `${NAMES.format(winners)} ${winners.length > 1 ? 'win' : 'wins'} the duel`;
+    this.show('result', this.panel(ended,
       el('dl', { class: 'stats' },
         ...stat('Time', `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`),
         ...stat('Casts', String(casts)),
@@ -427,8 +482,10 @@ export class Screens {
       el('p', {}, found.length
         ? `Changed spells you made: ${found.map(m => MIX_NAMES[m] + (isNew.includes(m) ? ' (new)' : '')).join(', ')}.`
         : `You made no changed spells. Try holding two different elements and ${mode.touch ? 'tapping Both' : 'pressing Space'}.`),
-      !won && el('p', {}, lobby ? 'Help fallen friends between attacks, and draw the golem away from them.' : ADVICE[boss]),
+      !won && el('p', {}, winners ? DUEL_ADVICE : lobby ? 'Help fallen friends between attacks, and draw the golem away from them.' : ADVICE[boss]),
       lobby ? el('div', { class: 'row' }, button('Back to the lobby', lobby, true), button('Spellbook', () => this.book()), button('Leave the game', this.act.leave))
+        : winners ? el('div', { class: 'row' }, button('Duel again', () => this.act.duel(), true), button('Another shadow', () => this.shadowMenu()), button('Practice', () => this.act.practise()), !this.plain && button('Change character', () => this.character('Fight as', () => this.act.duel())),
+          button('Fight a boss', () => this.bossMenu()), button('Spellbook', () => this.book()))
         : el('div', { class: 'row' }, button('Try again', () => this.act.fightBoss(boss), true), button('Practice', () => this.act.practiseBoss(boss)), !this.plain && button('Change character', () => this.character('Fight as', () => this.act.fightBoss(boss))),
           button('Other bosses', () => this.bossMenu()), button('Spellbook', () => this.book()))));
   }

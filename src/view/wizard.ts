@@ -81,6 +81,8 @@ export class Wizard {
   private readonly cloth: { look: Cloth; sheet: THREE.Mesh; clasp: THREE.Mesh | null } | null = null;
   private readonly skirt: { hang: Hang[]; sheet: THREE.Mesh } | null = null;
   private readonly way = new THREE.Vector3();
+  /** Everything they wear, and how it shines without any magic on it. */
+  private readonly paints: { material: THREE.MeshLambertMaterial; shine: THREE.Color }[];
 
   constructor(who: CharacterId, accent: number, band = accent) {
     const o = OUTFITS[who], paint = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, emissive: 0x2c1e12 }); // the player mostly sees the side away from the sun
@@ -128,6 +130,15 @@ export class Wizard {
       this.hips.add(sheet);
     }
     this.body.add(this.hips, this.torso);
+    this.paints = [paint, this.cloth?.sheet.material, this.skirt?.sheet.material].filter(m => m !== undefined).map(m => ({ material: m as THREE.MeshLambertMaterial, shine: (m as THREE.MeshLambertMaterial).emissive.clone() }));
+  }
+
+  /** Dyes all that they wear, and lets it shine in another colour, by this much. */
+  tint(dye: THREE.Color, shine: THREE.Color, much: number): void {
+    for (const { material, shine: own } of this.paints) {
+      material.color.copy(dye);
+      material.emissive.copy(own).lerp(shine, much);
+    }
   }
 
   /** Bends an arm so its hand is at a place measured from the middle of the hips: 0 is the left arm, 1 the right. */

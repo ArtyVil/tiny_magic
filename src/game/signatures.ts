@@ -3,6 +3,7 @@ import { grant, shield, dodged } from './boons';
 import { SPARE_PARTS, SPARE_WARD } from './characters';
 import { ahead, angleTo, distance, end, heal, hurtGolem, interrupt, pushGolem, standing, turnBetween, wearing } from './combat';
 import { ignite, root, slow, smash, soak, toGolem, type Effect } from './effects';
+import { alliesOf } from './duel';
 import { ROCK_SPEED } from './golem';
 import { loadout } from './loadout';
 import { ARENA_RADIUS, getUp, keepInside, type Player, type World } from './world';
@@ -150,7 +151,7 @@ export function beginSignature(w: World, e: Effect): void {
       break;
     case 'stillness': aid(w, p); break;
     case 'doom':
-      w.effects = w.effects.filter(o => o === e || o.kind !== 'doom');
+      w.effects = w.effects.filter(o => o === e || o.kind !== 'doom' || (w.duel && o.by !== e.by));
       if (!g || distance(p, g) > DOOM_RANGE || turnBetween(angleTo(p, g), e.angle) > DOOM_AIM) { e.age = e.life; if (g) g.doomHeld = null; break; } // nothing there to mark
       Object.assign(e, { x: g.x, z: g.z });
       g.doomHeld = 0;
@@ -172,7 +173,7 @@ export function beginSignature(w: World, e: Effect): void {
       break;
     }
     case 'barkskin':
-      for (const q of w.players) {
+      for (const q of alliesOf(w, p.id)) {
         if (q === p || !standing(q) || distance(p, q) > BARK_RADIUS) continue;
         w.effects = w.effects.filter(o => o.kind !== 'barkskin' || o.by !== q.id);
         w.effects.push({ ...e, id: w.nextId++, by: q.id, x: q.x, z: q.z, angle: q.aim });
@@ -245,7 +246,7 @@ export function moveSignature(w: World, e: Effect, dt: number): void {
         rock.z -= rock.dz * ROCK_SPEED * dt * (1 - STILL_SHOTS);
         rock.left += dt * (1 - STILL_SHOTS);
       }
-      for (const p of w.players) if (distance(p, e) <= radius) grant(w, p, 'quick', 0.15);
+      for (const p of alliesOf(w, e.by)) if (distance(p, e) <= radius) grant(w, p, 'quick', 0.15);
       break;
     }
     case 'doom':
@@ -286,7 +287,7 @@ export function moveSignature(w: World, e: Effect, dt: number): void {
       strike(w, e, TETHER * dt, true);
       const p = w.players.find(q => q.id === e.by)!;
       let weakest: Player | null = null;
-      for (const q of w.players) if (q !== p && standing(q) && (!weakest || q.hp / q.maxHp < weakest.hp / weakest.maxHp)) weakest = q;
+      for (const q of alliesOf(w, e.by)) if (q !== p && standing(q) && (!weakest || q.hp / q.maxHp < weakest.hp / weakest.maxHp)) weakest = q;
       heal(p, (TETHER_HEALS / 2) * e.power * dt);
       if (weakest && !already(w, e, o => o.by !== weakest!.id && holds(o))) heal(weakest, TETHER_HEALS * e.power * dt);
       break;
@@ -294,7 +295,7 @@ export function moveSignature(w: World, e: Effect, dt: number): void {
     case 'heartwood': {
       if (e.twist) { const p = w.players.find(q => q.id === e.by); if (p && standing(p)) Object.assign(e, { x: p.x, z: p.z }); }
       const radius = FOREST_RADIUS * e.size;
-      for (const p of w.players) {
+      for (const p of alliesOf(w, e.by)) {
         if (distance(p, e) > radius) continue;
         if (p.down && !p.away && e.age >= FOREST_LIFTS) getUp(w, p, e.by);
         if (!already(w, e, o => distance(p, o) <= FOREST_RADIUS * o.size)) heal(p, FOREST_HEALS * e.power * dt);
@@ -341,7 +342,7 @@ export function moveSignature(w: World, e: Effect, dt: number): void {
         e.stage++;
         if (near <= BEAM_RANGE) strike(w, e, BEAM);
       }
-      for (const p of w.players) if (distance(p, e) <= LIT_RADIUS) grant(w, p, 'lit', 0.15);
+      for (const p of alliesOf(w, e.by)) if (distance(p, e) <= LIT_RADIUS) grant(w, p, 'lit', 0.15);
       break;
   }
 }

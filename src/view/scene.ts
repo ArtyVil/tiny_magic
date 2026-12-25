@@ -11,11 +11,16 @@ import { KrakenView } from './bosses/kraken';
 import { RocView } from './bosses/roc';
 import { TitanView } from './bosses/titan';
 import { TreeView } from './bosses/tree';
-import { COLORS, boulder, flat, makeDummy, makeIsland, makeSky } from './models';
+import { COLORS, boulder, flat, makeDummy } from './models';
+import { PLACE_VIEWS } from './places';
+import { Garden } from './places/garden';
+import { Weather } from './places/air';
+import { shared, type PlaceView } from './places/kit';
 import type { Quality } from './quality';
 import { SpellView } from './spell-view';
 import { colorOf } from './spell-colors';
 import { loadout } from '../game/loadout';
+import { heightAt, type PlaceId } from '../game/places';
 import type { StrikeKind } from '../game/weapons';
 import type { SpellKind } from '../spells';
 import { inTheWay } from './camera';
@@ -40,16 +45,6 @@ const HURT_TONE: Record<BossId, THREE.Color> = {
   tree: new THREE.Color(0x6a4438), kraken: new THREE.Color(0xd8689a),
 };
 
-/** The sky and light for each boss's fight. */
-const MOODS: Record<BossId, { top: number; middle: number; horizon: number; sun: number; fog: number; light: number }> = {
-  golem: { top: COLORS.skyTop, middle: COLORS.skyMiddle, horizon: COLORS.horizon, sun: COLORS.sun, fog: 0xb0718f, light: 0xffc08f },
-  dragon: { top: 0x1c0610, middle: 0x6a1c24, horizon: 0xff4a1a, sun: 0xff7a3a, fog: 0x5a1a22, light: 0xff9a66 },
-  titan: { top: 0x0d1f3a, middle: 0x2f5f8f, horizon: 0xcfeeff, sun: 0xe8f8ff, fog: 0x7fa8c8, light: 0xcfe8ff },
-  roc: { top: 0x0e1020, middle: 0x2f3a62, horizon: 0x9aa4c8, sun: 0xffe880, fog: 0x4a5272, light: 0xd8dcff },
-  tree: { top: 0x12303a, middle: 0x3f7d62, horizon: 0xf0e08a, sun: 0xfff4b8, fog: 0x6f9a70, light: 0xffe6a8 },
-  kraken: { top: 0x061530, middle: 0x10506e, horizon: 0x5fd6cc, sun: 0xd4fff4, fog: 0x226478, light: 0xb4f0ff },
-};
-
 /** Draws the arena, the wizards and the boss from the state of the world. It never changes that state. */
 export class SceneView {
   readonly scene = new THREE.Scene();
@@ -70,17 +65,24 @@ export class SceneView {
   private readonly stage = new Stage();
   /** Everything that belongs to the fight. */
   private readonly fight = new THREE.Group();
-  private readonly sun = new THREE.DirectionalLight(0xffc08f, 2.4);
+  private readonly weather = new Weather(this.scene);
+  private readonly sun = this.weather.sun;
+  /** Where the fight is, and the places that are kept, the last one seen at the end. */
+  private readonly places = new Map<PlaceId, PlaceView>();
+  /** Which lamps of the lantern run burn. */
+  lamps: (i: number) => boolean = () => true;
+  /** How high each wizard stands. */
+  private readonly lifts = new Map<number, number>();
   private readonly wizards = new Map<number, WizardView>();
   private readonly spot = new THREE.Vector3();
   private readonly dummy = makeDummy();
   private readonly bosses = new Map<BossId, BossView>();
   private spare = SPARE;
-  private readonly sky = makeSky();
   /** A coloured light under the boss, in the colour of its element. */
   private readonly hellglow = new THREE.PointLight(0xff4a1a, 0, 26, 1.2);
+  /** The light of held spells. It is one for all wizards, and shines on whoever holds the brightest, this player first. */
+  private readonly glow = new THREE.PointLight(0xffffff, 0, 7, 1.6);
   private readonly breathMark: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
-  private mood: BossId | null = null;
   private markBoss: BossId = 'golem';
   private readonly rocks = new THREE.InstancedMesh(boulder(0.55, 0.35, 21), flat(COLORS.rock), 8);
   /** What each boss throws besides rocks: fireballs, shards of ice, crackling feathers, thorny seeds and blobs of ink. */
@@ -119,8 +121,6 @@ export class SceneView {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.enabled = this.sun.castShadow = true; // for good, see setQuality
-    this.scene.fog = new THREE.Fog(0xb0718f, 45, 170);
-    this.sun.position.set(9, 14, -16);
     this.sun.shadow.mapSize.set(1024, 1024);
     Object.assign(this.sun.shadow.camera, { left: -17, right: 17, top: 17, bottom: -17, near: 1, far: 50 });
     this.sun.shadow.bias = -0.002;
@@ -141,10 +141,8 @@ export class SceneView {
     this.rocks.frustumCulled = false;
     for (const m of Object.values(this.shots)) m.frustumCulled = false;
     this.rocks.castShadow = true;
-    const fill = new THREE.DirectionalLight(0xc9b8ff, 1.1); // lights the side facing the player, away from the sunset
-    fill.position.set(-6, 9, 14);
-    this.scene.add(this.sky, makeIsland(), this.sun, fill, new THREE.HemisphereLight(0xb9a5e8, 0x6b5a66, 1.9), this.hellglow, this.stage.root, this.fight);
-    this.fight.add(this.dummy, this.rocks, ...Object.values(this.shots), ...this.markViews.map(v => v.group),
+    this.scene.add(this.weather.sky, ...this.weather.lights, this.hellglow, this.stage.root, this.fight);
+    this.fight.add(this.glow, this.dummy, this.rocks, ...Object.values(this.shots), ...this.markViews.map(v => v.group),
       this.slamMark, this.chargeMark, this.breathMark, this.spells.root, this.strikes.root);
     const plane = new THREE.PlaneGeometry(), ghostly = solid(plane, 0, 0), curved = solid(plane, 0, 0);
     ghostly.material.transparent = true; // as the Stag spirit is
@@ -173,6 +171,28 @@ export class SceneView {
     return view;
   }
 
+  /** How a place looks. It is made when it is first needed. Only this one and the one before it are kept. */
+  placeView(id: PlaceId): PlaceView {
+    let view = this.places.get(id);
+    if (!view) {
+      view = new PLACE_VIEWS[id]();
+      this.scene.add(view.root);
+    }
+    this.places.delete(id);
+    this.places.set(id, view);
+    for (const [old, { root }] of [...this.places].slice(0, -2)) {
+      this.places.delete(old);
+      this.scene.remove(root);
+      root.traverse(o => {
+        const { geometry, material } = o as THREE.Mesh;
+        geometry?.dispose();
+        (material as THREE.Material | undefined)?.dispose();
+        (o as THREE.InstancedMesh).isInstancedMesh && (o as THREE.InstancedMesh).dispose();
+      });
+    }
+    return view;
+  }
+
   /** Prepares a boss for the graphics card, both solid and see-through, which need different programs. */
   private ready({ root, body }: BossView) {
     this.compile(root);
@@ -195,6 +215,7 @@ export class SceneView {
   /** Reacts to things that happen in an instant. `me` is the wizard on this computer. */
   react(events: GameEvent[], me: number, w: World): void {
     for (const boss of this.bosses.values()) boss.react?.(events);
+    if (!this.showing) this.places.get(w.land.place)?.react?.(events, this.spells);
     this.strikes.react(events, w);
     for (const e of events) {
       if (e.type === 'player-hit' && e.who === me) this.trauma = 1;
@@ -219,6 +240,7 @@ export class SceneView {
   draw(w: World, aim: number, pitch: number, dt: number): void {
     this.clock += dt;
     const { showing } = this;
+    this.drawPlace(w, dt);
     if (this.stage.root.visible !== !!showing) {
       this.stage.root.visible = !!showing;
       this.fight.visible = !showing;
@@ -227,6 +249,7 @@ export class SceneView {
     }
     if (showing) {
       this.stage.draw(showing, this.camera, { width: this.canvas.clientWidth, height: this.canvas.clientHeight }, dt, this.clock);
+      this.look(0, 0);
       this.renderer.render(this.scene, this.camera);
       return;
     }
@@ -236,6 +259,7 @@ export class SceneView {
     this.spells.draw(w, dt);
     this.strikes.draw(w, dt);
     this.moveCamera(w, aim, pitch, dt);
+    this.look(w.player.x, w.player.z);
     this.seeThrough(w, dt);
     this.prepare();
     this.renderer.render(this.scene, this.camera);
@@ -262,6 +286,20 @@ export class SceneView {
   private keep() {
     const programs = this.renderer.info.programs ?? [];
     for (; this.keeping < programs.length; this.keeping++) programs[this.keeping].usedTimes++;
+  }
+
+  private drawPlace(w: World, dt: number) {
+    const here = this.placeView(w.land.place);
+    if (here instanceof Garden) here.lit = i => this.lamps(i);
+    for (const { root } of this.places.values()) root.visible = root === here.root;
+    this.weather.set(here.air);
+    shared.time.value = this.clock;
+    here.draw?.({ land: w.land, w, dt: w.paused ? 0 : dt, clock: this.clock, spells: this.spells });
+  }
+  /** Tells tall things where the wizard is, so that they can be seen through in front of them. */
+  private look(x: number, z: number) {
+    this.camera.updateMatrixWorld();
+    shared.who.value.set(x, 1.15, z).applyMatrix4(this.camera.matrixWorldInverse);
   }
 
   private moveCamera({ player: p }: World, aim: number, pitch: number, dt: number) {
@@ -313,9 +351,12 @@ export class SceneView {
         this.fight.add(look.root);
       }
       look.draw(p, dt, this.clock, {
-        team: w.players.length > 1, hidden: w.effects.some(e => e.kind === 'runestorm' && e.by === p.id), time: w.time,
+        team: w.players.length > 1, rival: w.duel !== null && p.side !== w.player.side, shadow: w.duel !== null && !w.online && p !== w.player, hidden: w.effects.some(e => e.kind === 'runestorm' && e.by === p.id), time: w.time,
         elements: loadout(p.kit)?.build.elements, out: w.strikes.filter(s => s.kind === 'moon' && s.by === p.id && s.age >= 0).map(s => s.slot),
       });
+      const was = this.lifts.get(p.id) ?? 0, lift = was + (heightAt(w.land, p) - was) * ease(16, dt);
+      this.lifts.set(p.id, lift);
+      look.root.position.y = lift;
     }
     for (const [id, look] of this.wizards) {
       if (w.players.some(p => p.id === id)) continue;
@@ -323,12 +364,24 @@ export class SceneView {
       look.dispose();
       this.wizards.delete(id);
     }
+    let from = this.wizards.get(w.me)?.glow;
+    if (!from?.bright) for (const { glow } of this.wizards.values()) if (glow.bright > (from?.bright ?? 0)) from = glow;
+    this.glow.intensity = (from?.bright ?? 0) * 9;
+    if (!from?.bright) return;
+    this.glow.color.copy(from.color);
+    from.lamp.getWorldPosition(this.glow.position);
   }
 
   private drawBoss(w: World, dt: number) {
     const g = w.golem!, real = !g.dummy;
-    this.setMood(g.boss);
     this.dummy.visible = g.dummy;
+    if (w.duel) { // the rival it stands for is drawn as a wizard
+      for (const { root } of this.bosses.values()) root.visible = false;
+      for (const mark of [this.slamMark, this.chargeMark, this.breathMark]) mark.visible = false;
+      this.drawMarks([]);
+      this.hellglow.intensity = 0;
+      return;
+    }
     this.flinch = Math.max(0, this.flinch - dt * 4);
     this.wobble = Math.max(0, this.wobble - dt * 1.1);
     const glow = BOSSES[g.boss].glow;
@@ -410,19 +463,6 @@ export class SceneView {
   private fan(boss: BossId): THREE.BufferGeometry {
     const { range, half } = breathOf(boss);
     return new THREE.CircleGeometry(Math.max(1, range), 24, Math.PI / 2 - Math.max(0.05, half), Math.max(0.1, half * 2)).rotateX(-Math.PI / 2);
-  }
-
-  /** Tints the sky, fog and sunlight to suit the boss, and puts them back for the golem. */
-  private setMood(boss: BossId) {
-    if (this.mood === boss) return;
-    this.mood = boss;
-    const m = MOODS[boss], u = (this.sky.material as THREE.ShaderMaterial).uniforms;
-    u.top.value.setHex(m.top);
-    u.middle.value.setHex(m.middle);
-    u.horizon.value.setHex(m.horizon);
-    u.sun.value.setHex(m.sun);
-    (this.scene.fog as THREE.Fog).color.setHex(m.fog);
-    this.sun.color.setHex(m.light);
   }
 
   private drawRocks(w: World) {

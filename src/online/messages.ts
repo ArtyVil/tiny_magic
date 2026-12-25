@@ -1,5 +1,6 @@
 import type { CastScore } from '../casting/chant';
 import { MIX_PAIRS, SIGNATURES, SPELLS, isSpell, spellOf, type MixId } from '../spells';
+import { FORMATS } from '../game/duel';
 import { isBoss, type BossId } from '../game/elements';
 import { NEUTRAL, kitOf, readBuild, type Build } from '../game/loadout';
 import type { CastResult, GameEvent, Stats, World } from '../game/world';
@@ -17,10 +18,12 @@ export type ToServer =
   | { t: 'ready'; on: boolean }
   /** Picks who the team fights next. Only while practising. */
   | { t: 'boss'; boss: BossId }
+  /** Picks a duel instead: 0 for everyone alone, or one of the ways to make two pairs. A server of before there were duels ignores it. */
+  | { t: 'duel'; format: number }
   | { t: 'ping' }
   | { t: 'leave' };
 
-export type Shown = Pick<World, 'time' | 'phase' | 'players' | 'golem' | 'effects' | 'strikes' | 'rocks'>;
+export type Shown = Pick<World, 'time' | 'phase' | 'players' | 'golem' | 'effects' | 'strikes' | 'rocks'> & { /** Missing from a server of before there were places. */ land?: World['land']; duel?: World['duel'] };
 export interface State {
   t: 'state';
   /** The server's own clock, in seconds. */
@@ -30,6 +33,8 @@ export interface State {
   ready: number[];
   /** Who the team fights next. */
   boss: BossId;
+  /** How they fight each other instead, or null for the boss. */
+  duel?: number | null;
   /** Seconds until the fight starts, once everyone is ready. */
   starting: number | null;
   w: Shown;
@@ -41,10 +46,11 @@ export type ToClient =
   /** Puts the wizard back where the server has them. */
   | { t: 'put'; x: number; z: number }
   | { t: 'cast'; result: CastResult }
-  | { t: 'over'; phase: 'won' | 'lost'; time: number; stats: Stats; boss: BossId }
+  | { t: 'over'; phase: 'won' | 'lost'; time: number; stats: Stats; boss: BossId; /** After a duel, the names of those who won. */ winners?: string[] }
   | State;
 
 export const readBoss = (v: unknown): BossId | null => (isBoss(v) ? v : null);
+export const readFormat = (v: unknown): number | null => (Number.isInteger(v) && (v as number) >= 0 && (v as number) < FORMATS ? (v as number) : null);
 
 /** The number of a build that came over the network, or null for anything that isn't one. */
 export function readKit(v: unknown): number | null {

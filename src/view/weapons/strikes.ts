@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ahead, distance } from '../../game/combat';
 import { POUND_REACH, SWEEP_REACH, type Strike } from '../../game/weapons';
+import { seenBy } from '../../game/duel';
 import type { GameEvent, World } from '../../game/world';
 import { burst, part, UP } from '../look';
 import type { SpellView } from '../spell-view';
@@ -60,7 +61,7 @@ export class StrikeView {
       if (s.age < 0) continue;
       let look = this.shown.get(s.id);
       if (!look) {
-        this.shown.set(s.id, look = this.make(s, w));
+        this.shown.set(s.id, look = this.make(s, seenBy(w, s)));
         this.root.add(look.root);
       }
       look.root.position.set(s.x, look.root.position.y, s.z);

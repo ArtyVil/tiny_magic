@@ -39,7 +39,7 @@ export class Lanterns implements HeldWeapon {
   readonly root = new THREE.Group();
   private readonly lamps: Lamp[];
   private readonly moths: THREE.Group[];
-  private readonly glow = new SpellGlow();
+  readonly glow = new SpellGlow();
 
   constructor(band: number) {
     const paint = vertexPaint(), glass = new THREE.MeshBasicMaterial({ color: 0xbfb4e6, transparent: true, opacity: 0.14, depthWrite: false });

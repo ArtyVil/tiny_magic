@@ -2,6 +2,7 @@ import { elementsOf, type SpellKind } from '../spells';
 import { ATTUNED_PLAIN, ATTUNED_POWER, ATTUNED_SECONDS, CHAIN_RESTS, CHAIN_SECONDS, type ConstellationId } from './attunement';
 import { MOMENTUM, MOMENTUM_SECONDS, PATIENCE_EACH, PATIENCE_MOST } from './characters';
 import { distance, heal, hurtGolem, interrupt, standing } from './combat';
+import { alliesOf } from './duel';
 import { ignite, root, slow, soak } from './effects';
 import { loadout } from './loadout';
 import { primed } from './weapons';
@@ -40,6 +41,7 @@ export function bonusFor(w: World, p: Player, spell: ReadySpell): number {
 
 /** Arlo's next spell after a dodge is stronger, and their next attack is a beam. */
 export function dodged(w: World, p: Player): void {
+  if (p.body) p.body.rootLeft = 0; // it tears a wizard out of vines
   if (loadout(p.kit)?.character.id !== 'arlo') return;
   grant(w, p, 'momentum', MOMENTUM_SECONDS);
   primed(w, p);
@@ -68,6 +70,6 @@ const SPECIAL: Record<ConstellationId, (w: World, p: Player) => void> = {
   seasons(w, p) { heal(p, 10); slow(w, 3, p.id); ignite(w, 3, p.id); },
   peak(w, p) { hurtGolem(w, 14, 'quake', false, p.id); interrupt(w); },
   stones(w, p) { root(w, 2); hurtGolem(w, 10, 'nature', false, p.id); },
-  rain(w, p) { for (const q of w.players) if (standing(q) && distance(p, q) <= RAIN_RADIUS) { heal(q, 10); q.chill = 0; } },
+  rain(w, p) { for (const q of alliesOf(w, p.id)) if (standing(q) && distance(p, q) <= RAIN_RADIUS) { heal(q, 10); q.chill = 0; } },
   aurora(w, p) { soak(w, 3); slow(w, 3, p.id); hurtGolem(w, 6, 'storm', false, p.id); },
 };

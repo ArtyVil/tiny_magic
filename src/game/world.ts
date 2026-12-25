@@ -7,6 +7,8 @@ import { checkLost, distance, end, nimble, standing, stepBlows, swiftness, weari
 import type { BossId } from './elements';
 import { createGolem, healthFor, stepGolem, type Golem, type Rock } from './golem';
 import { NEUTRAL, loadout } from './loadout';
+import { against, aimedAt, alliesOf, facing, takePlaces, type Duel } from './duel';
+import { aside, layLand, placeOf, stepLand, type Land } from './places';
 import { remember } from './signatures';
 import { SPECS, ULTIMATE_WAIT } from './spellbook';
 import { follow, stepStrikes, stepWeapon, unused, type Armed, type Strike } from './weapons';
@@ -25,6 +27,8 @@ export const BASE_RECHARGE = 2.5;
 const STREAK_SAVES = 0.4, STREAK_ACCURACY = 0.9;
 export const LONGEST_STREAK = 3;
 export const rechargeFor = (streak: number) => BASE_RECHARGE - STREAK_SAVES * Math.min(streak, LONGEST_STREAK);
+/** How wide a wizard is, for walking round things. */
+export const BODY = 0.45;
 const FIZZLE_PAUSE = 1, GREAT = 1.5, GREAT_DELAY = 1, WEAK = 0.5, MISFIRE = 0.25, MISFIRE_HURT = 5;
 const LONGEST_FRAME = 0.1;
 /** Bringing a fallen friend back: how close, how long, and the health they get. */
@@ -67,9 +71,13 @@ export interface Player extends Who {
   away: boolean;
   /** Boss effects: seconds of chill left, seconds frozen (no casting), and heat building up from the dragon. */
   chill: number; frozen: number; heat: number;
+  /** Only in duels: which side they are on, and what stands in for them when a spell goes for them. */
+  side: number; body: Golem | null;
+  /** Harm over time they haven't felt yet, when their chant can be thrown off again, and being pushed. */
+  sore: number; joltedUntil: number; shove: { x: number; z: number; left: number };
 }
 /** A hit that is about to land. */
-export interface Blow { who: number; amount: number; x: number; z: number; wait: number; element?: ElementId }
+export interface Blow { who: number; amount: number; x: number; z: number; wait: number; element?: ElementId; /** In a duel, whose it is. */ by?: number }
 export interface World {
   time: number; phase: 'practice' | 'fight' | 'won' | 'lost'; paused: boolean;
   players: Player[]; /** The id of the wizard on this computer. */ me: number;
@@ -77,6 +85,10 @@ export interface World {
   readonly player: Player; staff: ReadySpell[]; readonly stats: Stats;
   /** Played with friends, so time never slows and the team falls only together. */
   online: boolean; blows: Blow[];
+  /** Where it takes place, and how the things there are doing. */
+  land: Land;
+  /** Set when wizards fight each other instead of a boss. */
+  duel: Duel | null;
   golem: Golem | null; effects: Effect[]; /** What weapons have sent out. */ strikes: Strike[]; rocks: Rock[]; nextId: number;
   /** What has happened since the last step. step() hands these over and clears them. */
   events: GameEvent[];
@@ -95,12 +107,22 @@ export function createTeamWorld(phase: 'practice' | 'fight', team: Who[], boss: 
   return newWorld(phase, team.map(newPlayer), true, boss);
 }
 
+/** Wizards against each other. `format` is 0 for everyone alone, or a way to make two pairs. Offline, the second one is played by the game. */
+export function createDuel(team: Who[], format: number, online = true): World {
+  const w = newWorld('fight', team.map(newPlayer), online);
+  w.duel = { format, winner: null };
+  w.land = layLand('duel', team.length);
+  takePlaces(w.players, format);
+  facing(w);
+  return w;
+}
+
 function newWorld(phase: 'practice' | 'fight', players: Player[], online: boolean, boss: BossId = 'golem'): World {
   if (phase === 'fight') for (const p of players) for (const s of loadout(p.kit)?.spells ?? []) if (SPECS[s.id].kind === 'ultimate') p.ready[s.id] = ULTIMATE_WAIT;
   return {
-    time: 0, phase, paused: false, effects: [], strikes: [], rocks: [], nextId: 1, events: [], recent: [], online, blows: [],
+    time: 0, phase, paused: false, effects: [], strikes: [], rocks: [], nextId: 1, events: [], recent: [], online, blows: [], land: layLand(placeOf(phase, boss), players.length),
     golem: createGolem(phase === 'practice', players.length, boss, armed(players)),
-    players, me: 1,
+    players, me: 1, duel: null,
     get player() { return this.players.find(p => p.id === this.me)!; },
     get staff() { return this.player.staff; },
     set staff(held) { this.player.staff = held; },
@@ -117,6 +139,7 @@ export function newPlayer({ id, slot, name, kit = NEUTRAL }: Who): Player {
     kit: l ? kit : NEUTRAL, maxHp, mana: l?.mana ?? 0, ward: 0, ready: {}, until: noBoons(), chain: [], chainUntil: 0, chainRests: 0, trail: [],
     id, slot, name, x: [0, 2.6, -2.6, 5.2][slot], z: 7, aim: 0, hp: maxHp, castPause: 0, dodge: { x: 0, z: 0, left: 0 }, dodgeWait: 0,
     staff: [], streak: 0, weapon: unused(), stats: { casts: 0, qualitySum: 0, retriesInRow: 0, found: [] }, down: false, help: 0, away: false, chill: 0, frozen: 0, heat: 0,
+    side: 0, body: null, sore: 0, joltedUntil: 0, shove: { x: 0, z: 0, left: 0 },
   };
 }
 
@@ -131,7 +154,7 @@ export function removePlayer(w: World, id: number): void {
   w.players = w.players.filter(p => p.id !== id);
   if (!w.players.length) return;
   const g = w.golem;
-  if (g && !g.dummy) {
+  if (g && !g.dummy && !w.duel) {
     const most = healthFor(w.players.length, g.boss, armed(w.players));
     g.hp *= most / g.maxHp;
     g.maxHp = most;
@@ -159,7 +182,7 @@ export function cast(w: World, score: CastScore, random: () => number, p = w.pla
   else p.streak = 0;
   if (outcome === 'fizzle') p.castPause = FIZZLE_PAUSE;
   else if (outcome === 'misfire') {
-    misfire(w, kind, MISFIRE, p);
+    against(w, w.duel && aimedAt(w, p), () => misfire(w, kind, MISFIRE, p));
     p.hp = Math.max(Math.min(1, p.hp), p.hp - MISFIRE_HURT);
   } else {
     const great = score.great ? GREAT : 1, kit = loadout(p.kit);
@@ -174,7 +197,7 @@ export function cast(w: World, score: CastScore, random: () => number, p = w.pla
     });
     if (outcome === 'altered') discover(p, score.mix!);
   }
-  if (w.online) w.events.push({ type: 'cast', who: p.id, outcome, kind });
+  if (w.online || w.duel) w.events.push({ type: 'cast', who: p.id, outcome, kind });
   return { score, odds, outcome, kind, replaced };
 }
 
@@ -191,16 +214,25 @@ function discover(p: Player, mix: MixId) {
   if (!p.stats.found.includes(mix)) p.stats.found.push(mix);
 }
 
-export function step(w: World, realSeconds: number, input: Input, random: () => number): GameEvent[] {
+/** `others` are what the game does with the wizards it plays itself. */
+export function step(w: World, realSeconds: number, input: Input, random: () => number, others?: Map<number, Input>): GameEvent[] {
   if (w.paused || w.phase === 'won' || w.phase === 'lost') return [];
   const dt = Math.min(realSeconds, LONGEST_FRAME) * (input.drawing ? DRAW_TIME_SCALE : 1);
   w.time += dt;
-  if (movePlayer(w.player, dt, input, false, swiftness(w, w.player), nimble(w, w.player))) {
-    w.events.push({ type: 'dodge', who: w.player.id });
-    dodged(w, w.player);
+  for (const p of w.players) {
+    const theirs = p === w.player ? input : others?.get(p.id);
+    if (!theirs || !standing(p)) continue;
+    if (movePlayer(p, dt, theirs, false, swiftness(w, p), nimble(w, p))) {
+      w.events.push({ type: 'dodge', who: p.id });
+      dodged(w, p);
+    }
+    aside(w.land, p, BODY);
+    stepStaff(w, p, dt, theirs);
   }
-  stepStaff(w, w.player, dt, input);
-  return stepArena(w, dt, random);
+  const events = stepArena(w, dt, random);
+  facing(w);
+  if (events.some(e => e.type === 'settled') && w.duel!.winner !== w.player.side) w.phase = 'lost'; // seen from this computer
+  return events;
 }
 
 /** Moves the fight on for a whole team. Where each wizard stands comes from their own computer. */
@@ -220,6 +252,7 @@ function stepArena(w: World, dt: number, random: () => number): GameEvent[] {
   stepEffects(w, dt);
   stepStrikes(w, dt);
   stepGolem(w, dt, random);
+  stepLand(w, dt);
   const { events } = w;
   w.events = [];
   return events;
@@ -229,7 +262,7 @@ function stepArena(w: World, dt: number, random: () => number): GameEvent[] {
 function stepHelp(w: World, dt: number) {
   for (const p of w.players) {
     if (!p.down) continue;
-    const friend = w.players.find(q => standing(q) && distance(p, q) <= HELP_RANGE);
+    const friend = alliesOf(w, p.id).find(q => standing(q) && distance(p, q) <= HELP_RANGE);
     p.help = Math.max(0, p.help + (friend ? dt : -dt) / HELP_SECONDS);
     if (!friend || p.help < 1) continue;
     getUp(w, p, friend.id);
@@ -260,6 +293,10 @@ export function movePlayer(p: Player, dt: number, input: Input, slowDrawing = fa
   const dodging = Math.min(p.dodge.left, dt), walking = dt - dodging;
   const speed = WALK_SPEED * swift * (input.chanting || (slowDrawing && input.drawing) ? CHANT_SPEED : 1);
   p.dodge.left -= dodging;
+  const pushed = Math.min(p.shove.left, dt);
+  p.shove.left -= pushed;
+  p.x += p.shove.x * pushed;
+  p.z += p.shove.z * pushed;
   p.x += p.dodge.x * dodging * (DODGE_DISTANCE / DODGE_SECONDS) + x * speed * walking;
   p.z += p.dodge.z * dodging * (DODGE_DISTANCE / DODGE_SECONDS) + z * speed * walking;
   keepInside(p, 0.6);
@@ -276,6 +313,9 @@ export function keepInside(p: { x: number; z: number }, radius: number): boolean
 }
 
 function stepStaff(w: World, p: Player, dt: number, act?: Act) {
+  against(w, w.duel && aimedAt(w, p, act?.aim), () => useStaff(w, p, dt, act));
+}
+function useStaff(w: World, p: Player, dt: number, act?: Act) {
   const kit = loadout(p.kit);
   if (kit) {
     p.mana = Math.min(kit.mana, p.mana + kit.regen * dt);

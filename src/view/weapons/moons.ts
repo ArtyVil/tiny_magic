@@ -68,7 +68,7 @@ export class Moons implements HeldWeapon {
   readonly root = new THREE.Group();
   private moons: { made: Moon; element: ElementId | undefined; size: number }[] = [];
   private readonly lights = new SpellLights();
-  private readonly glow = new SpellGlow();
+  readonly glow = new SpellGlow();
   private turn = 0;
 
   constructor(private readonly band: number) {

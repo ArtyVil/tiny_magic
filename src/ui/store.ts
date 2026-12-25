@@ -2,8 +2,8 @@ import { readBuild, type Build } from '../game/loadout';
 import { MIX_IDS, type MixId } from '../spells';
 
 export interface Settings { volume: number; mouse: number; shake: number; flashes: boolean; quality: 'auto' | 0 | 1 | 2 | 3; largeText: boolean; /** Touch controls: on a phone by default. */ touch: 'auto' | 'on' | 'off' }
-/** `found` is the mixed spells this player has made, and `build` the character and elements they chose last. */
-export interface Saved { settings: Settings; found: MixId[]; build: Build | null }
+/** `found` is the mixed spells this player has made, `build` the character and elements they chose last, and `run` their best lantern run in seconds. */
+export interface Saved { settings: Settings; found: MixId[]; build: Build | null; run: number | null }
 
 const KEY = 'tiny-magic', NAME_KEY = 'tiny-magic-name', PLACE_KEY = 'tiny-magic-place';
 export const DEFAULTS: Settings = { volume: 0.6, mouse: 1, shake: 1, flashes: true, quality: 'auto', largeText: false, touch: 'auto' };
@@ -16,7 +16,7 @@ function browserStorage(): Storage | undefined {
 
 /** Reads what was saved. Anything missing or damaged falls back to its default. */
 export function loadStore(storage = browserStorage()): Saved {
-  let data: { settings?: Partial<Record<keyof Settings, unknown>>; found?: unknown; build?: unknown } | null = null;
+  let data: { settings?: Partial<Record<keyof Settings, unknown>>; found?: unknown; build?: unknown; run?: unknown } | null = null;
   try { data = JSON.parse(storage?.getItem(KEY) ?? 'null'); } catch { /* start fresh */ }
   const s = data?.settings ?? {}, d = DEFAULTS;
   const number = (v: unknown, low: number, high: number, normal: number) =>
@@ -32,6 +32,7 @@ export function loadStore(storage = browserStorage()): Saved {
     },
     found: MIX_IDS.filter(m => found.includes(m)),
     build: readBuild(data?.build),
+    run: typeof data?.run === 'number' && data.run > 0 && data.run < 600 ? data.run : null,
   };
 }
 

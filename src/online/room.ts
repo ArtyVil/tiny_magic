@@ -2,8 +2,9 @@ import { dodged } from '../game/boons';
 import { nimble, standing, swiftness } from '../game/combat';
 import type { BossId } from '../game/elements';
 import { createGolem } from '../game/golem';
-import { cast, createTeamWorld, keepInside, newPlayer, removePlayer, setKit, stepTeam, type Act, type GameEvent, type World } from '../game/world';
-import { kitOrNeutral, readBoss, readKit, readName, readScore, type Refusal, type State, type ToClient } from './messages';
+import { BODY, cast, createDuel, createTeamWorld, keepInside, newPlayer, removePlayer, setKit, stepTeam, type Act, type GameEvent, type World } from '../game/world';
+import { aside } from '../game/places';
+import { kitOrNeutral, readBoss, readFormat, readKit, readName, readScore, type Refusal, type State, type ToClient } from './messages';
 
 /** One player's connection. */
 export interface Line { send(text: string): void; close(): void }
@@ -33,6 +34,8 @@ export class Room {
   private starting: number | null = null;
   /** Who the team fights next. */
   private boss: BossId = 'golem';
+  /** How they fight each other instead, or null. */
+  private duel: number | null = null;
   /** Seconds since the fight ended. */
   private ended = 0;
   private events: GameEvent[] = [];
@@ -66,6 +69,7 @@ export class Room {
       case 'move': this.move(seat, m); break;
       case 'ready': seat.ready = m.on === true; break;
       case 'boss': this.pickBoss(readBoss(m.boss)); break;
+      case 'duel': this.pickDuel(readFormat(m.format)); break;
       case 'build': this.rebuild(seat, readKit(m.build)); break;
       case 'leave': this.remove(seat); break;
       case 'cast': {
@@ -102,12 +106,26 @@ export class Room {
 
   /** Changes who the practice target stands in for. Everyone has to agree to the new choice again. */
   private pickBoss(boss: BossId | null) {
-    if (!boss || boss === this.boss || this.world.phase !== 'practice') return;
+    if (!boss || (boss === this.boss && this.duel === null) || this.world.phase !== 'practice') return;
+    this.duel = null;
+    this.agree();
+    if (boss === this.boss) return;
     this.boss = boss;
     this.world.golem = createGolem(true, this.seats.length, boss);
     this.world.effects = [];
     this.world.strikes = [];
     this.world.rocks = [];
+  }
+
+  /** They will fight each other next. */
+  private pickDuel(format: number | null) {
+    if (format === null || format === this.duel || this.world.phase !== 'practice') return;
+    this.duel = format;
+    this.agree();
+  }
+
+  /** What comes next has changed, so everyone has to say again that they are ready. */
+  private agree() {
     this.starting = null;
     for (const seat of this.seats) seat.ready = false;
   }
@@ -170,6 +188,7 @@ export class Room {
       dodged(this.world, p);
     }
     keepInside(to, 0.6);
+    aside(this.world.land, to, BODY);
     const far = Math.hypot(to.x - p.x, to.z - p.z), share = far > seat.reach ? seat.reach / far : 1;
     Object.assign(p, { x: p.x + (to.x - p.x) * share, z: p.z + (to.z - p.z) * share, aim: m.aim });
     seat.reach -= far * share;
@@ -187,7 +206,7 @@ export class Room {
   }
 
   private enter(phase: 'practice' | 'fight') {
-    this.world = createTeamWorld(phase, this.seats, this.boss);
+    this.world = phase === 'fight' && this.duel !== null ? createDuel(this.seats, this.duel) : createTeamWorld(phase, this.seats, this.boss);
     this.round++;
     this.ended = 0;
     this.starting = null;
@@ -202,36 +221,40 @@ export class Room {
     const acts = new Map(this.seats.map(s => [s.id, s.act]));
     for (let left = seconds; left > 1e-6; left -= STEP) {
       const events = stepTeam(this.world, Math.min(left, STEP), acts, this.random);
-      for (const e of events) if (e.type === 'dash' || e.type === 'rewind') this.carried(e);
+      for (const e of events) if (e.type === 'dash' || e.type === 'rewind' || e.type === 'shoved') this.carried(e);
       this.events.push(...events);
       for (const { act } of this.seats) act.release = act.releaseAll = act.strike = false; // a click counts once
     }
   }
 
-  /** A spell has moved its caster. A Blade dash is run on their own computer, and Rewind is decided here. */
-  private carried({ type, who, x, z }: GameEvent) {
+  /** A spell has moved someone. A Blade dash and a push are run on their own computer, and Rewind is decided here. */
+  private carried({ type, who, x, z, far }: GameEvent) {
     const seat = this.seats.find(s => s.id === who);
     if (!seat) return;
+    if (type === 'shoved') { seat.reach += far as number; return; }
     seat.reach = type === 'dash' ? seat.reach + DASH_REACH : 0; // moves sent before the news of a Rewind get nowhere
     if (type === 'rewind' && seat.line) this.tell(seat.line, { t: 'put', x: x as number, z: z as number });
   }
 
   /** Tells everyone how they did, shows the end for a moment, and opens the practice arena again. */
   private finish(seconds: number) {
-    const { phase, time } = this.world;
+    const { phase, time, duel, players } = this.world, winners = duel ? players.filter(p => p.side === duel.winner) : [];
     this.events.push(...this.world.events); // someone leaving can end a fight between steps
     this.world.events = [];
     if (!this.ended) for (const seat of this.seats)
-      if (seat.line) this.tell(seat.line, { t: 'over', phase: phase as 'won' | 'lost', time, stats: this.player(seat)!.stats, boss: this.boss });
+      if (seat.line) this.tell(seat.line, {
+        t: 'over', phase: duel ? (winners.some(p => p.id === seat.id) ? 'won' : 'lost') : (phase as 'won' | 'lost'), time, stats: this.player(seat)!.stats, boss: this.boss,
+        ...(duel && { winners: winners.map(p => p.name) }),
+      });
     this.ended += seconds;
     if (this.ended >= SHOW_END) this.enter('practice');
   }
 
   private state(): string {
-    const { time, phase, players, golem, effects, strikes, rocks } = this.world;
+    const { time, phase, players, golem, effects, strikes, rocks, land, duel } = this.world;
     const state: State = {
-      t: 'state', at: this.clock, round: this.round, boss: this.boss, ready: this.seats.filter(s => s.ready).map(s => s.id), starting: this.starting,
-      w: { time, phase, players, golem, effects, strikes, rocks }, events: this.events,
+      t: 'state', at: this.clock, round: this.round, boss: this.boss, duel: this.duel, ready: this.seats.filter(s => s.ready).map(s => s.id), starting: this.starting,
+      w: { time, phase, players, golem: duel ? null : golem, effects, strikes, rocks, land, duel }, events: this.events, // in a duel each computer works out who it looks at
     };
     return JSON.stringify(state, (k, v) => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : k === 'trail' ? undefined : v));
   }

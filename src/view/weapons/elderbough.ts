@@ -42,7 +42,7 @@ export class Elderbough implements HeldWeapon {
   });
   private readonly held = [0, 1].map(() => new THREE.Mesh(new THREE.IcosahedronGeometry(0.105, 1), light(0xffffff)));
   private readonly ribbon: THREE.Mesh;
-  private readonly glow = new SpellGlow();
+  readonly glow = new SpellGlow();
 
   constructor(band: number) {
     const paint = vertexPaint();

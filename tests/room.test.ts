@@ -425,3 +425,92 @@ test('weapons work online: a click attacks, a held button keeps attacking, and e
   pass(room, 0.05, a, b);
   expect(b.state.w.strikes).toEqual([]);
 });
+
+/** Friends who have chosen to fight each other. */
+function duel(n = 2, format = 0) {
+  const room = new Room('BCDF', () => 0.5), all = Array.from({ length: n }, (_, i) => connect(room, { name: ['Ada', 'Grace', 'Alan', 'Edsger'][i] }));
+  all[0].say({ t: 'duel', format });
+  for (const f of all) f.say({ t: 'ready', on: true });
+  pass(room, 3.1, ...all);
+  return { room, all, a: all[0], b: all[1] };
+}
+
+test('friends can choose to fight each other, and go back to a boss', () => {
+  const room = new Room('BCDF'), a = connect(room), b = connect(room);
+  a.say({ t: 'ready', on: true });
+  b.say({ t: 'duel', format: 0 });
+  pass(room, 0.05);
+  expect(a.state).toMatchObject({ duel: 0, ready: [], w: { phase: 'practice', duel: null } });
+  b.say({ t: 'duel', format: 2 });
+  pass(room, 0.05);
+  expect(a.state.duel).toBe(2);
+  a.say({ t: 'boss', boss: 'golem' }); // the boss that was chosen before the duel
+  pass(room, 0.05);
+  expect(a.state).toMatchObject({ duel: null, boss: 'golem' });
+});
+
+test.each([9, -1, 1.5, '2', null, undefined])('a kind of duel that does not exist changes nothing: %s', format => {
+  const room = new Room('BCDF'), a = connect(room);
+  a.say({ t: 'duel', format } as never);
+  pass(room, 0.05);
+  expect(a.state.duel).toBeNull();
+});
+
+test('a duel starts with everyone in the arena on their own side, facing the middle', () => {
+  const { a, b } = duel();
+  expect(a.state).toMatchObject({ w: { phase: 'fight', duel: { format: 0, winner: null }, land: { place: 'duel' } } });
+  expect([me(a).side, me(b).side]).toEqual([0, 1]);
+  expect(me(a).z).toBeGreaterThan(8);
+  expect(me(b).z).toBeLessThan(-8);
+  a.say({ t: 'duel', format: 1 }); // too late to change it
+  expect(a.state.duel).toBe(0);
+  const pairs = duel(4, 2);
+  expect(pairs.all.map(f => me(f).side)).toEqual([0, 1, 0, 1]);
+});
+
+test('everyone hears for themselves whether they won the duel, and who did', () => {
+  const { room, a, b } = duel();
+  room.world.players[1].hp = 1;
+  room.world.players[1].x = 13; // in the ring of fire once it closes
+  room.world.time = 121;
+  pass(room, 1.5, a, b);
+  expect(a.last('over')).toMatchObject({ phase: 'won', winners: ['Ada'] });
+  expect(b.last('over')).toMatchObject({ phase: 'lost', winners: ['Ada'] });
+  pass(room, 4.1, a, b);
+  expect(a.state).toMatchObject({ duel: 0, w: { phase: 'practice', duel: null } });
+});
+
+test('when the last two fall together nobody wins, and leaving a duel gives it to the other', () => {
+  const both = duel();
+  for (const p of both.room.world.players) Object.assign(p, { hp: 0.5, x: 13, z: 0 });
+  both.room.world.time = 200;
+  both.room.world.players[1].z = 1;
+  pass(both.room, 2, both.a, both.b);
+  expect(both.a.last('over')!.winners!.length).toBeLessThan(2);
+  const left = duel();
+  left.b.say({ t: 'leave' });
+  pass(left.room, 0.1, left.a);
+  expect(left.a.last('over')).toMatchObject({ phase: 'won', winners: ['Ada'] });
+});
+
+test('a push in a duel may carry a wizard further than walking', () => {
+  const { room, a, b } = duel(), p = room.world.players[1];
+  Object.assign(room.world.players[0], { x: 0, z: -5 });
+  a.say({ t: 'move', x: 0, z: -5, aim: 0 });
+  room.world.players[0].staff = [{ kind: 'wind', power: 1, size: 1, great: false, readyIn: 0, left: 9 }];
+  p.dodge.left = 0;
+  pass(room, 0.05, a, b);
+  a.say({ t: 'move', x: 0, z: -5, aim: 0, release: true });
+  room.tick(0.05);
+  const push = b.state.events.find(e => e.type === 'shoved');
+  expect(push).toMatchObject({ who: b.id });
+  for (let i = 0; i < 3; i++) b.say({ t: 'move', x: p.x, z: p.z, aim: 0 }); // uses nothing up
+  expect((room as any).seats[1].reach).toBeGreaterThan(8);
+});
+
+test('a state of a duel between four stays small, and leaves out the stand-in for a boss', () => {
+  const room = duel(4), text = JSON.stringify(room.a.state);
+  expect(room.a.state.w.golem).toBeNull();
+  expect(room.a.state.w.players.every(p => p.body)).toBe(true);
+  expect(text.length).toBeLessThan(9000);
+});

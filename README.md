@@ -2,7 +2,7 @@
 
 A wizard game for the browser. Speak a chant or draw a rune to cast. The better you cast it, the likelier it is to work, and a chant with changed words can turn into a different spell.
 
-It has four characters with spells of their own, a practice area, six bosses (a stone golem, a fire dragon, a frost titan, a storm roc, an ancient tree and a tide kraken), seven elements with three spells each, and twenty-one changed spells. Choose who to fight from **Choose a boss** on the title or pause screen, alone or with up to three friends.
+It has four characters with spells of their own, a garden to practise in, six bosses (a stone golem, a fire dragon, a frost titan, a storm roc, an ancient tree and a tide kraken) that each have a level of their own, an arena for duels, seven elements with three spells each, and twenty-one changed spells. Choose who to fight from **Choose a boss** on the title or pause screen, alone or with up to three friends, or choose **Duel a shadow** to fight a wizard that the game plays.
 
 ## Characters
 
@@ -79,7 +79,7 @@ Practice lists your 13 spells on two pages. Press Q to turn the page.
 
 Every spell counts as its element, and a changed spell takes the average of its two. **Surf** is a wide wave that rolls forward from you, hits the boss once as it passes, shoves it back, and washes away rocks and fireballs in its path. It leaves a boss **soaked** for 5 seconds: Lightning hits it 1.5 times harder, Frost slows it 1.5 times longer, and fire can't burn it. The numbers are in `src/game/elements.ts`.
 
-Each boss has its own sky, look and attacks, and every one has a warning of at least 1.5 seconds. Every attack and its answer is listed under the Bosses tab of the spellbook, and the boss menu shows what each boss is weak to. All of it comes from one table in `src/game/bosses.ts`.
+Each boss has its own place, look and attacks, and every one has a warning of at least 1.5 seconds. Every attack and its answer is listed under the Bosses tab of the spellbook, and the boss menu shows what each boss is weak to. All of it comes from one table in `src/game/bosses.ts`.
 
 Each boss also has one mechanic of its own that changes how you fight it (all in `src/game/mechanics.ts`):
 
@@ -109,6 +109,25 @@ The damage of every spell is in the `DAMAGE` table in `src/game/effects.ts`. All
 
 **Team combos.** With friends, if two wizards release different single elements at the boss within about 1.2 seconds of each other, they merge into the changed spell of those two elements (fire and water make a geyser, storm and water a thunderstorm, and so on, all twenty-one pairs) with 50% more power than the two average. Healing and protecting spells are never used up this way. The game says who made it.
 
+## Places
+
+Each boss, practice and duels have a place of their own, with one thing in it that takes part in the fight. A place shows its rule when a fight begins, and the Spellbook lists them all.
+
+| Place | For | What it does |
+|---|---|---|
+| The Rune Garden | Practice | Plates make the target stand, move or throw rocks. Star pools fill your mana. A meter shows your damage. Six lamps make a timed run |
+| The Circle of Blades | Duels | Standing stones stop spells. Hold the star in the middle to recharge faster. A ring of fire closes in after 70 seconds |
+| The Buried Hall | Stone golem | Columns stop rocks, and the golem can be led into one |
+| The Elder's Bones | Fire dragon | A pool takes its breath for you once |
+| The Last Hearth | Frost titan | Nobody freezes near a burning brazier |
+| The Broken Stair | Storm roc | A rod takes the bolt meant for you, and ends your recharge |
+| The Elder Roots | Ancient tree | Star wells give mana |
+| The Drowned Rotunda | Tide kraken | Raised stones stay above the tide |
+
+What is used up comes back after a while, or at once when a spell of the right element touches it: Water for the pools, Fire for the braziers, Lightning for the rods and Nature for the wells.
+
+How the places and duels work, how they were built and what was measured is in [docs/environments.md](docs/environments.md).
+
 ## Run it
 
 You need [Node.js](https://nodejs.org) 22 or newer.
@@ -123,12 +142,13 @@ npm run dev
 
 ## Play with friends
 
-Two to four wizards fight a boss together (pick who in the lobby; changing it clears everyone's ready). Choose **Play with friends**, start a game, and send the 4-letter code or the link. The fight starts when everyone is ready.
+Two to four wizards fight a boss together, or one another (pick who in the lobby; changing it clears everyone's ready). Choose **Play with friends**, start a game, and send the 4-letter code or the link. The fight starts when everyone is ready.
 
 - The boss has 90% more health for each extra wizard, rests less between attacks, and goes for whoever hurt it last.
 - A wizard at 0 health falls. Stand beside them for 3 seconds to help them up. The team loses when everyone is down.
 - Time doesn't slow while you draw, and menus don't pause the fight.
 - If someone loses their connection, their place is kept for 30 seconds.
+- To fight one another instead, choose **Each other** in the lobby. Four can also fight two against two.
 
 This needs the match server. To try it on one computer, run `npm run server` beside `npm run dev` and open two browser windows.
 
@@ -193,7 +213,7 @@ Then put the address it prints, starting with `wss://`, in `.env.production`, an
 ```
 npm test                 # rules: casting, spells, golem, teams, saving
 npm run e2e              # the real game in Chrome and Edge, about 25 minutes
-npm run balance          # thousands of simulated fights with all 140 builds, about a minute (also: team, spells)
+npm run balance          # thousands of simulated fights with all 140 builds, about a minute (also: team, spells, duels)
 npm run bench            # how long the rules take for one cast
 npm run e2e:firefox      # first: npx playwright install firefox
 npx playwright test --project=look   # screenshots and frame rate, for a person to judge

@@ -3,6 +3,7 @@ import type { SpellKind } from '../spells';
 import { BOSSES } from './bosses';
 import { WIELDS } from './elements';
 import { healthFor, type Golem } from './golem';
+import { beside, grounded, warmed } from './places';
 import type { World } from './world';
 
 /**
@@ -48,13 +49,14 @@ export function defence(g: Golem): number {
 /** A rock thrown back at the golem, or a Boulder, splits its skin for a while. */
 export function crack(w: World, seconds = CRACKED_SECONDS): void {
   const g = w.golem;
-  if (!g || g.boss !== 'golem' || g.dummy) return;
+  if (!g || g.boss !== 'golem' || g.dummy || g.rival !== undefined) return;
   g.crackedLeft = Math.max(g.crackedLeft, seconds);
   w.events.push({ type: 'cracked' });
 }
 
 /** The titan's cold: a first hit chills, and a second while still chilled freezes. Gives whether this one froze them. */
 export function chill(w: World, p: World['players'][number]): void {
+  if (warmed(w, p)) return;
   if (p.chill > 0) {
     p.chill = 0;
     p.frozen = FREEZE_SECONDS;
@@ -85,7 +87,7 @@ function heat(w: World, g: Golem, dt: number): void {
   if (g.soakLeft > 0 || g.state === 'held') return;
   const radius = g.enraged ? ENRAGED_HEAT_RADIUS : HEAT_RADIUS;
   for (const p of w.players) {
-    if (!standing(p) || evading(w, p) || distance(p, g) > radius) { p.heat = Math.max(0, p.heat - dt); continue; }
+    if (!standing(p) || evading(w, p) || distance(p, g) > radius || beside(w, p, 'pool') >= 0) { p.heat = Math.max(0, p.heat - dt); continue; }
     p.heat += HEAT_PER_SECOND * dt;
     if (p.heat >= 1) { const burn = Math.floor(p.heat); p.heat -= burn; hurtPlayer(w, burn, p, false, WIELDS[g.boss].breath); }
   }
@@ -103,7 +105,7 @@ function marks(w: World, g: Golem, dt: number): void {
     if (m.t > 0 || m.struck) continue;
     m.struck = true;
     w.events.push({ type: 'bolt', x: m.x, z: m.z });
-    for (const p of w.players) if (standing(p) && !evading(w, p) && distance(p, m) <= MARK_RADIUS && !spared(w, p)) hurtPlayer(w, MARK_DAMAGE, p, false, WIELDS[g.boss].breath);
+    for (const p of w.players) if (standing(p) && !evading(w, p) && distance(p, m) <= MARK_RADIUS && !grounded(w, p) && !spared(w, p)) hurtPlayer(w, MARK_DAMAGE, p, false, WIELDS[g.boss].breath);
   }
   g.marks = g.marks.filter(m => m.t > -MARK_AFTER);
 }

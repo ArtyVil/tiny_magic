@@ -1,10 +1,16 @@
 // Plays thousands of simulated fights to compare builds: npm run balance [solo|team|spells] [fights] [middling,new,quick,merging]
+// Or duels between two shadows: npm run balance duels [duels] [gentle,fair,fierce]
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { availableParallelism, setPriority } from 'node:os';
 import { bundle } from './bundle.mjs';
 
 const [mode = 'solo', fights = mode === 'spells' ? '18' : '4', skills = mode === 'solo' ? 'middling,new,quick,merging' : 'middling'] = process.argv.slice(2);
+if (mode === 'duels') {
+  const run = await bundle('scripts/balance/duels.ts', 'duels'), [, , , many = '600', which = 'gentle,fair,fierce'] = process.argv;
+  await Promise.all(which.split(',').map(skill => new Promise(done => spawn(process.execPath, [run, skill, many], { stdio: 'inherit' }).on('exit', done))));
+  process.exit();
+}
 const atOnce = Number(process.env.PARTS) || Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2)));
 const run = await bundle('scripts/balance/run.ts', 'balance');
 /** One share of the fights, in a process of its own that makes way for other programs. */

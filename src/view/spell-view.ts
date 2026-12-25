@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ahead, angleTo, distance, turnBetween } from '../game/combat';
 import { ACORN_EVERY, ACORN_FLIGHT, BLIZZARD_RADIUS, BLOOM_RADIUS, EXPLOSION, GARDEN_RADIUS, GEYSER_DELAY, GEYSER_RADIUS, GLACIER_DELAY, GLACIER_RADIUS, HAIL_RADIUS, MUD_RADIUS, JET_RANGE, ORB_RADIUS, PETAL_RADIUS, QUAKE_RADIUS, ROCKS_DELAY, ROCKS_RADIUS, ROSE_DELAY, ROSE_RADIUS, STEAM_RADIUS, STORM_RADIUS, SURF_HALF, SURF_RANGE, SURF_SPEED, TORNADO_RADIUS, VINE_RADIUS, WALL_WIDTH, WHIRL_RADIUS, WILDFIRE_RADIUS, WISPS, WISP_GAP, type Effect } from '../game/effects';
+import { seenBy } from '../game/duel';
 import type { Player, World } from '../game/world';
 import { isSignature, type SpellKind } from '../spells';
 import { burst, circle, fadeEnds, part, solid, spread, UP, type Look } from './look';
@@ -491,19 +492,20 @@ export class SpellView {
   set density(v: number) { this.dust.density = v; }
 
   draw(w: World, dt: number): void {
-    this.boss = w.golem;
     let flare = 0;
     for (const e of w.effects) {
+      const seen = seenBy(w, e);
       let look = this.looks.get(e.id);
+      this.boss = seen.golem;
       if (!look) {
-        look = build(e.kind, e, w);
+        look = build(e.kind, e, seen);
         this.looks.set(e.id, look);
         this.root.add(look.root);
       }
       look.root.position.set(e.x, 0, e.z);
       look.root.rotation.y = -e.angle - ((look.root.userData.bend as number) ?? 0);
       look.root.scale.setScalar(Math.max(0.45, e.size));
-      look.update(e, Math.min(1, e.age / e.life), w);
+      look.update(e, Math.min(1, e.age / e.life), seen);
       if (!w.paused) this.shed(e, dt);
       const bright = SOFT.has(e.kind) ? 3 : 13 * Math.max(0.15, 1 - e.age / Math.min(e.life, 1.2));
       if (bright > flare) {

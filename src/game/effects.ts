@@ -2,8 +2,10 @@ import { elementsOf, isSignature, isSpell, mixOf, type MixId, type SpellId, type
 import { loadout } from './loadout';
 import { SIGNATURE_LIFE, beginSignature, moveSignature } from './signatures';
 import { ahead, angleTo, distance, end, heal, hurtGolem, interrupt, pushGolem, standing, turnBetween, wearing } from './combat';
-import { BREACH_RADIUS, GOLEM_BODY, inLanes, rooted, slamRadius } from './golem';
+import { BREACH_RADIUS, GOLEM_BODY, inLanes, rooted, slamRadius, type Golem } from './golem';
 import { crack, freezeTide } from './mechanics';
+import { covered, solidAt } from './places';
+import { against, alliesOf, goesFor, nearestFoe, rivals, stepDuel, untouchable } from './duel';
 import { ARENA_RADIUS, keepInside, type Player, type World } from './world';
 
 export interface Effect {
@@ -16,6 +18,8 @@ export interface Effect {
   grown?: boolean;
   /** A character's own spell: whether an element has changed it, which cast it came from, and whether that cast has landed. */
   twist?: boolean; cast?: number; landed?: boolean;
+  /** In a duel, the rival it was sent at. */
+  on?: number;
 }
 
 /** Seconds each spell lasts at full power. Instant spells stay briefly so they can be seen. */
@@ -69,7 +73,7 @@ export const SHATTER = 1.9;
 export const SHARE_RADIUS = 6;
 const VINE_DELAY = 0.3, ROOT_SECONDS = 3;
 const WISP_SPEED = 9, BOULDER_SPEED = 8, BLADE_SPEED = 12, LANCE_SPEED = 30, ORB_SPEED = 2, BEE_SPEED = 8, ORB_GAP = 0.8;
-const BLOOM_HEALS = 2.5, GARDEN_HEALS = 4, PETALS_HEAL = 2.5, REBIRTH_HEALTH = 35, GROWTH = 1.8, SNOWMAN_LAST = 0.4;
+const BLOOM_HEALS = 2.5, GARDEN_HEALS = 4, PETALS_HEAL = 2.5, REBIRTH_HEALTH = 35, REBIRTH_IN_DUELS = 20, GROWTH = 1.8, SNOWMAN_LAST = 0.4;
 /** Team combos: how long after one release another may join it, how near they must land, and the bonus for working together. */
 export const COMBO_WINDOW = 1.2, COMBO_RADIUS = 4.5, COMBO_AIM = Math.PI / 6;
 /** How much stronger two spells are when they become one, whether from one wizard or two. */
@@ -88,7 +92,7 @@ export function release(w: World, aim: number, spell = w.staff[0], p = w.player)
   p.staff = p.staff.filter(s => s !== spell);
   w.recent = w.recent.filter(r => w.time - r.time <= COMBO_WINDOW);
   const mine = isSpell(spell.kind) && !HELPS.has(spell.kind) ? landing(w, aim, p) : null;
-  const partner = mine && w.recent.find(r => r.by !== p.id && isSpell(r.kind) && isSpell(spell.kind) && mixOf(r.kind, spell.kind) && distance(r, mine) <= COMBO_RADIUS && standing(w.players.find(q => q.id === r.by)!));
+  const partner = mine && w.recent.find(r => r.by !== p.id && !rivals(w, r.by, p.id) && isSpell(r.kind) && isSpell(spell.kind) && mixOf(r.kind, spell.kind) && distance(r, mine) <= COMBO_RADIUS && standing(w.players.find(q => q.id === r.by)!));
   if (!partner || !mine) {
     const effect = send(w, spell.kind, spell.power, spell.size, aim, p);
     if (mine) w.recent.push({ kind: spell.kind, by: p.id, x: mine.x, z: mine.z, time: w.time, power: spell.power, size: spell.size, effect: effect.id });
@@ -142,7 +146,7 @@ function target(w: World, aim: number, p: Player) {
 
 function begin(w: World, e: NewEffect): Effect {
   const kit = WALLS.has(e.kind) ? loadout(w.players.find(q => q.id === e.by)?.kit ?? -1) : null;
-  const effect: Effect = { id: w.nextId++, age: 0, stage: 0, life: LIFE[e.kind] * (LASTING.has(e.kind) ? e.power : 1) * (kit?.walls ?? 1), ...e };
+  const effect: Effect = { id: w.nextId++, age: 0, stage: 0, life: LIFE[e.kind] * (LASTING.has(e.kind) ? e.power : 1) * (kit?.walls ?? 1), ...e, ...(w.golem?.rival !== undefined && { on: w.golem.rival }) };
   if (ONE_EACH.has(e.kind)) w.effects = w.effects.filter(other => other.kind !== e.kind || other.by !== e.by);
   if (elementsOf(e.kind).includes('water')) grow(w);
   if (elementsOf(e.kind).includes('frost')) freezeTide(w);
@@ -177,7 +181,7 @@ function begin(w: World, e: NewEffect): Effect {
       }
       break;
     case 'tailwind': case 'overcharge': // friends standing close get one too
-      for (const q of w.players) {
+      for (const q of alliesOf(w, e.by)) {
         if (q.id === e.by || !standing(q) || distance(q, e) > SHARE_RADIUS) continue;
         const theirs = wearing(w, q, e.kind);
         if (theirs) end(w, theirs);
@@ -197,23 +201,49 @@ function begin(w: World, e: NewEffect): Effect {
 
 type Aimed = Pick<Effect, 'x' | 'z' | 'angle'>;
 /** Distance from a spot to the golem's surface. */
-export const toGolem = (w: World, from: { x: number; z: number }) => (w.golem ? Math.max(0, distance(from, w.golem) - GOLEM_BODY) : Infinity);
+export const toGolem = (w: World, from: { x: number; z: number }) => (w.golem && !untouchable(w, w.golem) ? Math.max(0, distance(from, w.golem) - bodyOf(w.golem)) : Infinity);
+/** How wide what a spell goes for is. A wizard in a duel is far thinner than a boss. */
+const bodyOf = (g: Golem) => (g.rival === undefined ? GOLEM_BODY : RIVAL_BODY);
+const RIVAL_BODY = 0.6;
 
 /** Whether the boss is inside a cone, or on a line, that starts here. */
 export function inCone(w: World, e: Aimed, range: number, degrees: number): boolean {
-  if (toGolem(w, e) > range) return false;
-  const nearby = Math.asin(Math.min(1, GOLEM_BODY / Math.max(GOLEM_BODY, distance(e, w.golem!)))); // the body is wider when close
+  if (toGolem(w, e) > range || covered(w.land, e, w.golem!) || walled(w, e, w.golem!)) return false;
+  const nearby = Math.asin(Math.min(1, bodyOf(w.golem!) / Math.max(bodyOf(w.golem!), distance(e, w.golem!)))); // the body is wider when close
   return turnBetween(angleTo(e, w.golem!), e.angle) <= (degrees / 2) * (Math.PI / 180) + nearby;
 }
 export function inLine(w: World, e: Aimed, range: number, halfWidth: number): boolean {
-  if (toGolem(w, e) > range) return false;
+  if (toGolem(w, e) > range || covered(w.land, e, w.golem!) || walled(w, e, w.golem!)) return false;
   const turn = turnBetween(angleTo(e, w.golem!), e.angle);
-  return turn < Math.PI / 2 && Math.sin(turn) * distance(e, w.golem!) <= halfWidth + GOLEM_BODY;
+  return turn < Math.PI / 2 && Math.sin(turn) * distance(e, w.golem!) <= halfWidth + bodyOf(w.golem!);
 }
 /** Whether something this wide touches a wall. */
 function touchesWall(e: Effect, p: { x: number; z: number }, radius: number): boolean {
   const dx = p.x - e.x, dz = p.z - e.z, sin = Math.sin(e.angle), cos = Math.cos(e.angle);
   return Math.abs(dx * cos + dz * sin) <= (WALL_WIDTH * e.size) / 2 + radius && Math.abs(dx * sin - dz * cos) <= 0.5 + radius;
+}
+
+/** Whether a wall of the other side stands between someone's spell and the rival it goes for. */
+function walled(w: World, from: { x: number; z: number }, g: Golem): boolean {
+  return g.rival !== undefined && w.effects.some(e => {
+    if (!WALLS.has(e.kind) || e.kind === 'stone' || rivals(w, e.by, g.rival!)) return false;
+    const sin = Math.sin(e.angle), cos = Math.cos(e.angle), off = (p: { x: number; z: number }) => (p.x - e.x) * sin - (p.z - e.z) * cos, along = (p: { x: number; z: number }) => (p.x - e.x) * cos + (p.z - e.z) * sin;
+    const a = off(from), b = off(g);
+    return a * b < 0 && Math.abs(along(from) + ((along(g) - along(from)) * a) / (a - b)) <= (WALL_WIDTH * e.size) / 2;
+  });
+}
+/** Whether a shot in a duel meets a wall or a Snowman of the other side. A Snowman bursts. */
+export function inWay(w: World, shot: { x: number; z: number; by: number }): boolean {
+  if (!w.duel) return false;
+  const e = w.effects.find(o => rivals(w, o.by, shot.by) && (o.kind === 'snowman' ? !o.stage && distance(o, shot) <= 0.9 : WALLS.has(o.kind) && o.kind !== 'stone' && touchesWall(o, shot, 0.1)));
+  if (e?.kind === 'snowman') burstSnow(w, e);
+  return !!e;
+}
+function burstSnow(w: World, e: Effect) {
+  e.stage = 1;
+  e.life = e.age + SNOWMAN_LAST;
+  w.events.push({ type: 'explode', kind: 'snowman', x: e.x, z: e.z });
+  if (toGolem(w, e) <= 4) slow(w, SLOW_SECONDS * e.power, e.by);
 }
 
 /** Wets the boss, which puts out any fire on it. */
@@ -259,9 +289,9 @@ export function rebirth(w: World, p: Player): boolean {
   const bird = wearing(w, p, 'phoenix');
   if (!bird) return false;
   end(w, bird);
-  p.hp = Math.min(p.maxHp, REBIRTH_HEALTH * bird.power);
+  p.hp = Math.min(p.maxHp, (w.duel ? REBIRTH_IN_DUELS : REBIRTH_HEALTH) * bird.power);
   w.events.push({ type: 'reborn', who: p.id }, { type: 'explode', kind: 'phoenix', x: p.x, z: p.z });
-  if (toGolem(w, p) <= HEARTH_RADIUS) hurtGolem(w, DAMAGE.phoenix * bird.power, 'phoenix', false, p.id);
+  against(w, w.duel && nearestFoe(w, p), () => { if (toGolem(w, p) <= HEARTH_RADIUS) hurtGolem(w, DAMAGE.phoenix * bird.power, 'phoenix', false, p.id); });
   return true;
 }
 
@@ -296,10 +326,22 @@ export function stepEffects(w: World, dt: number): void {
   for (const e of w.effects) {
     const before = e.age;
     e.age += dt;
-    move(w, e, before, dt);
+    against(w, w.duel && goesFor(w, e), () => {
+      move(w, e, before, dt);
+      if (SHOTS.has(e.kind) && !e.stage && e.age < e.life && (solidAt(w.land, e) || inWay(w, e))) stop(w, e);
+    });
   }
   w.effects = w.effects.filter(e => e.age < e.life);
-  if (w.golem) settleGolem(w, dt);
+  if (w.duel) stepDuel(w, dt); else if (w.golem) settleGolem(w, dt);
+}
+
+/** Spells that fly through the air in one piece, and so end at a column. */
+const SHOTS: ReadonlySet<SpellKind> = new Set(['fire', 'wisps', 'boulder', 'windblade', 'icelance', 'stormbees', 'volley', 'flare']);
+/** A shot meets something solid. */
+function stop(w: World, e: Effect) {
+  if (e.kind === 'fire') return explode(w, e);
+  e.age = e.life;
+  w.events.push({ type: 'chipped', x: e.x, z: e.z });
 }
 
 function move(w: World, e: Effect, before: number, dt: number) {
@@ -363,10 +405,7 @@ function move(w: World, e: Effect, before: number, dt: number) {
       if (e.stage || !g || g.dummy) break;
       const near = distance(e, g), hit = g.state === 'attack' && (g.attack === 'slam' ? near <= slamRadius(g.boss) : g.attack === 'charge' ? near <= 2.4 : g.attack === 'breach' ? near <= BREACH_RADIUS : g.attack === 'roots' ? inLanes(g, e, 0.5) : g.attack === 'breath');
       if (!hit && !w.rocks.some(rock => !rock.friendly && distance(rock, e) < 1.2)) break;
-      e.stage = 1; // it bursts into snow
-      e.life = e.age + SNOWMAN_LAST;
-      w.events.push({ type: 'explode', kind: 'snowman', x: e.x, z: e.z });
-      if (toGolem(w, e) <= 4) slow(w, SLOW_SECONDS * e.power, e.by);
+      burstSnow(w, e);
       break;
     }
     case 'orb':
@@ -394,7 +433,7 @@ function move(w: World, e: Effect, before: number, dt: number) {
       hurtGolem(w, DAMAGE.thorns * e.power * dt, 'nature', true, e.by);
       break;
     case 'bloom':
-      for (const p of w.players) if (distance(p, e) <= BLOOM_RADIUS * e.size) heal(p, BLOOM_HEALS * e.power * dt);
+      for (const p of alliesOf(w, e.by)) if (distance(p, e) <= BLOOM_RADIUS * e.size) heal(p, BLOOM_HEALS * e.power * dt);
       break;
     case 'sprout':
       while (e.age >= (e.stage + 1) * ACORN_EVERY + ACORN_FLIGHT) {
@@ -408,7 +447,7 @@ function move(w: World, e: Effect, before: number, dt: number) {
       ignite(w, 1, e.by);
       break;
     case 'thornwall':
-      if (g && touchesWall(e, g, GOLEM_BODY)) { hurtGolem(w, 6 * e.power * dt, 'thornwall', true, e.by); slow(w, 0.2); }
+      if (g && touchesWall(e, g, bodyOf(g))) { hurtGolem(w, 6 * e.power * dt, 'thornwall', true, e.by); slow(w, 0.2); }
       w.rocks = w.rocks.filter(rock => {
         if (rock.friendly || !touchesWall(e, rock, 0.5)) return true;
         w.events.push({ type: 'blocked' });
@@ -436,7 +475,7 @@ function move(w: World, e: Effect, before: number, dt: number) {
       hurtGolem(w, 5 * e.power * dt, 'stormbees', true, e.by);
       break;
     case 'raingarden':
-      for (const p of w.players) if (distance(p, e) <= GARDEN_RADIUS * e.size) heal(p, GARDEN_HEALS * e.power * dt);
+      for (const p of alliesOf(w, e.by)) if (distance(p, e) <= GARDEN_RADIUS * e.size) heal(p, GARDEN_HEALS * e.power * dt);
       if (toGolem(w, e) <= GARDEN_RADIUS * e.size) soak(w, 1);
       break;
     case 'fire':
@@ -453,10 +492,10 @@ function move(w: World, e: Effect, before: number, dt: number) {
       }
       break;
     case 'lavawall':
-      if (g && touchesWall(e, g, GOLEM_BODY)) hurtGolem(w, 8 * e.power * dt, 'lavawall', true, e.by);
+      if (g && touchesWall(e, g, bodyOf(g))) hurtGolem(w, 8 * e.power * dt, 'lavawall', true, e.by);
       break;
     case 'icewall':
-      if (g && touchesWall(e, g, GOLEM_BODY)) slow(w, 0.2);
+      if (g && touchesWall(e, g, bodyOf(g))) slow(w, 0.2);
       w.rocks = w.rocks.filter(rock => {
         if (rock.friendly || !touchesWall(e, rock, 0.5)) return true;
         w.events.push({ type: 'blocked' });
@@ -498,7 +537,7 @@ function move(w: World, e: Effect, before: number, dt: number) {
         w.events.push({ type: 'blocked' });
         return false;
       });
-      if (g && !e.stage && inWave(g, GOLEM_BODY)) {
+      if (g && !e.stage && inWave(g, bodyOf(g)) && !untouchable(w, g)) {
         e.stage = 1;
         hurtGolem(w, DAMAGE.water * e.power, 'water', false, e.by);
         soak(w, SOAK_SECONDS * e.power);
@@ -549,7 +588,8 @@ function move(w: World, e: Effect, before: number, dt: number) {
       const from = distance(e, g);
       if (e.age < TORNADO_PULL_SECONDS && !g.dummy) {
         interrupt(w);
-        if (!rooted(g.boss)) Object.assign(g, ahead(g, angleTo(g, e), Math.min(from, TORNADO_SPEED * dt)));
+        if (g.rival !== undefined) slow(w, 0.3); // a person is held up, not dragged about
+        else if (!rooted(g.boss)) Object.assign(g, ahead(g, angleTo(g, e), Math.min(from, TORNADO_SPEED * dt)));
       } else if (before < TORNADO_PULL_SECONDS && e.age >= TORNADO_PULL_SECONDS) {
         hurtGolem(w, 8 * e.power, 'tornado', false, e.by);
         if (!g.dummy) Object.assign(g, { state: 'held', attack: null, timer: HOLD_SECONDS * e.power });
@@ -560,7 +600,7 @@ function move(w: World, e: Effect, before: number, dt: number) {
 }
 
 /** Burning, slowing, being held, and the practice dummy's recovery. */
-function settleGolem(w: World, dt: number) {
+export function settleGolem(w: World, dt: number) {
   const g = w.golem!;
   g.sinceHit += dt;
   if (g.burnLeft > 0) {

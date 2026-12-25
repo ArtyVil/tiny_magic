@@ -44,7 +44,7 @@ export class Grimoire implements HeldWeapon {
   private readonly hung = HANGS.map((_, i) => magicCircle((['star', 'orrery', 'compass'] as const)[i], 0xffffff, 0.34));
   private readonly seal = magicCircle('star', 0xffffff, 0.62);
   private readonly lights = new SpellLights();
-  private readonly glow = new SpellGlow();
+  readonly glow = new SpellGlow();
   private readonly shown = [0, 0, 0];
   private leaf = 0;
   private under = 0;
