@@ -76,7 +76,7 @@ export const BOSSES: Record<BossId, Boss> = {
   },
   tree: {
     id: 'tree', name: 'Ancient tree', health: 400, glow: 0xb6f04a,
-    mechanic: { name: 'Saplings', text: 'It plants saplings around the arena, and each one heals it. Walk over them, or hit them with a Fireball, Boulder, Wind blade or Quake. While the tree burns, nothing heals it.' },
+    mechanic: { name: 'Saplings', text: 'It plants saplings around the arena, and each one heals it. Walk over them, or hit them with a Fireball, Boulder, Wind blade, Quake or Linden’s ground slam. While the tree burns, nothing heals it.' },
     story: 'Older than the islands, and rooted in the middle of the arena. Fire and wind hurt it, and a Fire whirl gets caught in its branches. Lightning runs off into the ground, and plants are its friends.',
     attacks: [
       ['Root surge', 'Roots burst up along three lanes, five when it is enraged. The lanes stay where they first show, so step between them. A Quake or lightning stops it.'],

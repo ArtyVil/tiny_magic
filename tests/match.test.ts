@@ -18,10 +18,10 @@ class FakeSocket implements Socket {
   hear(m: ToClient) { this.onmessage?.({ data: JSON.stringify(m) }); }
 }
 const latest = () => FakeSocket.all.at(-1)!;
-const { time, phase, players, golem, effects, rocks } = createTeamWorld('practice', [{ id: 1, slot: 0, name: 'Ada' }, { id: 2, slot: 1, name: 'Grace' }]);
+const { time, phase, players, golem, effects, strikes, rocks } = createTeamWorld('practice', [{ id: 1, slot: 0, name: 'Ada' }, { id: 2, slot: 1, name: 'Grace' }]);
 /** A message from the server, with changes made to the arena. */
 function state(at: number, change: (w: State['w']) => void = () => {}, over: Partial<State> = {}): State {
-  const w = structuredClone({ time, phase, players, golem, effects, rocks });
+  const w = structuredClone({ time, phase, players, golem, effects, strikes, rocks });
   change(w);
   return { t: 'state', at, round: 1, ready: [], starting: null, w, events: [], ...over };
 }
@@ -195,4 +195,21 @@ test('a friend’s Blade dash does not move this wizard', async () => {
   const from = m.world.player.z;
   frames(m, 24);
   expect(m.world.player.z).toBeCloseTo(from);
+});
+
+test('what weapons send out glides between two messages, and a held button is told about 20 times a second', async () => {
+  const m = await joined(), flame = { id: 9, kind: 'flame' as const, by: 2, x: 0, z: 4, angle: 0, age: 0.1, life: 2, power: 1, slot: 0, stage: 0, seeks: true };
+  latest().hear(state(1, w => { w.strikes = [flame]; }));
+  latest().hear(state(1.1, w => { w.strikes = [{ ...flame, z: 3, age: 0.2 }]; }));
+  frames(m, 3);
+  const [shown] = m.world.strikes;
+  expect(shown.z).toBeGreaterThan(3);
+  expect(shown.z).toBeLessThan(4.01);
+  expect(shown.age).toBeLessThan(0.2);
+  latest().sent = [];
+  frames(m, 60, { ...still, strike: true });
+  const told = latest().sent.filter(s => s.t === 'move');
+  expect(told.length).toBeGreaterThan(15);
+  expect(told.length).toBeLessThan(25);
+  expect(told.every(s => s.t === 'move' && s.strike)).toBe(true);
 });

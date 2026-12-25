@@ -17,7 +17,7 @@ export function solo(kit: number, boss: BossId, seed: number, skill: Skill = MID
   while (w.phase === 'fight' && w.time < LONGEST) {
     const events = step(w, STEP, bot.play(w, w.player), random);
     bot.hear(events);
-    for (const e of events) if (e.type === 'golem-hit') dealt[e.kind as string] = (dealt[e.kind as string] ?? 0) + (e.amount as number);
+    for (const e of events) if (e.type === 'golem-hit') { const kind = e.weapon ? 'weapon' : e.kind as string; dealt[kind] = (dealt[kind] ?? 0) + (e.amount as number); }
   }
   const won = w.phase === 'won', hp = Math.max(0, w.player.hp) / w.player.maxHp;
   return { won, margin: won ? hp : -w.golem!.hp / w.golem!.maxHp, time: w.time, hp, dealt, casts: bot.casts as Record<string, number>, falls: 0 };

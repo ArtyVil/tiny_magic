@@ -2,7 +2,7 @@ import { distance, evading, hurtPlayer, spared, standing } from './combat';
 import type { SpellKind } from '../spells';
 import { BOSSES } from './bosses';
 import { WIELDS } from './elements';
-import type { Golem } from './golem';
+import { healthFor, type Golem } from './golem';
 import type { World } from './world';
 
 /**
@@ -108,6 +108,14 @@ function marks(w: World, g: Golem, dt: number): void {
   g.marks = g.marks.filter(m => m.t > -MARK_AFTER);
 }
 
+/** Crushes the saplings this near a spot. */
+export function crush(w: World, spot: { x: number; z: number }, near: number): void {
+  const g = w.golem;
+  if (!g) return;
+  for (const s of g.saplings) if (distance(spot, s) <= near) w.events.push({ type: 'trampled', x: s.x, z: s.z });
+  g.saplings = g.saplings.filter(s => distance(spot, s) > near);
+}
+
 /** The tree plants saplings in a ring around itself. Once rooted, each heals it, unless it is burning. */
 function grove(w: World, g: Golem, dt: number): void {
   if (g.state !== 'held' && (g.plantIn -= dt * (g.slowLeft > 0 ? g.speedScale : 1)) <= 0) {
@@ -128,7 +136,7 @@ function grove(w: World, g: Golem, dt: number): void {
   });
   if (g.burnLeft > 0) return;
   const rooted = g.saplings.filter(s => s.age >= SAPLING_ROOTS).length;
-  g.hp = Math.min(g.maxHp, g.hp + rooted * SAPLING_HEALS * (g.maxHp / BOSSES.tree.health) * dt); // a team's tree is bigger, and heals as fast for its size
+  g.hp = Math.min(g.maxHp, g.hp + rooted * SAPLING_HEALS * (healthFor(w.players.length, 'tree') / BOSSES.tree.health) * dt); // a team's tree is bigger, and heals as fast for its size
 }
 
 /** The kraken's tide comes in, stays a while and goes out. While it is in, the kraken is always wet. */

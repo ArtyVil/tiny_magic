@@ -139,8 +139,8 @@ export function checkLost(w: World): boolean {
 /** Lightning that a soaked boss feels more. */
 const CONDUCTS: ReadonlySet<string> = new Set(['storm', 'thunderstorm', 'orb', 'stormbees']);
 
-/** `steady` is damage over time, which the game shows without a hit reaction each frame. `by` is the wizard who did it. */
-export function hurtGolem(w: World, amount: number, kind: SpellKind | 'rock', steady = false, by?: number): void {
+/** `steady` is damage over time, which the game shows without a hit reaction each frame. `by` is the wizard who did it, and `weapon` says it was not a spell. */
+export function hurtGolem(w: World, amount: number, kind: SpellKind | 'rock', steady = false, by?: number, weapon = false): void {
   const g = w.golem;
   if (!g || w.phase === 'won' || w.phase === 'lost') return;
   const wet = g.soakLeft > 0 && CONDUCTS.has(kind), doom = kind === 'doom'; // a Doom mark repeats harm that has been worked out already
@@ -154,7 +154,7 @@ export function hurtGolem(w: World, amount: number, kind: SpellKind | 'rock', st
   g.hp = Math.max(g.dummy ? 1 : 0, g.hp - amount);
   g.sinceHit = 0;
   if (by !== undefined && !steady) g.hurtBy = by; // a lasting spell doesn't hold its attention
-  w.events.push({ type: 'golem-hit', amount, kind, steady, scale, armored: g.boss === 'golem' && !g.dummy && g.crackedLeft <= 0 });
+  w.events.push({ type: 'golem-hit', amount, kind, steady, scale, armored: g.boss === 'golem' && !g.dummy && g.crackedLeft <= 0, ...(weapon && { weapon }) });
   if (g.hp === 0) {
     w.phase = 'won';
     w.events.push({ type: 'won' });

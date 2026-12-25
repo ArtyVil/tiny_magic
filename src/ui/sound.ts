@@ -1,8 +1,9 @@
 import type { Outcome } from '../casting/odds';
+import type { StrikeKind } from '../game/weapons';
 import type { SpellKind } from '../spells';
 
-export type SoundName = SpellKind | Outcome | 'retry' | 'warn' | 'hit' | 'win' | 'lose' | 'slam' | 'dodge' | 'blocked' | 'explode' | 'thud' | 'roar' | 'breath'
-  | 'roots' | 'breach' | 'planted' | 'trampled' | 'tide' | 'zap' | 'attuned' | 'cooling';
+export type SoundName = SpellKind | StrikeKind | Outcome | 'retry' | 'warn' | 'hit' | 'win' | 'lose' | 'slam' | 'dodge' | 'blocked' | 'explode' | 'thud' | 'roar' | 'breath'
+  | 'roots' | 'breach' | 'planted' | 'trampled' | 'tide' | 'zap' | 'attuned' | 'cooling' | 'tap' | 'aligned';
 
 /** One layer of a sound: a tone or filtered noise that slides from one pitch to another. Times are in seconds. */
 interface Layer { wave: OscillatorType | 'noise'; from: number; to?: number; time: number; at?: number; loud?: number; rise?: number }
@@ -73,6 +74,17 @@ const SOUNDS: Record<SoundName, Layer[]> = {
   flare: [hiss(1200, 6000, 0.3, 0, 0.6, 0.05), tone('triangle', 988, 2637, 0.25, 0, 0.18), tone('sine', 3136, 3136, 0.8, 0.22, 0.07)],
   mine: [tone('square', 1200, 1200, 0.04, 0, 0.1), tone('square', 1200, 1200, 0.04, 0.22, 0.1), tone('square', 1200, 1200, 0.04, 0.44, 0.1), hiss(300, 180, 0.12, 0, 0.5)],
   lighthouse: [tone('sawtooth', 131, 131, 1.6, 0, 0.14), tone('sawtooth', 132.5, 132.5, 1.6, 0, 0.14), tone('sine', 65, 65, 1.8, 0, 0.4), tone('triangle', 1047, 1047, 1, 0.5, 0.12)], // a foghorn, then the lamp
+  // Weapons. They are heard often, so they are short and soft.
+  bolt: [tone('triangle', 988, 1480, 0.09, 0, 0.1), hiss(2600, 5200, 0.12, 0, 0.16, 0.01)], // a pen stroke
+  beam: [tone('triangle', 494, 494, 0.4, 0, 0.12), tone('triangle', 740, 740, 0.4, 0.05, 0.12), tone('triangle', 988, 988, 0.4, 0.1, 0.12), hiss(1800, 4600, 0.4, 0.08, 0.35, 0.05)],
+  echo: [tone('triangle', 1480, 988, 0.12, 0, 0.1)],
+  moon: [tone('sine', 392, 587, 0.22, 0, 0.16), tone('triangle', 1175, 1568, 0.16, 0, 0.05)],
+  sweep: [hiss(500, 1500, 0.2, 0, 0.45, 0.06)],
+  pound: [hiss(500, 90, 0.4, 0.22, 0.8, 0.005), tone('sine', 110, 42, 0.4, 0.22, 0.6), hiss(400, 1000, 0.22, 0, 0.3, 0.12)],
+  flame: [hiss(700, 1900, 0.24, 0, 0.26, 0.04), tone('triangle', 330, 440, 0.16, 0, 0.08)],
+  spirit: [0, 1, 2].map(i => tone('sine', 440 + i * 110, 660 + i * 165, 0.5, i * 0.09, 0.13)).concat(hiss(900, 2200, 0.6, 0, 0.2, 0.2)),
+  tap: [tone('sine', 210, 110, 0.09, 0, 0.16), hiss(900, 350, 0.06, 0, 0.14)],
+  aligned: [659, 831, 988].map((n, i) => tone('triangle', n, n, 0.5, i * 0.06, 0.11)).concat(tone('sine', 330, 165, 0.7, 0.1, 0.2)),
   zap: [hiss(3000, 1200, 0.1, 0, 0.3, 0.003), tone('triangle', 1568, 784, 0.12, 0, 0.12)],
   attuned: [523, 659, 784, 1047, 1319].map((n, i) => tone('triangle', n, n, 0.5, i * 0.07, 0.16)),
   cooling: [tone('sine', 247, 220, 0.16, 0, 0.22)],

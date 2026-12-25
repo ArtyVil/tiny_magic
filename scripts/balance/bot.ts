@@ -7,10 +7,10 @@ import { cast, refusal, type Input, type Player, type World } from '../../src/ga
 import { SPELLS, elementsOf, isSignature, isSpell, spellOf, type CastId } from '../../src/spells';
 
 /** How well someone plays: how accurately they cast, how often, and how many of the blows they see coming. */
-export interface Skill { quality: number; every: number; dodge: number; /** Holds two spells and merges them when they mix. */ merges?: boolean; /** Added to what these spells are thought to be worth, to try one out: 99 for whenever it is ready, and -99 for never. */ bias?: Partial<Record<CastId, number>> }
+export interface Skill { quality: number; every: number; dodge: number; /** The share of the time between spells in which they remember their weapon. */ strikes: number; /** Holds two spells and merges them when they mix. */ merges?: boolean; /** Added to what these spells are thought to be worth, to try one out: 99 for whenever it is ready, and -99 for never. */ bias?: Partial<Record<CastId, number>> }
 /** Someone who chants, someone new to it, and someone who draws fast and seldom gets hit. */
-export const MIDDLING: Skill = { quality: 0.8, every: 4.5, dodge: 0.6 };
-export const SKILLS: Record<string, Skill> = { middling: MIDDLING, new: { quality: 0.7, every: 5.5, dodge: 0.35 }, quick: { quality: 0.88, every: 2.7, dodge: 0.75 }, merging: { ...MIDDLING, merges: true } };
+export const MIDDLING: Skill = { quality: 0.8, every: 4.5, dodge: 0.6, strikes: 0.6 };
+export const SKILLS: Record<string, Skill> = { middling: MIDDLING, new: { quality: 0.7, every: 5.5, dodge: 0.35, strikes: 0.35 }, quick: { quality: 0.88, every: 2.7, dodge: 0.75, strikes: 0.8 }, merging: { ...MIDDLING, merges: true } };
 
 export const seeded = (s: number) => () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 
@@ -24,6 +24,9 @@ export class Bot {
   private seen = false;
   private step = false;
   private heldSince = 0;
+  /** Whether they are attacking with their weapon, and when they think about it again. */
+  private strikes = false;
+  private thinks = 0;
 
   constructor(private readonly skill: Skill, private readonly random: () => number) {}
 
@@ -38,11 +41,13 @@ export class Bot {
   play(w: World, p: Player): Input {
     const g = w.golem!, far = distance(p, g), aim = angleTo(p, g), who = loadout(p.kit)?.character.id, held = p.staff[0], { skill } = this;
     const threat = g.state === 'warn' || g.state === 'attack' || w.rocks.some(k => !k.friendly);
-    const inward = p.x * Math.cos(aim) + p.z * Math.sin(aim) > 0 ? -1 : 1, want = held && isIn(CLOSE, held.kind) ? CLOSE[held.kind as CastId]! : 8;
+    const inward = p.x * Math.cos(aim) + p.z * Math.sin(aim) > 0 ? -1 : 1, striking = this.strikes && !held;
+    if (w.time >= this.thinks) { this.strikes = who !== undefined && this.random() < this.skill.strikes; this.thinks = w.time + 1.5; }
+    const want = held && isIn(CLOSE, held.kind) ? CLOSE[held.kind as CastId]! : striking && who === 'linden' && !(threat && this.seen) ? 4 : 8;
     const lands = (['slam', 'breath', 'roots', 'breach'].includes(g.attack!) && g.state === 'warn' && g.timer < 0.12) || (g.attack === 'charge' && g.state === 'attack' && far < 4.5) || w.rocks.some(k => !k.friendly && distance(k, p) < 2.5);
     const guarded = w.effects.some(e => e.by === p.id && (e.kind === 'parry' || e.kind === 'runestorm')); // a dodge would only waste it
     const bolt = g.marks.some(m => m.t < 0.12 && m.t > 0 && distance(m, p) < 2.4);
-    const input: Input = { aim, moveX: inward * (threat && this.seen ? 1 : 0.4), moveZ: far > want ? 1 : far < want - 2 ? -1 : 0, dodge: !guarded && ((this.seen && lands) || (this.step && bolt)), release: false, releaseAll: false, chanting: w.time > this.next - 2, drawing: false };
+    const input: Input = { aim, moveX: inward * (threat && this.seen ? 1 : 0.4), moveZ: far > want ? 1 : far < want - 2 ? -1 : 0, dodge: !guarded && ((this.seen && lands) || (this.step && bolt)), release: false, releaseAll: false, strike: striking, chanting: w.time > this.next - 2, drawing: false };
     const sap = [...g.saplings].sort((a, b) => distance(a, p) - distance(b, p))[0], fallen = w.players.find(q => q.down && q !== p);
     const go = fallen && !(threat && this.seen) ? fallen : sap && !threat ? sap : null;
     if (go && distance(p, go) > 0.8) { const way = angleTo(p, go) - aim; input.moveX = Math.sin(way); input.moveZ = Math.cos(way); }

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { open, world, type W } from './game';
-import { MIX_IDS, SPELLS } from '../../src/spells';
+import { bossesMade, countLinks, open, practise, world, type W } from './game';
+import { MIX_IDS, SIGNATURES, SPELLS } from '../../src/spells';
 
 const KINDS = [...SPELLS.map(s => s.id), ...MIX_IDS];
 /** When each spell looks most like itself, in seconds after release. */
@@ -38,4 +38,58 @@ test('every spell has its own look, sound and end', async ({ page }) => {
   }
   expect((await world(page)).phase).toBe('fight');
   expect(problems).toEqual([]);
+});
+
+test('no spell makes the graphics card prepare a new kind of surface, which can hold up a frame', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('tiny-magic', JSON.stringify({ settings: { quality: 2 } }))); // on its own it may turn shadows off halfway
+  await countLinks(page);
+  await open(page);
+  await practise(page);
+  await bossesMade(page);
+  await page.waitForTimeout(500);
+  const kinds = [...KINDS, ...SIGNATURES.map(s => s.id)];
+  const prepared = await page.evaluate(async all => {
+    const w = window as W, { world, controls } = w.__tiny, frames = async (n: number) => { for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame); }, found: Record<string, number> = {};
+    for (const kind of all) {
+      const before = w.links;
+      Object.assign(world.player, { staff: [{ kind, power: 1, size: 1, great: false, readyIn: 0, left: 9 }], castPause: 0, x: 0, z: 5 });
+      controls.aim = 0;
+      await frames(2);
+      controls.castAll();
+      await frames(24);
+      if (w.links > before) found[kind] = w.links - before;
+    }
+    return found;
+  }, kinds);
+  expect(prepared).toEqual({});
+});
+
+test('lowering the graphics quality saves work without holding up a frame', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('tiny-magic', JSON.stringify({ settings: { quality: 2 } }));
+    const w = window as W, gl = WebGL2RenderingContext.prototype as W;
+    Object.assign(w, { links: 0, draws: 0 });
+    for (const [name, count] of [['linkProgram', 'links'], ['drawElements', 'draws'], ['drawArrays', 'draws'], ['drawElementsInstanced', 'draws']]) {
+      const old = gl[name];
+      gl[name] = function (...a: unknown[]) { w[count]++; return old.apply(this, a); };
+    }
+  });
+  await open(page);
+  await practise(page);
+  await bossesMade(page);
+  await page.waitForTimeout(500);
+  const found = await page.evaluate(async () => {
+    const w = window as W, { view } = w.__tiny, links = w.links, draws: number[] = [];
+    for (const level of [2, 1, 0]) {
+      view.setQuality(level);
+      await new Promise(requestAnimationFrame);
+      const before = w.draws;
+      for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
+      draws.push((w.draws - before) / 10);
+    }
+    return { prepared: w.links - links, draws };
+  });
+  expect(found.prepared).toBe(0);
+  expect(found.draws[1]).toBeLessThan(found.draws[0] * 0.8); // the shadows are not drawn any more
+  expect(found.draws[2]).toBeLessThanOrEqual(found.draws[1]);
 });

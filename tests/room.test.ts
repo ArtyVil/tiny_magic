@@ -404,3 +404,24 @@ test('what only the server needs is not sent, and a state stays small', () => {
   expect(me(b)).not.toHaveProperty('trail');
   expect(JSON.stringify(a.state).length).toBeLessThan(3500);
 });
+
+test('weapons work online: a click attacks, a held button keeps attacking, and everyone sees what flies', () => {
+  const room = new Room('BCDF', () => 0.5), a = connect(room, { build: { character: 'wick', elements: ['fire', 'water', 'frost'] } }), b = connect(room);
+  pass(room, 0.1, a, b);
+  const p = () => me(a), move = (more: object) => a.say({ t: 'move', x: p().x, z: p().z, aim: 0, ...more });
+  move({ release: true });
+  pass(room, 0.05, a, b);
+  expect(b.state.w.strikes).toMatchObject([{ kind: 'flame', by: a.id }]);
+  expect(b.got.some(m => m.t === 'state' && m.events.some(e => e.type === 'strike' && e.who === a.id))).toBe(true);
+  pass(room, 3, a, b);
+  expect(b.state.w.strikes).toEqual([]);
+  const from = a.got.length;
+  for (let i = 0; i < 40; i++) { move({ strike: true }); pass(room, 0.05, a, b); }
+  const struck = a.got.slice(from).flatMap(m => (m.t === 'state' ? m.events : [])).filter(e => e.type === 'strike').length;
+  expect(struck).toBeGreaterThan(1);
+  expect(struck).toBeLessThan(5);
+  move({ strike: 'yes' });
+  a.say({ t: 'build', build: { character: 'arlo', elements: ['fire', 'water', 'frost'] } });
+  pass(room, 0.05, a, b);
+  expect(b.state.w.strikes).toEqual([]);
+});

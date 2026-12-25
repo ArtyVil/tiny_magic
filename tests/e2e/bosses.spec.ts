@@ -1,17 +1,21 @@
 import { expect, test } from '@playwright/test';
 import { BOSSES } from '../../src/game/bosses';
 import { BOSS_LIST } from '../../src/game/elements';
-import { open, world, type W } from './game';
+import { bossesMade, countLinks, links, open, world, type W } from './game';
 import { host, join, computer } from './team';
 
 test.describe.configure({ mode: 'parallel' });
 
 for (const boss of BOSS_LIST) test(`the ${BOSSES[boss].name} can be picked from the menu, and all it does is drawn without a problem`, async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('tiny-magic', JSON.stringify({ settings: { quality: 2 } }))); // on its own it may change halfway
+  await countLinks(page);
   const problems = await open(page);
+  await bossesMade(page);
   await page.getByRole('button', { name: 'Choose a boss' }).click();
   await page.getByTestId(`boss-card-${boss}`).getByRole('button', { name: 'Fight' }).click();
   await expect.poll(async () => { const w = await world(page); return [w.phase, w.paused, w.golem.boss]; }).toEqual(['fight', false, boss]);
   await expect(page.getByText(BOSSES[boss].name, { exact: false }).first()).toBeVisible();
+  const before = await links(page);
   for (const attack of ['slam', 'throw', 'breath', BOSSES[boss].fight.rush ?? 'charge']) for (const enraged of [false, true]) {
     if (attack === 'breath' && !BOSSES[boss].fight.breath.range) continue;
     await page.evaluate(([attack, enraged]) => {
@@ -21,15 +25,15 @@ for (const boss of BOSS_LIST) test(`the ${BOSSES[boss].name} can be picked from 
     }, [attack, enraged] as const);
     await expect.poll(async () => (await world(page)).golem.state).toBe('rest');
   }
+  expect(await links(page) - before, 'surfaces prepared in the middle of the fight').toBe(0);
   // A hit lights it up for a moment only.
   const light = () => page.evaluate(b => {
-    const v = (window as W).__tiny.view, look = v[b];
-    return look.skin.emissiveIntensity as number;
+    return (window as W).__tiny.view.boss(b).skin.emissiveIntensity as number;
   }, boss);
   await page.evaluate(() => {
     const { world: w, view } = (window as W).__tiny;
     Object.assign(w.golem, { hp: w.golem.maxHp, enraged: false, state: 'rest', timer: 99, soakLeft: 0, slowLeft: 0, burnLeft: 0, tide: 0, tideIn: 99 });
-    view.react([{ type: 'golem-hit', kind: 'stone', amount: 5, scale: 1 }], w.me);
+    view.react([{ type: 'golem-hit', kind: 'stone', amount: 5, scale: 1 }], w.me, w);
   });
   await expect.poll(light, { timeout: 4000 }).toBeLessThan(0.05);
   // And it falls.
@@ -43,7 +47,7 @@ test('the tide comes up on screen, and a Frost spell takes it away', async ({ pa
   await page.getByRole('button', { name: 'Choose a boss' }).click();
   await page.getByTestId('boss-card-kraken').getByRole('button', { name: 'Fight' }).click();
   await expect.poll(async () => (await world(page)).paused).toBe(false);
-  const level = () => page.evaluate(() => (window as W).__tiny.view.kraken.level as number);
+  const level = () => page.evaluate(() => (window as W).__tiny.view.boss('kraken').level as number);
   expect(await level()).toBeLessThan(0.02);
   await page.evaluate(() => { Object.assign((window as W).__tiny.world.golem, { state: 'rest', timer: 99, tideIn: 0.01 }); });
   await expect(page.getByText('High tide!')).toBeVisible();
@@ -66,7 +70,7 @@ test('a boss that comes between the camera and the wizard turns see-through unti
     Object.assign(w.golem, { x: 0, z, state: 'rest', timer: 99 });
     controls.aim = 0;
   }, z);
-  const skin = (boss: string) => page.evaluate(b => { const { transparent, opacity } = (window as W).__tiny.view[b].skin; return { transparent, opacity: Math.round(opacity * 10) / 10 }; }, boss);
+  const skin = (boss: string) => page.evaluate(b => { const { transparent, opacity } = (window as W).__tiny.view.boss(b).skin; return { transparent, opacity: Math.round(opacity * 10) / 10 }; }, boss);
   await page.getByRole('button', { name: 'Choose a boss' }).click();
   await fight('kraken');
   await put(-6);

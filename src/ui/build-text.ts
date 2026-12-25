@@ -1,8 +1,9 @@
-import { BASE_RECHARGE } from '../game/world';
+import { BASE_RECHARGE, type Player } from '../game/world';
 import { ATTUNED_PLAIN, ATTUNED_POWER, ATTUNED_SECONDS, CHAIN_SECONDS, CLASH_COST, CLASH_MERGE, FAVOURED, STRAINED, STRAINED_COST, TRAITS } from '../game/attunement';
 import type { Character } from '../game/characters';
-import type { Loadout } from '../game/loadout';
+import { loadout, type Loadout } from '../game/loadout';
 import { SPECS } from '../game/spellbook';
+import { STEPS, WEAPONS } from '../game/weapons';
 import { ELEMENTS, elementName, spellsOf, type CastId, type Castable, type ElementId } from '../spells';
 
 /** What to say about a character with three elements, worked out from the same numbers the fight uses. */
@@ -32,6 +33,19 @@ export function statsOf(l: Loadout): Stat[] {
     stat('Spell cost', percent(1 + sum('cost')), sum('cost') * 100, '%', true),
     stat('Cooldowns', percent(1 + sum('cooldown')), sum('cooldown') * 100, '%', true),
   ];
+}
+
+/** A wizard's weapon right now: how many of its three steps are filled, which one goes next, and what to do with it. */
+export interface WeaponNow { filled: number; next: number; text: string; /** Whether something special is waiting. */ ready: boolean }
+export function weaponNow({ kit, weapon: a }: Player, time: number): WeaponNow | null {
+  const who = loadout(kit)?.character.id;
+  if (!who) return null;
+  const { word } = WEAPONS[who], charged = a.charged > time, name = word[0].toUpperCase() + word.slice(1);
+  const say = (text = name, ready = false): WeaponNow => ({ filled: a.count, next: a.turn, text, ready });
+  if (who === 'arlo') return charged ? say('Attack now for a beam', true) : a.count ? say(`Cast through your ${a.count > 1 ? 'circles' : 'circle'}`, a.count === STEPS) : say();
+  if (who === 'linden' && (charged || a.count === STEPS - 1)) return say('Next, a ground slam', true);
+  if (who === 'wick' && a.count === STEPS) return say('Attack to free the souls', true);
+  return say();
 }
 
 export interface Guard { element: ElementId; /** In percent. */ by: number }

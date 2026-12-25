@@ -260,6 +260,7 @@ for (const large of [false, true])
 
 const fireball = spellsOf('fire')[0];
 test('casting changes no more of the page than it needs, so it stays quick', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('tiny-magic', JSON.stringify({ settings: { quality: 1 } }))); // changing it on its own also asks for the size
   await open(page);
   await practise(page);
   await page.evaluate(() => { (window as W).__tiny.random = () => 0; });

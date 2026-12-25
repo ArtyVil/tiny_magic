@@ -9,7 +9,8 @@ import { SPECS } from '../game/spellbook';
 import { CHARACTER_IDS, ELEMENTS, MIX_IDS, MIX_NAMES, MIX_PAIRS, elementName, signaturesOf, spellsOf, type Castable, type CharacterId, type ElementId, type MixId } from '../spells';
 import { cssColor } from '../view/spell-colors';
 import { numbers } from './build-text';
-import { CharacterScreen, KIND_NAMES, listOf } from './character-screen';
+import { WEAPONS } from '../game/weapons';
+import { aboutWeapon, CharacterScreen, KIND_NAMES, listOf } from './character-screen';
 import { el, runeIcon } from './dom';
 import { mode } from './touch';
 import { MOUSE_RANGE, loadName, type Saved, type Settings } from './store';
@@ -224,7 +225,7 @@ export class Screens {
     const bar = (label: string, value: number, max: number, cls: string) => el('div', { class: `meter ${cls}` },
       el('span', {}, label), el('progress', { max, value: Math.max(0, Math.round(value)), 'aria-label': label }), el('b', {}, `${Math.max(0, Math.round(value))} / ${Math.round(max)}`));
     const time = `${Math.floor(s.seconds / 60)}:${String(Math.floor(s.seconds % 60)).padStart(2, '0')}`;
-    const keys: [string, string][] = mode.touch ? [['Left stick', 'Move'], ['Drag right side', 'Look around'], ['Dodge', 'Dodge'], ['Hold Chant', 'Chant'], ['Rune, then drag', 'Draw a rune'], ['Cast', 'Release one spell'], ['Both', 'Merge both'], ['Spells', 'More spells']] : [['W A S D', 'Move'], ['Shift', 'Dodge'], ['Hold E', 'Chant'], ['Hold right mouse', 'Draw a rune'], ['Click', 'Release one spell'], ['Space', 'Merge both'], ['Q', 'More spells']];
+    const keys: [string, string][] = mode.touch ? [['Left stick', 'Move'], ['Drag right side', 'Look around'], ['Dodge', 'Dodge'], ['Hold Chant', 'Chant'], ['Rune, then drag', 'Draw a rune'], ['Cast', 'Release a spell, or attack'], ['Hold Cast', 'Keep attacking'], ['Both', 'Merge both'], ['Spells', 'More spells']] : [['W A S D', 'Move'], ['Shift', 'Dodge'], ['Hold E', 'Chant'], ['Hold right mouse', 'Draw a rune'], ['Click', 'Release a spell, or attack'], ['Hold click, or F', 'Keep attacking'], ['Space', 'Merge both'], ['Q', 'More spells']];
     this.show('pause', this.panel('Paused',
       el('div', { class: 'status', 'data-testid': 'pause-status' },
         el('div', { class: 'foe', style: `--spell:#${boss.glow.toString(16).padStart(6, '0')}` }, el('b', {}, boss.name), el('small', {}, `${s.practice ? 'Practice' : 'Fight'} · ${time}`)),
@@ -234,7 +235,7 @@ export class Screens {
         button(s.practice ? 'Restart the fight' : 'Back to practice', () => (s.practice ? this.act.fight() : this.act.practise())),
         !this.plain && button('Change character', () => (s.practice ? this.character('Practise as', this.act.resume) : this.character('Fight as', this.act.fight))), button('Quit to title', this.act.quit)),
       el('dl', { class: 'keys' }, ...keys.flatMap(([k, what]) => [el('dt', {}, k), el('dd', {}, what)])),
-      el('p', { class: 'hint' }, 'Esc opens this menu. The staff holds two spells.'),
+      el('p', { class: 'hint' }, 'Esc opens this menu. You can hold two spells.'),
     ));
   }
 
@@ -293,6 +294,7 @@ export class Screens {
       return [
         el('h3', { style: `color:${c.color}` }, `${c.name} ${c.title}`), el('p', {}, `${c.role}. ${c.style} ${c.hp} health, ${c.mana} mana.`),
         el('p', {}, el('b', {}, `${c.passive.name}. `), c.passive.text), el('p', { class: 'odds-note' }, `${listOf(c.favours)} suit ${c.name}. ${elementName(c.strained)} is hard for them.`),
+        el('h4', {}, `${WEAPONS[id].name}, ${c.name}’s ${WEAPONS[id].word}`), ...aboutWeapon(id), el('h4', {}, `${c.name}’s own spells`),
         el('ul', { class: 'book' }, ...signaturesOf(id).map(s => { const { element, text } = SPECS[s.id].twist!; return this.entry(s, [`With ${elementName(element)}: ${text}`]); })),
       ];
     }));
@@ -317,7 +319,7 @@ export class Screens {
   /** Every element with its three spells. */
   private bookElements(body: HTMLElement) {
     body.append(
-      el('p', {}, 'The more accurate your cast, the harder it hits. Casts of 90% or more in a row make the staff recharge faster, until one goes wrong.'),
+      el('p', {}, 'The more accurate your cast, the harder it hits. Casts of 90% or more in a row make you recharge faster and your weapon hit harder, until one goes wrong.'),
       ...ELEMENTS.flatMap(({ id, name }) => [
         el('h3', { style: `color:${cssColor(id)}` }, name),
         el('p', { class: 'odds-note' }, this.against(id)),

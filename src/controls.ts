@@ -1,6 +1,8 @@
 import type { Point } from './casting/rune';
 import type { Input } from './game/world';
 
+/** Holding the button this long keeps the weapon going, so that a click lets go one spell and no more. */
+const HOLD_MS = 250;
 const LOOK = 0.0023, HIGHEST = 0.35, LOWEST = -0.5;
 const MOVES: Record<string, [number, number]> = {
   KeyW: [0, 1], KeyS: [0, -1], KeyA: [-1, 0], KeyD: [1, 0],
@@ -30,6 +32,9 @@ export class Controls {
   private dodge = false;
   private releasing = false;
   private releasingAll = false;
+  /** When the attack button went down, or null, and whether F was pressed since the last look. */
+  private firing: number | null = null;
+  private struck = false;
   private stroke: Point[] | null = null;
   private chanting = false;
   private finishStroke: (s: Point[]) => void = () => {};
@@ -44,10 +49,11 @@ export class Controls {
     });
     document.addEventListener('mousedown', e => {
       if (!this.active) return;
-      if (e.button === 0) this.releasing = true;
+      if (e.button === 0) this.cast();
       if (e.button === 2 && !this.chanting) this.stroke = [[0, 0]];
     });
     document.addEventListener('mouseup', e => {
+      if (e.button === 0) this.castEnd();
       if (e.button !== 2 || !this.stroke) return;
       const stroke = this.stroke;
       this.stroke = null;
@@ -99,6 +105,7 @@ export class Controls {
   /** Gives the mouse (or the touch pad) back, as a menu opens. */
   release(): void {
     this.touching = false;
+    this.firing = null;
     this.stick = [0, 0];
     this.stroke = null;
     this.endChant(true);
@@ -112,7 +119,9 @@ export class Controls {
     this.aim += dx * LOOK * this.speed;
     this.pitch = Math.max(LOWEST, Math.min(HIGHEST, this.pitch - dy * LOOK * this.speed));
   }
-  cast(): void { if (this.active) this.releasing = true; }
+  /** Lets go a spell, or attacks with the weapon. Kept down until `castEnd`, it goes on attacking. */
+  cast(): void { if (this.active) { this.releasing = true; this.firing = performance.now(); } }
+  castEnd(): void { this.firing = null; }
   castAll(): void { if (this.active) this.releasingAll = true; }
   dive(): void { if (this.active) this.dodge = true; }
   /** Starts or ends holding the chant. */
@@ -142,11 +151,12 @@ export class Controls {
     let moveX = 0, moveZ = 0;
     for (const key of this.held) if (MOVES[key]) { moveX += MOVES[key][0]; moveZ += MOVES[key][1]; }
     const [sx, sz] = this.stick, still = Math.hypot(sx, sz) < 0.08;
+    const strike = !this.stroke && (this.struck || this.held.has('KeyF') || (this.firing !== null && performance.now() - this.firing > HOLD_MS));
     const input = {
       moveX: still ? Math.sign(moveX) : sx, moveZ: still ? Math.sign(moveZ) : sz, aim: this.aim,
-      dodge: this.dodge, release: this.releasing, releaseAll: this.releasingAll, chanting: this.chanting, drawing: this.stroke !== null,
+      dodge: this.dodge, release: this.releasing, releaseAll: this.releasingAll, strike, chanting: this.chanting, drawing: this.stroke !== null,
     };
-    this.dodge = this.releasing = this.releasingAll = false;
+    this.dodge = this.releasing = this.releasingAll = this.struck = false;
     return input;
   }
 
@@ -160,7 +170,8 @@ export class Controls {
     this.held.clear();
     this.stick = [0, 0];
     this.stroke = null;
-    this.dodge = this.releasing = this.releasingAll = false;
+    this.dodge = this.releasing = this.releasingAll = this.struck = false;
+    this.firing = null;
     this.endChant(true);
     this.onPause();
   }
@@ -179,6 +190,7 @@ export class Controls {
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.dodge = true;
     if (e.code === 'Space') this.releasingAll = true;
     if (e.code === 'Tab') this.onBook();
+    if (e.code === 'KeyF') this.struck = true;
     if (e.code === 'KeyQ') this.onPage();
     if (e.code === 'Enter') this.onEnter();
     if (e.code === 'Escape') this.letGo();

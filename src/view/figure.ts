@@ -18,8 +18,6 @@ export interface Outfit {
   skirts?: Skirt[];
   /** Strings of beads or hair that swing. They hang from the head. */
   braids: Braid[];
-  /** Something carried in the left hand. It hangs straight down. */
-  charm?(accent: number): THREE.BufferGeometry;
 }
 export interface Cloth {
   top: Point; length: number;

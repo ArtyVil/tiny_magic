@@ -2,6 +2,7 @@ import { GUARD, TRAITS } from '../game/attunement';
 import { CHARACTERS } from '../game/characters';
 import { kitOf, loadout, type Build, type Loadout } from '../game/loadout';
 import { SPECS, type SpellKindOfUse } from '../game/spellbook';
+import { WEAPONS } from '../game/weapons';
 import { CHARACTER_IDS, ELEMENTS, elementName, signaturesOf, spellsOf, type CharacterId, type ElementId } from '../spells';
 import { cssColor } from '../view/spell-colors';
 import { bonds, choose, fit, guards, numbers, statsOf } from './build-text';
@@ -11,6 +12,14 @@ export const KIND_NAMES: Record<SpellKindOfUse, string> = { attack: 'Attack', de
 const LIST = new Intl.ListFormat('en-GB');
 export const listOf = (elements: readonly ElementId[]) => LIST.format(elements.map(elementName));
 const COUNT = ['none', 'one', 'two', 'three'];
+/** What a character's weapon does, for the page where they are chosen and for the spellbook. */
+export function aboutWeapon(id: CharacterId): HTMLElement[] {
+  const w = WEAPONS[id];
+  return [
+    el('p', {}, w.story), el('p', {}, el('b', {}, 'Attack: '), w.attack), el('p', {}, el('b', {}, 'Three hits: '), w.three), el('p', {}, el('b', {}, 'With spells: '), w.spell),
+    el('p', { class: 'numbers' }, `One attack every ${w.every} seconds, and no mana. Reach: ${w.range.toLowerCase()}. Each attack takes the next of your three elements.`),
+  ];
+}
 const good = (text: string) => el('li', { class: 'good' }, text), bad = (text: string) => el('li', { class: 'bad' }, text);
 
 export interface Choosing {
@@ -123,6 +132,7 @@ export class CharacterScreen {
       el('ul', { class: 'points' }, ...c.strengths.map(good), ...c.weaknesses.map(bad)),
       el('p', {}, el('b', {}, `${c.passive.name}: `), c.passive.text),
       el('p', {}, `${listOf(c.favours)} suit ${c.name}. ${elementName(c.strained)} is hard for them.`),
+      el('h3', {}, WEAPONS[c.id].name, el('small', {}, ` ${c.name}’s ${WEAPONS[c.id].word}`)), el('div', { class: 'pick-weapon', 'data-testid': 'weapon' }, ...aboutWeapon(c.id)),
       el('h3', {}, `${c.name}’s own spells`),
       el('ul', { class: 'own' }, ...signaturesOf(c.id).map(s => {
         const spec = SPECS[s.id], twist = spec.twist!, on = this.elements.includes(twist.element);

@@ -8,12 +8,12 @@ import { lookOf } from '../src/view/wizard-view';
 const arlo = kitOf({ character: 'arlo', elements: ['fire', 'wind', 'storm'] }), linden = kitOf({ character: 'linden', elements: ['nature', 'stone', 'water'] });
 const hex = (css: string) => parseInt(css.slice(1), 16);
 
-test('alone, a wizard wears their own colours and carries a staff to match', () => {
+test('alone, a wizard wears their own colours, and so does their weapon', () => {
   const w = createWorld('fight', 'golem', linden);
   expect(lookOf(w.player, w.players)).toEqual({ who: 'linden', accent: hex(CHARACTERS.linden.color), band: hex(CHARACTERS.linden.color) });
 });
 
-test('in a team, the staff carries the colour of the seat', () => {
+test('in a team, the weapon carries the colour of the seat', () => {
   const w = createTeamWorld('fight', [{ id: 1, slot: 0, name: 'A', kit: linden }, { id: 2, slot: 1, name: 'B', kit: arlo }]);
   expect(lookOf(w.players[1], w.players)).toEqual({ who: 'arlo', accent: hex(CHARACTERS.arlo.color), band: ROBES[1] });
 });

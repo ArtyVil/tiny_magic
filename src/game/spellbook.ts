@@ -47,7 +47,7 @@ export const SPECS: Record<CastId, Spec> = {
     twist: { element: 'wind', text: 'The blades turn and come back, for half as much again.' },
   },
   parry: {
-    kind: 'defence', cost: 14, cooldown: 8, range: 'Yourself', damage: 15, status: 'Turns one blow back', text: 'For 1.3 seconds the next blow goes back at the boss instead, and your staff is ready at once.',
+    kind: 'defence', cost: 14, cooldown: 8, range: 'Yourself', damage: 15, status: 'Turns one blow back', text: 'For 1.3 seconds the next blow goes back at the boss instead, and you have recharged at once.',
     twist: { element: 'nature', text: 'Turning a blow aside also heals you for 10.' },
   },
   runestorm: {
@@ -55,7 +55,7 @@ export const SPECS: Record<CastId, Spec> = {
     twist: { element: 'fire', text: 'It ends in an explosion.' },
   },
   stillness: {
-    kind: 'area', cost: 22, cooldown: 12, range: '14 steps, 4.5 around', status: 'Slowed. Your staff recharges faster', text: 'Time almost stops in a circle for 6 seconds. The boss is slowed, its shots crawl, and wizards inside recharge 40% faster.',
+    kind: 'area', cost: 22, cooldown: 12, range: '14 steps, 4.5 around', status: 'Slowed. You recharge faster', text: 'Time almost stops in a circle for 6 seconds. The boss is slowed, its shots crawl, and wizards inside recharge 40% faster.',
     twist: { element: 'frost', text: 'The boss freezes solid for a second as it closes around it.' },
   },
   doom: {

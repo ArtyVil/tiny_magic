@@ -7,6 +7,7 @@ import { Controls } from './controls';
 import { TouchPad, isTouchDevice, mode } from './ui/touch';
 import type { BossId } from './game/elements';
 import { NEUTRAL, kitOf, loadout } from './game/loadout';
+import type { StrikeKind } from './game/weapons';
 import { cast, createWorld, refusal, setKit, step, type CastResult, type GameEvent, type Input, type Refused, type World } from './game/world';
 import { Match, type Trouble } from './online/match';
 import { SPELLS, wordsFor, type CastId, type Castable, type MixId, type SpellKind } from './spells';
@@ -46,7 +47,7 @@ const kit = () => (saved.build && !plain ? kitOf(saved.build) : NEUTRAL);
 const game = {
   world: createWorld('practice', 'golem', kit()),
   random: Math.random,
-  /** A scored cast, waiting for the staff to recharge. */
+  /** A scored cast, waiting for the wizard to recharge. */
   waiting: null as Extract<CastScore, { kind: 'judged' }> | null,
   /** Seconds since the fight ended. */
   over: 0,
@@ -232,7 +233,7 @@ function submit(score: CastScore) {
   const w = game.world, p = w.player;
   if ((w.phase !== 'practice' && w.phase !== 'fight') || p.down) return;
   if (score.kind === 'retry') return judge(score); // a free retry never costs a cast that is waiting
-  const why = refusal(w, p, score.spell, p.castPause); // said at once, not only when the staff has recharged
+  const why = refusal(w, p, score.spell, p.castPause); // said at once, not only after the recharge
   if (why) refuse(why, score.spell);
   else game.waiting = nextToCast(game.waiting, score);
 }
@@ -259,7 +260,7 @@ function castAnswered(result: CastResult) {
   if (result.outcome || result.refused) {
     game.retries = 0;
     show(result);
-  } else if (asked && !game.world.player.down) game.waiting ??= asked; // the staff was still recharging over there
+  } else if (asked && !game.world.player.down) game.waiting ??= asked; // the recharge was not over yet over there
 }
 
 function judge(score: CastScore) {
@@ -302,7 +303,7 @@ const SOUND_OF: Record<string, SoundName> = {
   warn: 'warn', slam: 'slam', throw: 'dodge', charge: 'warn', dodge: 'dodge', 'player-hit': 'hit', blocked: 'blocked', deflected: 'blocked',
   interrupted: 'thud', explode: 'explode', breath: 'breath', enrage: 'roar', bolt: 'storm', cracked: 'thud', marked: 'warn', frozen: 'frost', expired: 'fizzle', won: 'win', lost: 'lose', down: 'lose', revived: 'work', popped: 'bubble', reborn: 'phoenix', shattered: 'frost', grown: 'nature',
   roots: 'roots', breach: 'breach', planted: 'planted', trampled: 'trampled', tide: 'tide', tidefrozen: 'glacier',
-  zap: 'zap', attuned: 'attuned', parried: 'blocked', warded: 'blocked',
+  zap: 'zap', attuned: 'attuned', aligned: 'aligned', parried: 'blocked', warded: 'blocked',
 };
 /** Things that friends hear too. The rest is only for the wizard it happens to. */
 const SHARED = new Set(['release', 'down', 'revived', 'deflected']);
@@ -319,7 +320,8 @@ function playEvents(events: GameEvent[]) {
     if (e.type === 'merge') discover(e.kind as MixId);
     if (e.type === 'warn' && world.golem && world.golem.boss !== 'golem') playSound('roar');
     else if (e.type === 'release' || e.type === 'combo') playSound(e.kind as SoundName);
-    else if (e.type === 'golem-hit' && !e.steady) playSound('thud');
+    else if (e.type === 'golem-hit' && !e.steady) playSound(e.weapon ? 'tap' : 'thud');
+    else if (e.type === 'strike') playSound(e.kind as StrikeKind);
     else if (SOUND_OF[e.type]) playSound(SOUND_OF[e.type]);
   }
 }
@@ -334,7 +336,7 @@ function frame(now: number) {
     const input = controls.active ? controls.read() : { ...STILL, aim: controls.aim }, events = match ? match.frame(dt, input) : step(w, dt, input, game.random);
     setQuiet(input.chanting);
     playEvents(events);
-    view.react(events, w.me);
+    view.react(events, w.me, w);
     hud.react(events, w);
     if (match && screens.open === 'lobby') screens.update(lobby(match));
     if (!match && (w.phase === 'won' || w.phase === 'lost') && (game.over += dt) >= RESULT_DELAY) stopFor(() => screens.result(w, game.isNew));

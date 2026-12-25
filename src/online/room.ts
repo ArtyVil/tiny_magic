@@ -106,6 +106,7 @@ export class Room {
     this.boss = boss;
     this.world.golem = createGolem(true, this.seats.length, boss);
     this.world.effects = [];
+    this.world.strikes = [];
     this.world.rocks = [];
     this.starting = null;
     for (const seat of this.seats) seat.ready = false;
@@ -118,6 +119,7 @@ export class Room {
     Object.assign(seat, { kit, ready: false });
     setKit(p, kit);
     this.world.effects = this.world.effects.filter(e => e.by !== seat.id);
+    this.world.strikes = this.world.strikes.filter(s => s.by !== seat.id);
   }
 
   private player(seat: Seat) { return this.world.players.find(p => p.id === seat.id); }
@@ -175,6 +177,7 @@ export class Room {
     seat.act.aim = p.aim;
     seat.act.release ||= m.release === true;
     seat.act.releaseAll ||= m.releaseAll === true;
+    seat.act.strike ||= m.strike === true;
   }
 
   private countDown(here: Seat[], seconds: number) {
@@ -190,7 +193,7 @@ export class Room {
     this.starting = null;
     for (const seat of this.seats) {
       if (phase === 'fight') seat.ready = false;
-      seat.act.release = seat.act.releaseAll = false;
+      seat.act.release = seat.act.releaseAll = seat.act.strike = false;
       this.player(seat)!.away = !seat.line;
     }
   }
@@ -201,7 +204,7 @@ export class Room {
       const events = stepTeam(this.world, Math.min(left, STEP), acts, this.random);
       for (const e of events) if (e.type === 'dash' || e.type === 'rewind') this.carried(e);
       this.events.push(...events);
-      for (const { act } of this.seats) act.release = act.releaseAll = false; // a click counts once
+      for (const { act } of this.seats) act.release = act.releaseAll = act.strike = false; // a click counts once
     }
   }
 
@@ -225,10 +228,10 @@ export class Room {
   }
 
   private state(): string {
-    const { time, phase, players, golem, effects, rocks } = this.world;
+    const { time, phase, players, golem, effects, strikes, rocks } = this.world;
     const state: State = {
       t: 'state', at: this.clock, round: this.round, boss: this.boss, ready: this.seats.filter(s => s.ready).map(s => s.id), starting: this.starting,
-      w: { time, phase, players, golem, effects, rocks }, events: this.events,
+      w: { time, phase, players, golem, effects, strikes, rocks }, events: this.events,
     };
     return JSON.stringify(state, (k, v) => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : k === 'trail' ? undefined : v));
   }

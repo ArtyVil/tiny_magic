@@ -4,14 +4,15 @@ import { MOMENTUM, MOMENTUM_SECONDS, PATIENCE_EACH, PATIENCE_MOST } from './char
 import { distance, heal, hurtGolem, interrupt, standing } from './combat';
 import { ignite, root, slow, soak } from './effects';
 import { loadout } from './loadout';
+import { primed } from './weapons';
 import { READY_SECONDS, type Player, type ReadySpell, type World } from './world';
 
 /**
  * What helps a wizard for a while. Each holds the moment it ends, so nothing has to be counted down.
- * - momentum: Arlo has just dodged, and kindled: fire has warmed the staff. The next spell uses both up.
+ * - momentum: Arlo has just dodged, and kindled: fire has warmed their hands. The next spell uses both up.
  * - attuned: all three elements were released in a row
  * - haste: faster on their feet
- * - lit: beside a Great lighthouse, and quick: inside a Still hour. The staff recharges faster.
+ * - lit: beside a Great lighthouse, and quick: inside a Still hour. They recharge faster.
  */
 export type Boon = 'momentum' | 'kindled' | 'attuned' | 'haste' | 'lit' | 'quick';
 export type Boons = Record<Boon, number>;
@@ -37,9 +38,11 @@ export function bonusFor(w: World, p: Player, spell: ReadySpell): number {
   return Math.min(MOST_BONUS, patience + (until.momentum > now ? MOMENTUM : 0) + (until.kindled > now ? KINDLED : 0) + (until.attuned > now ? ATTUNED_POWER : 0) + (until.lit > now ? LIT : 0));
 }
 
-/** Arlo's next spell after a dodge is stronger. */
+/** Arlo's next spell after a dodge is stronger, and their next attack is a beam. */
 export function dodged(w: World, p: Player): void {
-  if (loadout(p.kit)?.character.id === 'arlo') grant(w, p, 'momentum', MOMENTUM_SECONDS);
+  if (loadout(p.kit)?.character.id !== 'arlo') return;
+  grant(w, p, 'momentum', MOMENTUM_SECONDS);
+  primed(w, p);
 }
 
 /** Counts the elements of a spell that was let go towards all three in a row. */

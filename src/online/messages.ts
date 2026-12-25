@@ -12,7 +12,7 @@ export type ToServer =
   | { t: 'hello'; name: string; key?: string; build?: Build }
   /** Changes character or elements. Only while practising. */
   | { t: 'build'; build: Build }
-  | { t: 'move'; x: number; z: number; aim: number; dodge?: boolean; release?: boolean; releaseAll?: boolean }
+  | { t: 'move'; x: number; z: number; aim: number; dodge?: boolean; release?: boolean; releaseAll?: boolean; /** Keeps attacking with the weapon. */ strike?: boolean }
   | { t: 'cast'; score: CastScore }
   | { t: 'ready'; on: boolean }
   /** Picks who the team fights next. Only while practising. */
@@ -20,7 +20,7 @@ export type ToServer =
   | { t: 'ping' }
   | { t: 'leave' };
 
-export type Shown = Pick<World, 'time' | 'phase' | 'players' | 'golem' | 'effects' | 'rocks'>;
+export type Shown = Pick<World, 'time' | 'phase' | 'players' | 'golem' | 'effects' | 'strikes' | 'rocks'>;
 export interface State {
   t: 'state';
   /** The server's own clock, in seconds. */

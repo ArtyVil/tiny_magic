@@ -1,16 +1,20 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { STAFF_SLOTS } from '../game/world';
 import type { CharacterId } from '../spells';
-import { CLOTH, LOWER, part, ring, UPPER, type Cloth, type Outfits, type Skirt } from './figure';
-import { COLORS, flat, mesh } from './models';
+import { LOWER, part, UPPER, type Cloth, type Outfits, type Skirt } from './figure';
+import { mesh } from './models';
 import { drape, reach, type Point } from './motion';
 import { arlo } from './outfits/arlo';
 import { linden } from './outfits/linden';
 import { sable } from './outfits/sable';
 import { wick } from './outfits/wick';
+import { Elderbough } from './weapons/elderbough';
+import { Grimoire } from './weapons/grimoire';
+import type { HeldWeapon } from './weapons/held';
+import { Lanterns } from './weapons/lanterns';
+import { Moons } from './weapons/moons';
 
 const OUTFITS: Outfits = { arlo, sable, linden, wick };
+const HELD: Record<CharacterId, new (band: number) => HeldWeapon> = { arlo: Grimoire, sable: Moons, linden: Elderbough, wick: Lanterns };
 const HIP = 0.62, KNEE = 0.3, SHOULDER: Point = { x: 0.2, y: 0.42, z: 0 };
 /** How finely a cape and a skirt are divided. */
 const ROWS = 10, COLUMNS = 4, ROUND = 20;
@@ -59,29 +63,23 @@ function skirtShape(skirts: Skirt[], accent: number): { shape: THREE.BufferGeome
   return { shape, hang };
 }
 
-export type Orb = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 export interface Leg { thigh: THREE.Group; shin: THREE.Group }
 export interface Wind { stream: number; side: number; flap: number; clock: number }
 const DOWN = new THREE.Vector3(0, -1, 0);
 
-/** The wizard you play as, about 1.7 units tall and facing -z. Limbs turn at their joints. `band` is the colour on the staff, which tells friends apart. */
+/** The wizard you play as, about 1.7 units tall and facing -z. Limbs turn at their joints. `band` is the colour on the weapon, which tells friends apart. */
 export class Wizard {
   readonly body = new THREE.Group();
   /** Turns the legs towards where the wizard is walking. */
   readonly hips = new THREE.Group();
   readonly torso = new THREE.Group();
   readonly head = new THREE.Group();
-  /** Held in the right hand, which is at its middle. */
-  readonly staff = new THREE.Group();
+  readonly weapon: HeldWeapon;
   readonly legs: [Leg, Leg];
-  /** One light for each spell the staff can hold. */
-  readonly orbs: Orb[];
-  readonly glow = new THREE.PointLight(0xffffff, 0, 7, 1.6);
   private readonly arms: { upper: THREE.Group; lower: THREE.Group; side: number }[];
   private readonly braids: THREE.Group[][];
   private readonly cloth: { look: Cloth; sheet: THREE.Mesh; clasp: THREE.Mesh | null } | null = null;
   private readonly skirt: { hang: Hang[]; sheet: THREE.Mesh } | null = null;
-  private readonly charm: THREE.Group | null = null;
   private readonly way = new THREE.Vector3();
 
   constructor(who: CharacterId, accent: number, band = accent) {
@@ -112,14 +110,8 @@ export class Wizard {
     });
     this.arms = [-1, 1].map(side => ({ side, upper: joint(this.torso, o.upper(accent)), lower: joint(this.torso, o.lower(accent)) }));
 
-    this.staff.add(mesh(new THREE.CylinderGeometry(0.03, 0.042, 1.6, 5), flat(COLORS.wood), 0, 0.05), mesh(mergeGeometries([
-      part(ring(0.045, 0.014), CLOTH.bronze, [0, 0.74, 0]), part(ring(0.045, 0.012), CLOTH.bronze, [0, 0.64, 0]), part(new THREE.CylinderGeometry(0.036, 0.036, 0.09, 6), band, [0, 0.69, 0]),
-      part(new THREE.ConeGeometry(0.05, 0.12, 5).rotateX(Math.PI), CLOTH.bronze, [0, -0.76, 0]),
-    ]), paint));
-    this.orbs = Array.from({ length: STAFF_SLOTS }, () => new THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>(new THREE.IcosahedronGeometry(0.15, 1), new THREE.MeshBasicMaterial({ color: 0x9d93b8 })));
-    this.glow.position.y = 1;
-    this.staff.add(...this.orbs, this.glow);
-    this.torso.add(this.head, this.staff);
+    this.weapon = new HELD[who](band);
+    this.torso.add(this.head, this.weapon.root);
 
     if (o.cloth) {
       const picture = o.cloth.paint(accent), sheet = mesh(clothShape(o.cloth.strips.length), new THREE.MeshLambertMaterial({ map: picture, emissive: 0xffffff, emissiveMap: picture, emissiveIntensity: 0.2, flatShading: true, side: THREE.DoubleSide }));
@@ -135,7 +127,6 @@ export class Wizard {
       this.skirt = { hang, sheet };
       this.hips.add(sheet);
     }
-    if (o.charm) this.charm = joint(this.torso, o.charm(accent));
     this.body.add(this.hips, this.torso);
   }
 
@@ -145,7 +136,6 @@ export class Wizard {
     const { elbow, hand } = reach(from, to, UPPER, LOWER, { x: side * 0.9, y: -0.7, z: 0.55 });
     this.aim(upper, from, elbow);
     this.aim(lower, elbow, hand);
-    if (!which) this.charm?.position.copy(hand);
   }
 
   private aim(limb: THREE.Group, from: Point, to: Point): void {
@@ -153,13 +143,12 @@ export class Wizard {
     limb.quaternion.setFromUnitVectors(DOWN, this.way.copy(to).sub(from).normalize());
   }
 
-  /** Moves everything that hangs: the cape, the skirt, braids, and what the left hand carries. Bend the legs first. */
+  /** Moves everything that hangs: the cape, the skirt and braids. Bend the legs first. */
   blow(wind: Wind): void {
     if (this.cloth) this.blowCloth(this.cloth, wind);
     if (this.skirt) this.blowSkirt(this.skirt, wind);
     this.braids.forEach((string, b) => string.forEach((bead, i) =>
       bead.rotation.set(-(i || this.braids.length > 1 ? 0.05 : 0.45) - wind.stream * 0.3 - Math.sin(wind.clock * 3 - i + b) * 0.08, 0, wind.side * 0.3 + Math.sin(wind.clock * 2.2 - i * 0.8 + b) * 0.09)));
-    this.charm?.rotation.set(-wind.stream * 0.5 + Math.sin(wind.clock * 2.6) * (0.06 + wind.flap * 0.18), 0, wind.side * 0.5 + Math.cos(wind.clock * 2.1) * 0.05);
   }
 
   private blowCloth({ look: { top, length, strips, bend, loose = 1 }, sheet, clasp }: NonNullable<Wizard['cloth']>, wind: Wind): void {
@@ -200,8 +189,8 @@ export class Wizard {
   dispose(): void {
     this.body.traverse(o => {
       const { geometry, material } = o as THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
-      geometry?.dispose();
-      material?.map?.dispose();
+      if (geometry && !geometry.userData.kept) geometry.dispose();
+      if (material?.map && !material.map.userData.kept) material.map.dispose();
       material?.dispose();
     });
   }

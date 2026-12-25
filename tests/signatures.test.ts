@@ -21,6 +21,7 @@ const owner = (id: SignatureId) => SIGNATURES.find(s => s.id === id)!.character;
 function fight(k: number, far = 6, boss: BossId = 'roc'): World {
   const w = createWorld('fight', boss, k);
   Object.assign(w.player, { x: 0, z: 6, aim: 0 });
+  w.player.weapon.back = [99, 99, 99]; // Sable's orbs would follow every spell
   Object.assign(w.golem!, { x: 0, z: 6 - far, timer: 99, markIn: 99 });
   return w;
 }
@@ -41,6 +42,7 @@ test('every signature spell does about the damage its card promises', () => {
     if (spec.damage === undefined) continue;
     const w = createWorld('fight', 'roc', PLAIN[s.character]);
     Object.assign(w.player, { x: 0, z: 4, aim: 0, maxHp: 999, hp: 999 });
+    w.player.weapon.back = [99, 99, 99]; // only the spell
     Object.assign(w.golem!, { x: 0, z: 0, timer: 99, markIn: 99 });
     if (s.id === 'parry') { letGo(w, 'parry'); hitPlayer(w, 5, w.golem!); }
     else {

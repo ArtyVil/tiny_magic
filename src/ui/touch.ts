@@ -60,7 +60,7 @@ export class TouchPad {
       return b;
     };
     const buttons = el('div', { class: 'buttons' },
-      press('Cast', 'cast', () => controls.cast()),
+      press('Cast', 'cast', () => controls.cast(), () => controls.castEnd()),
       press('Both', 'both', () => controls.castAll()),
       press('Dodge', 'dodge', () => controls.dive()),
       press('Chant', 'chant', () => controls.chant(true), () => controls.chant(false)),

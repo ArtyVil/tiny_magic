@@ -2,8 +2,10 @@ import { expect, test } from 'vitest';
 import { CHARACTERS } from '../src/game/characters';
 import { KITS, buildOf, kitOf, loadout, type Build } from '../src/game/loadout';
 import { SPECS } from '../src/game/spellbook';
-import { isSignature } from '../src/spells';
-import { bonds, choose, guards, listed, numbers, statsOf } from '../src/ui/build-text';
+import { CHARACTER_IDS, isSignature } from '../src/spells';
+import { WEAPONS } from '../src/game/weapons';
+import { createWorld } from '../src/game/world';
+import { bonds, choose, guards, listed, numbers, statsOf, weaponNow } from '../src/ui/build-text';
 
 const build = (character: Build['character'], ...elements: Build['elements']): Build => ({ character, elements });
 const kit = (b: Build) => loadout(kitOf(b))!;
@@ -26,7 +28,7 @@ test('the numbers show what the elements change about a character', () => {
   expect([strength.value, strength.change]).toEqual(['105%', '+5%']);
 });
 
-test('a slower staff is shown as worse, though its number is higher', () => {
+test('a slower recharge is shown as worse, though its number is higher', () => {
   const slow = statsOf(kit(build('sable', 'frost', 'stone', 'nature'))).find(s => s.name === 'Recharge')!;
   expect(slow.good).toBe(false);
   expect(slow.change.startsWith('+')).toBe(true);
@@ -69,4 +71,28 @@ test('the list has the character’s own four first, with one spell of each elem
 
 test('every character says what they are good and bad at', () => {
   for (const c of Object.values(CHARACTERS)) expect([c.strengths.length, c.weaknesses.length, c.story.length > 20, c.style.length > 10]).toEqual([3, 3, true, true]);
+});
+
+test('the weapon line shows how many of its three steps are filled, and what that is good for', () => {
+  const now = (who: Build['character'], more: object) => { const w = createWorld('fight', 'kraken', kitOf(build(who, 'fire', 'wind', 'storm'))); w.time = 50; Object.assign(w.player.weapon, more); return weaponNow(w.player, w.time)!; };
+  expect(now('arlo', {})).toEqual({ filled: 0, next: 0, text: 'Grimoire', ready: false });
+  expect(now('arlo', { count: 1, turn: 1 })).toEqual({ filled: 1, next: 1, text: 'Cast through your circle', ready: false });
+  expect(now('arlo', { count: 3 })).toMatchObject({ filled: 3, text: 'Cast through your circles', ready: true });
+  expect(now('arlo', { count: 1, charged: 51 })).toMatchObject({ text: 'Attack now for a beam', ready: true });
+  expect(now('sable', { count: 2 })).toMatchObject({ filled: 2, text: 'Orbs', ready: false });
+  expect(now('linden', { count: 1 })).toMatchObject({ filled: 1, text: 'Staff', ready: false });
+  expect(now('linden', { count: 2 })).toMatchObject({ filled: 2, text: 'Next, a ground slam', ready: true });
+  expect(now('linden', { charged: 51 })).toMatchObject({ text: 'Next, a ground slam', ready: true });
+  expect(now('wick', { count: 3 })).toMatchObject({ filled: 3, text: 'Attack to free the souls', ready: true });
+});
+
+test('a wizard without a build has no weapon to show', () => {
+  expect(weaponNow(createWorld('fight').player, 0)).toBeNull();
+});
+
+test('every weapon says what it does, in numbers that are the ones the fight uses', () => {
+  for (const id of CHARACTER_IDS) for (const text of [WEAPONS[id].attack, WEAPONS[id].three, WEAPONS[id].spell]) {
+    expect(text).toMatch(/^[A-Z].*\.$/);
+    expect(text).not.toMatch(/undefined|NaN|\d\.\d{3}/);
+  }
 });

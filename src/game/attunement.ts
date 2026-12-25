@@ -31,14 +31,14 @@ export const TRAITS: Record<ElementId, Trait> = {
     strike: 'pushes the boss back', aid: '20% more speed for 3 seconds',
   },
   frost: {
-    gives: 'Your slows last 25% longer', takes: 'The staff recharges 6% slower', slow: 0.25, recharge: 0.06, resists: ['frost', 'wind'], fears: ['fire', 'stone'],
+    gives: 'Your slows last 25% longer', takes: 'You recharge 6% slower', slow: 0.25, recharge: 0.06, resists: ['frost', 'wind'], fears: ['fire', 'stone'],
     attack: 'Slows, then shatters', defence: 'A snowman that draws attacks', status: 'Slowed: moves and attacks at half speed',
     strike: 'slows the boss for 1.5 seconds', aid: 'slows a boss that is close for 1.5 seconds',
   },
   storm: {
-    gives: 'The staff recharges 8% faster', takes: 'Spells cost 10% more mana', recharge: -0.08, cost: 0.1, resists: ['wind', 'water'], fears: ['stone', 'nature'],
+    gives: 'You recharge 8% faster', takes: 'Spells cost 10% more mana', recharge: -0.08, cost: 0.1, resists: ['wind', 'water'], fears: ['stone', 'nature'],
     attack: 'Instant hits that break attacks off', defence: 'Stops a blow before it lands', status: 'Attack broken off',
-    strike: 'a spark of lightning for 2 damage', aid: 'the staff is ready 0.8 seconds sooner',
+    strike: 'a spark of lightning for 2 damage', aid: '0.8 seconds off your recharge',
   },
   water: {
     gives: 'Mana returns 20% faster, and 6 more health', takes: 'Spells are 4% weaker', regen: 0.2, health: 6, power: -0.04, resists: ['fire', 'stone'], fears: ['storm', 'frost'],
@@ -64,7 +64,7 @@ export const HARMONIES: Harmony[] = [
   { id: 'permafrost', pair: ['frost', 'water'], name: 'Deep cold', text: 'Your slows last another 20% longer.' },
   { id: 'conductor', pair: ['storm', 'water'], name: 'Conductor', text: 'Your lightning hits a soaked boss another 15% harder.' },
   { id: 'overgrown', pair: ['nature', 'stone'], name: 'Old roots', text: 'You take 8% less damage.' },
-  { id: 'jetstream', pair: ['storm', 'wind'], name: 'Jet stream', text: 'Your staff recharges another 8% faster.' },
+  { id: 'jetstream', pair: ['storm', 'wind'], name: 'Jet stream', text: 'You recharge another 8% faster.' },
   { id: 'springtide', pair: ['nature', 'water'], name: 'Spring tide', text: 'You receive 20% more healing.' },
   { id: 'finisher', pair: ['fire', 'storm'], name: 'Last spark', text: 'You hit 15% harder once the boss is below half health.' },
   { id: 'rampart', pair: ['frost', 'stone'], name: 'Rampart', text: 'Your Shields and walls last 30% longer.' },
@@ -77,7 +77,7 @@ export type ConstellationId = 'tempest' | 'forge' | 'seasons' | 'peak' | 'stones
 export interface Constellation { id: ConstellationId; elements: [ElementId, ElementId, ElementId]; name: string; text: string }
 /** Seven sets of three with an attunement of their own. Every pair of elements is in exactly one, so no pair is a dead end. */
 export const CONSTELLATIONS: Constellation[] = [
-  { id: 'tempest', elements: ['fire', 'wind', 'storm'], name: 'The Tempest', text: 'Lightning strikes the boss for 6, and your staff is ready at once.' },
+  { id: 'tempest', elements: ['fire', 'wind', 'storm'], name: 'The Tempest', text: 'Lightning strikes the boss for 6, and you have recharged at once.' },
   { id: 'forge', elements: ['fire', 'stone', 'water'], name: 'The Forge', text: 'A ward of tempered steel takes the next 18 damage.' },
   { id: 'seasons', elements: ['fire', 'frost', 'nature'], name: 'The Four Seasons', text: 'Heals you for 10, slows the boss for 3 seconds and sets it alight.' },
   { id: 'peak', elements: ['stone', 'wind', 'frost'], name: 'The High Peak', text: 'A rockslide hits the boss for 14 and breaks off its attack.' },

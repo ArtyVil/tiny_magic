@@ -13,7 +13,11 @@ export const DUMMY_HEALTH = 999;
 const HEALTH_EACH = 0.9;
 /** How much faster it gets over an attack for each wizard after the first. It only ever goes for one at a time. */
 const REST_LESS = 0.8;
-export const healthFor = (wizards: number, boss: BossId = 'golem') => BOSSES[boss].health * (1 + HEALTH_EACH * (wizards - 1));
+/** Extra health against a team that all have a weapon to fight with between spells. */
+export const ARMED_HEALTH = 0.3;
+export function healthFor(wizards: number, boss: BossId = 'golem', armed = 0): number {
+  return Math.round(BOSSES[boss].health * (1 + HEALTH_EACH * (wizards - 1)) * (1 + (ARMED_HEALTH * armed) / Math.max(1, wizards)));
+}
 export const GOLEM_BODY = 1.2;
 export const SLAM_RADIUS = BOSSES.golem.fight.slam;
 export const slamRadius = (boss: BossId) => BOSSES[boss].fight.slam;
@@ -74,8 +78,9 @@ export interface Rock { /** What it looks like. Plain rocks are the golem's. */ 
 /** Whether a boss never leaves its spot. */
 export const rooted = (boss: BossId) => BOSSES[boss].fight.walk === 0;
 
-export function createGolem(dummy: boolean, wizards = 1, boss: BossId = 'golem'): Golem {
-  const hp = dummy ? DUMMY_HEALTH : healthFor(wizards, boss);
+/** `armed` is how many of the wizards have a weapon. */
+export function createGolem(dummy: boolean, wizards = 1, boss: BossId = 'golem', armed = 0): Golem {
+  const hp = dummy ? DUMMY_HEALTH : healthFor(wizards, boss, armed);
   return {
     x: 0, z: dummy ? -1 : rooted(boss) ? 0 : -8, angle: Math.PI, hp, maxHp: hp, target: 1, hurtBy: 0, state: 'rest', attack: null, timer: 2,
     speedScale: 1, slowLeft: 0, rootLeft: 0, burnLeft: 0, burnPower: 0, sinceHit: 99, soakLeft: 0, exposedLeft: 0, weakLeft: 0, doomHeld: null, boss, enraged: false, ...emptyMechanics(), spot: null, next: null, misses: false, passed: [], dummy,

@@ -8,8 +8,9 @@ export type Part = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 /** What is on screen for one spell. `update` moves it, and `t` runs from 0 to 1 over the spell's life. */
 export interface Look { root: THREE.Group; update(e: Effect, t: number, w: World): void }
 
+/** Both sides have one colour, so drawing them in a single pass looks the same as in two and costs half. */
 const glow = (color: number, opacity = 1) =>
-  new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide });
+  new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
 export function part(shape: THREE.BufferGeometry, color: number, opacity = 1, x = 0, y = 0, z = 0): Part {
   const m = new THREE.Mesh(shape, glow(color, opacity));
   m.position.set(x, y, z);

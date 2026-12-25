@@ -15,6 +15,21 @@ Before the first game you choose one of four characters and exactly three of the
 | **Linden**, the Grove Warden | Guardian | Healing they don't need becomes a ward | Stag spirit, Bark skin, Life tether, Heart of the forest |
 | **Wick**, the Lamplighter | Tinkerer | Used-up devices give back mana and a small ward | Lantern turret, Blinding flare, Clockwork mine, Great lighthouse |
 
+### Weapons
+
+Each character also has a weapon to fight with between spells. Click with no spell held to attack, and keep the button down to go on attacking. It costs no mana and works while your magic recharges. Every attack takes the next of your three elements, so a boss can be weak to it.
+
+| Character | Weapon | Attack | Three hits | With your spells |
+|---|---|---|---|---|
+| **Arlo** | Grimoire and magic circles | A quick bolt out of a circle. Right after a dodge, a beam through three circles | Three circles hang in the air | The next spell flies through the circles, and each fires after it |
+| **Sable** | Three orbs | The next orb flies to the boss and back. Closer is faster | The boss is slowed | A spell takes every orb at hand with it |
+| **Linden** | A living staff | A wide swing, for which you have to be close | The third is a ground slam that heals you and friends close by, and crushes saplings | The swing after a spell is a slam at once |
+| **Wick** | Three lanterns | A flame that finds the boss by itself | Three souls in the lanterns, which the next attack lets loose for damage and mana | A spell catches a soul too |
+
+Weapons do a quarter to a third of the damage, and bosses have 30% more health to make up for it. Spells still win fights, and each accurate cast in a row makes the weapon 10% stronger. The rules are in `src/game/weapons.ts`.
+
+### Mana and elements
+
 With a character, spells cost **mana** and have a **cooldown**. A spell that isn't ready is refused, which costs nothing. The elements change more than which spells you have:
 
 - Each gives one thing and takes another, and makes you resist two kinds of attack and fear two others.
@@ -74,16 +89,19 @@ Each boss also has one mechanic of its own that changes how you fight it (all in
 | Fire dragon | **Scorching heat**: burns anyone close, wider when enraged. Soaking it with Water puts the fire out. |
 | Frost titan | **Frostbite**: its blows chill you, and a second one while chilled freezes you for 2 seconds so you cannot cast. |
 | Storm roc | **Thunder marks**: rings appear where each wizard stands, and a bolt lands there 1.6 seconds later. Step out or dodge. |
-| Ancient tree | **Saplings**: it plants saplings that heal it. Walk over them, or hit them with a Fireball, Boulder, Wind blade or Quake. While the tree burns, nothing heals it. |
+| Ancient tree | **Saplings**: it plants saplings that heal it. Walk over them, or hit them with a Fireball, Boulder, Wind blade, Quake or Linden's ground slam. While the tree burns, nothing heals it. |
 | Tide kraken | **High tide**: the sea floods the arena for 7 seconds. You wade at 60% of your speed, and lightning hits 1.5 times harder. Any Frost spell freezes it away, and a Tailwind carries you over it. |
 
-- **Fire dragon** (rears up on its hind legs): a cone of fire, fans of three fireballs (five when enraged), a tail sweep and a dive.
-- **Frost titan**: a ground slam, three ice shards, a wide frost blast and a slow, heavy charge.
-- **Storm roc**: a long, narrow lightning beam, five feathers, a wing gust and a fast dive.
+- **Stone golem** (mossy rock, carved stone and long banners): a slam, a thrown rock and a charge.
+- **Fire dragon** (a long, coiled body with black horns and a gold tail): a cone of fire, fans of three fireballs (five when enraged), a tail sweep and a dive.
+- **Frost titan** (a horned giant with a crown of ice): a ground slam, three ice shards, a wide frost blast and a slow, heavy charge.
+- **Storm roc** (black and gold, and it burns to white as it is hurt): a long, narrow lightning beam, five feathers, a wing gust and a fast dive.
 - **Ancient tree** (rooted in the middle, so nothing pushes or pulls it): roots that burst up along three lanes (five when enraged), a branch slam, five seeds and a wide pollen cloud. A Fire whirl gets caught in its branches and keeps burning.
-- **Tide kraken**: it dives and bursts up under a ring that follows you and then stops, a tentacle slam, three blobs of ink and a long torrent.
+- **Tide kraken** (a sea warrior with a trident and tentacles for hair): it dives and bursts up under a ring that follows you and then stops, a tentacle slam, three blobs of ink and a long torrent.
 
 Lightning, wind or Surf stops any breath while it builds. A boss becomes enraged at half health.
+
+How the bosses look and move is in `src/view/bosses/`, one file for each.
 
 The damage of every spell is in the `DAMAGE` table in `src/game/effects.ts`. All of it is scaled by the boss's weakness.
 
@@ -123,7 +141,8 @@ This needs the match server. To try it on one computer, run `npm run server` bes
 | Dodge | Shift |
 | Chant | Hold E and speak, then let go |
 | Draw a rune | Hold the right mouse button, draw one line, let go |
-| Release the first held spell | Left click |
+| Release the first held spell, or attack if none is held | Left click |
+| Keep attacking, also while a spell is held | Hold the left mouse button, or F |
 | Merge both held spells (or release both, if they can't merge) | Space |
 | Show more spells | Q |
 | Spellbook, pause | Tab, Esc |
@@ -137,9 +156,9 @@ This needs the match server. To try it on one computer, run `npm run server` bes
 | Words swapped from a spell of another element | The two elements may mix into a changed spell |
 | Nothing clear was heard or drawn | Free retry |
 
-The staff holds two spells for 12 seconds each, and a third cast replaces the oldest. Every spell released adds 2.5 seconds of recharge, so two at once cost 5 seconds.
+You can hold two spells for 12 seconds each, and a third cast replaces the oldest. Every spell released adds 2.5 seconds of recharge, so two at once cost 5 seconds.
 
-A cleaner cast also hits harder: 100% accuracy hits 25% harder than 80%, and 60% or less hits 25% softer. Each cast of 90% or more in a row takes 0.4 seconds off every recharge, up to three casts. A weak cast, a fizzle or a misfire ends the streak, and a free retry doesn't.
+A cleaner cast also hits harder: 100% accuracy hits 25% harder than 80%, and 60% or less hits 25% softer. Each cast of 90% or more in a row takes 0.4 seconds off every recharge and makes your weapon 10% stronger, up to three casts. A weak cast, a fizzle or a misfire ends the streak, and a free retry doesn't.
 
 The odds and strength are in `src/casting/odds.ts`, the recharge is `BASE_RECHARGE` and the number of held spells is `STAFF_SLOTS` in `src/game/world.ts`, and the golem is in `src/game/golem.ts`.
 
@@ -173,7 +192,7 @@ Then put the address it prints, starting with `wss://`, in `.env.production`, an
 
 ```
 npm test                 # rules: casting, spells, golem, teams, saving
-npm run e2e              # the real game in Chrome and Edge, about 20 minutes
+npm run e2e              # the real game in Chrome and Edge, about 25 minutes
 npm run balance          # thousands of simulated fights with all 140 builds, about a minute (also: team, spells)
 npm run bench            # how long the rules take for one cast
 npm run e2e:firefox      # first: npx playwright install firefox

@@ -9,10 +9,11 @@ import { GOLEM_HEALTH } from '../game/golem';
 import { ATTUNED_POWER, CONSTELLATIONS } from '../game/attunement';
 import { blessed } from '../game/boons';
 import { NEUTRAL, loadout } from '../game/loadout';
+import { STEPS, WEAPONS } from '../game/weapons';
 import { HELP_RANGE, LONGEST_STREAK, PLAYER_HEALTH, READY_SECONDS, STAFF_SLOTS, type CastResult, type GameEvent, type Refused, type World } from '../game/world';
 import { ELEMENTS, SPELLS, SPELLS_EACH, castOf, elementName, isSpell, mixOf, nameOf, spellsOf, type CastId, type Castable, type SpellKind } from '../spells';
 import { cssColor } from '../view/spell-colors';
-import { listed } from './build-text';
+import { listed, weaponNow } from './build-text';
 import { el, runeIcon } from './dom';
 import { TeamHud, type Team } from './team-hud';
 
@@ -79,7 +80,7 @@ export class Hud {
     you: { last: PLAYER_HEALTH, pending: 0, age: 0, quiet: 0, world: null as World | null },
     foe: { last: GOLEM_HEALTH, pending: 0, age: 0, quiet: 0, world: null as World | null },
   };
-  /** One row for each spell the staff can hold. The top one is released first. */
+  /** One row for each spell a wizard can hold. The top one is released first. */
   private readonly slots = Array.from({ length: STAFF_SLOTS }, () => {
     const name = el('span'), left = el('small'), time = el('i');
     return { name, left, time, root: el('div', { class: 'slot', 'data-testid': 'slot' }, name, left, el('div', { class: 'time' }, time)) };
@@ -94,8 +95,11 @@ export class Hud {
   private readonly chainText = el('span');
   private readonly chain = el('div', { class: 'hud-chain', 'data-testid': 'chain' });
   private readonly built = el('div', { hidden: true }, 'Mana ', this.manaText, el('div', { class: 'bar mana' }, this.mana), this.chain);
+  /** The weapon's three steps in the colours of the elements, and what to do with it. */
+  private readonly weaponText = el('span');
+  private readonly weapon = el('div', { class: 'hud-weapon', 'data-testid': 'weapon-steps', hidden: true }, ...Array.from({ length: STEPS }, () => el('i')), this.weaponText);
   private readonly streak = el('div', { class: 'streak', 'data-testid': 'streak' }, this.streakText, ...Array.from({ length: LONGEST_STREAK }, () => el('i')));
-  private readonly ready = el('div', { class: 'hud hud-ready', 'data-hud': 'ready' }, this.streak, ...this.slots.map(s => s.root), this.readyHint);
+  private readonly ready = el('div', { class: 'hud hud-ready', 'data-hud': 'ready' }, this.streak, this.weapon, ...this.slots.map(s => s.root), this.readyHint);
   private readonly cast = el('div', { class: 'hud hud-cast', 'data-hud': 'cast', 'data-testid': 'cast', role: 'status' });
   private readonly lessons = el('ul');
   private readonly lessonHint = el('p');
@@ -137,7 +141,8 @@ export class Hud {
     this.pages = l ? listed(l) : Array.from({ length: SPELLS_EACH }, (_, i) => ELEMENTS.map(e => spellsOf(e.id)[i]));
     this.runes.replaceChildren(...columns.map(c => el('div', {}, ...c.map(s => el('span', { style: `--spell:${cssColor(s.id)}` }, runeIcon(s.rune), s.name)))));
     this.root.classList.toggle('built', !!l);
-    this.built.hidden = !l;
+    this.built.hidden = this.weapon.hidden = !l;
+    l?.build.elements.forEach((e, i) => (this.weapon.children[i] as HTMLElement).style.setProperty('--spell', cssColor(e)));
     this.wardText.textContent = '';
     this.chain.replaceChildren(...(l?.build.elements ?? []).map(e => el('i', { style: `--spell:${cssColor(e)}`, title: elementName(e) })), this.chainText);
     this.showLessons();
@@ -189,6 +194,10 @@ export class Hud {
     set(this.wardText, p.ward >= 1 ? ` + ${Math.ceil(p.ward)} ward` : '');
     const attuned = blessed(w, p, 'attuned'), running = w.time <= p.chainUntil ? p.chain : [];
     this.chain.classList.toggle('on', attuned);
+    const arm = weaponNow(p, w.time)!;
+    this.weapon.classList.toggle('on', arm.ready);
+    set(this.weaponText, arm.text);
+    for (let i = 0; i < STEPS; i++) { this.weapon.children[i].classList.toggle('on', i < arm.filled); this.weapon.children[i].classList.toggle('next', i === arm.next); }
     set(this.chainText, attuned ? `Attuned, ${percent(ATTUNED_POWER)} harder` : w.time < p.chainRests ? 'Resting' : 'Let go all three for a bonus');
     l.build.elements.forEach((e, i) => this.chain.children[i].classList.toggle('on', attuned || running.includes(e)));
     for (const { id, root, when } of this.rows) {
@@ -211,7 +220,7 @@ export class Hud {
     const amount = Math.round(d.pending);
     d.pending = d.age = d.quiet = 0;
     if (!visible || amount < 1) return;
-    const pop = el('span', { class: `hud hud-damage ${side}`, 'data-testid': 'damage' }, `${side === 'you' ? '-' : ''}${amount}`);
+    const pop = el('span', { class: `hud hud-damage ${side}${side === 'foe' && amount < 5 ? ' little' : ''}`, 'data-testid': 'damage' }, `${side === 'you' ? '-' : ''}${amount}`);
     // Like in an action game, the number appears over the head of whoever was hurt, a little off centre so they do not stack.
     const who = side === 'foe' ? w.golem! : w.player, high = side === 'you' ? 2.4 : w.golem!.dummy ? 2.4 : ({ golem: 3.6, dragon: 5, titan: 4.6, roc: 5.2, tree: 4.8, kraken: 4.6 })[w.golem!.boss];
     const spot = this.project?.(who.x, high, who.z);
@@ -241,6 +250,7 @@ export class Hud {
       if (e.type === 'chilled') this.note('Chilled. One more blow freezes you');
       if (e.type === 'frozen') this.note('Frozen! You cannot cast for 2 seconds');
       if (e.type === 'player-hit') this.flashLeft = 1;
+      if (e.type === 'golem-hit' && e.weapon) continue; // weapons hit all the time
       if (e.type === 'golem-hit' && !e.steady && this.castLeft <= 1 && (e.scale as number) !== 1) this.note((e.scale as number) > 1 ? 'Weak to that! Extra damage' : 'It resists that element');
       else if (e.type === 'golem-hit' && e.armored && !e.steady && this.castLeft <= 1) this.note('Stoneskin takes the edge off. Turn a rock back at it');
       if (e.type === 'enrage') this.note(({ golem: 'The golem is furious!', dragon: 'The dragon roars with rage!', titan: 'The titan howls and the air freezes!', roc: 'The roc screams and the sky crackles!', tree: 'The tree groans and its roots writhe!', kraken: 'The kraken thrashes and the sea rises!' })[e.boss as BossId]);
@@ -344,14 +354,16 @@ export class Hud {
     const recharging = w.player.castPause > 0, near = w.players.find(p => p.down && p.id !== w.me && distance(p, w.player) <= HELP_RANGE);
     if (w.player.down) return 'You can’t cast while you are down';
     if (near && standing(w.player)) return `Stay close to ${near.name}`;
-    if (waiting && recharging) return `${waiting.mix ? 'Changed spell' : nameOf(waiting.spell)} is next, when the staff has recharged`;
+    if (waiting && recharging) return `${waiting.mix ? 'Changed spell' : nameOf(waiting.spell)} is next, once you have recharged`;
     const tap = mode.touch;
     if (w.staff.length > 1) {
       const mix = mergeOf(w), what = mix ? `merge them into ${nameOf(mix)}` : 'release both';
       return tap ? `Tap Cast to release the top one, Both to ${what}` : `Click to release the top one, Space to ${what}`;
     }
-    if (w.staff.length) return recharging ? (tap ? 'Tap Cast to release. Staff is recharging…' : 'Click to release. Staff is recharging…') : tap ? 'Tap Cast to release, or cast another to hold both' : 'Click to release, or cast another to hold both';
-    return recharging ? 'Staff is recharging…' : tap ? 'Hold Chant to speak, or tap Rune and draw' : 'Hold E to chant, or the right mouse button to draw';
+    if (w.staff.length) return recharging ? (tap ? 'Tap Cast to release. Recharging…' : 'Click to release. Recharging…') : tap ? 'Tap Cast to release, or cast another to hold both' : 'Click to release, or cast another to hold both';
+    const who = loadout(w.player.kit)?.character.id, arm = who && WEAPONS[who].word;
+    if (recharging) return arm ? `Recharging… ${tap ? 'Tap Cast' : 'Click'} to attack with your ${arm}` : 'Recharging…';
+    return `${arm ? `${tap ? 'Tap Cast' : 'Click'} to attack. ` : ''}${tap ? 'Hold Chant to speak, or tap Rune and draw' : 'Hold E to chant, or the right mouse button to draw'}`;
   }
 
   private showLessons() {

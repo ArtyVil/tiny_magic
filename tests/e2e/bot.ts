@@ -23,7 +23,7 @@ export const startBot = (page: Page) => page.evaluate(() => {
     const strike = (g.attack === 'slam' && g.state === 'warn' && g.timer < 0.15 && far < 4.6) || (g.attack === 'charge' && g.state === 'attack' && far < 4.8)
       || w.rocks.some((r: W) => !r.friendly && Math.hypot(r.x - p.x, r.z - p.z) < 3);
     key('ShiftLeft', strike);
-    if (w.staff.length && far < 12 && !drawing) document.dispatchEvent(new MouseEvent('mousedown', { button: 0 }));
+    if (w.staff.length && far < 12 && !drawing) for (const type of ['mousedown', 'mouseup']) document.dispatchEvent(new MouseEvent(type, { button: 0 }));
   }, 16);
 });
 

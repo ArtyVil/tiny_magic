@@ -182,11 +182,13 @@ export class Match {
       const a = before.find(o => o.id === b.id);
       return a ? { ...b, x: mix(a.x, b.x, t), z: mix(a.z, b.z, t) } : { ...b };
     });
+    const ago = joined ? (later.at - joined.at) * (1 - t) : 0;
     const { w } = later, was = joined?.w, g = w.golem!, old = was?.golem;
     Object.assign(this.world, {
       phase: w.phase, time: w.time,
       players: glide(w.players, was?.players).map((p, i) => { const a = was?.players[i]; return a?.id === p.id ? { ...p, aim: turn(a.aim, p.aim, t) } : p; }),
-      effects: glide(w.effects, was?.effects).map(e => ({ ...e, age: Math.max(0, e.age - (joined ? (later.at - joined.at) * (1 - t) : 0)) })),
+      effects: glide(w.effects, was?.effects).map(e => ({ ...e, age: Math.max(0, e.age - ago) })),
+      strikes: glide(w.strikes, was?.strikes).map(s => ({ ...s, age: s.age - ago })),
       rocks: glide(w.rocks, was?.rocks),
       golem: old ? { ...g, x: mix(old.x, g.x, t), z: mix(old.z, g.z, t), angle: turn(old.angle, g.angle, t), timer: old.state === g.state ? mix(old.timer, g.timer, t) : g.timer } : { ...g },
     });
@@ -216,14 +218,14 @@ export class Match {
     return dodge;
   }
 
-  private tell(me: Player, dt: number, { release, releaseAll }: Input, dodge: boolean) {
+  private tell(me: Player, dt: number, { release, releaseAll, strike }: Input, dodge: boolean) {
     this.sinceSent += dt;
     const acts = dodge || release || releaseAll;
     if (!acts && this.sinceSent < SEND_EVERY) return;
     const round = (v: number) => Math.round(v * 1000) / 1000, at = { x: round(me.x), z: round(me.z), aim: round(me.aim) }, now = JSON.stringify(at);
-    if (!acts && now === this.lastSent) return;
+    if (!acts && !strike && now === this.lastSent) return;
     this.sinceSent = 0;
     this.lastSent = now;
-    this.send({ t: 'move', ...at, ...(dodge && { dodge }), ...(release && { release }), ...(releaseAll && { releaseAll }) });
+    this.send({ t: 'move', ...at, ...(dodge && { dodge }), ...(release && { release }), ...(releaseAll && { releaseAll }), ...(strike && { strike }) });
   }
 }

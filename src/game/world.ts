@@ -9,6 +9,7 @@ import { createGolem, healthFor, stepGolem, type Golem, type Rock } from './gole
 import { NEUTRAL, loadout } from './loadout';
 import { remember } from './signatures';
 import { SPECS, ULTIMATE_WAIT } from './spellbook';
+import { follow, stepStrikes, stepWeapon, unused, type Armed, type Strike } from './weapons';
 
 export const ARENA_RADIUS = 14;
 /** The health of a wizard without a build. */
@@ -30,15 +31,15 @@ const LONGEST_FRAME = 0.1;
 export const HELP_RANGE = 1.8;
 const HELP_SECONDS = 3, HELPED_HEALTH = 40;
 
-export type { Effect, Golem, Rock };
+export type { Effect, Golem, Rock, Strike };
 export interface ReadySpell { kind: SpellKind; power: number; size: number; great: boolean; /** Came out weak. */ weak?: boolean; readyIn: number; left: number }
 export interface CastResult { score: CastScore; odds: Odds | null; outcome: Outcome | null; kind: SpellKind | null; /** The held spell that made room for this one. */ replaced: SpellKind | null; /** Why it could not be cast at all, which costs nothing. */ refused?: Refused }
 /** The spell is still cooling down, there is too little mana, or this wizard doesn't know it. */
 export type Refused = 'cooling' | 'mana' | 'unknown';
 /** moveZ 1 is forward and moveX 1 is right, seen from the player. `aim` 0 looks along -z and grows clockwise. */
-export interface Input { moveX: number; moveZ: number; aim: number; dodge: boolean; /** Releases the spell held longest. */ release: boolean; /** Releases every held spell at once. */ releaseAll: boolean; chanting: boolean; drawing: boolean }
+export interface Input { moveX: number; moveZ: number; aim: number; dodge: boolean; /** Releases the spell held longest, or attacks with the weapon if there is none. */ release: boolean; /** Releases every held spell at once. */ releaseAll: boolean; /** Keeps attacking with the weapon, whatever is held. */ strike?: boolean; chanting: boolean; drawing: boolean }
 /** What a wizard does with the spells they hold. */
-export type Act = Pick<Input, 'aim' | 'release' | 'releaseAll'>;
+export type Act = Pick<Input, 'aim' | 'release' | 'releaseAll' | 'strike'>;
 export interface Stats { casts: number; qualitySum: number; retriesInRow: number; found: MixId[] }
 /** Who someone is. `slot` picks their starting place and team colour, and `kit` is the number of their build. */
 export interface Who { id: number; slot: number; name: string; kit?: number }
@@ -56,8 +57,9 @@ export interface Player extends Who {
   dodge: { x: number; z: number; left: number }; dodgeWait: number;
   /** Spells held on the staff, oldest first. */
   staff: ReadySpell[];
-  /** Accurate casts in a row, up to LONGEST_STREAK. Each makes the staff recharge faster. */
+  /** Accurate casts in a row, up to LONGEST_STREAK. Each makes them recharge faster and their weapon hit harder. */
   streak: number;
+  weapon: Armed;
   stats: Stats;
   /** Has fallen, and how far a friend has got with helping them up, from 0 to 1. */
   down: boolean; help: number;
@@ -75,7 +77,7 @@ export interface World {
   readonly player: Player; staff: ReadySpell[]; readonly stats: Stats;
   /** Played with friends, so time never slows and the team falls only together. */
   online: boolean; blows: Blow[];
-  golem: Golem | null; effects: Effect[]; rocks: Rock[]; nextId: number;
+  golem: Golem | null; effects: Effect[]; /** What weapons have sent out. */ strikes: Strike[]; rocks: Rock[]; nextId: number;
   /** What has happened since the last step. step() hands these over and clears them. */
   events: GameEvent[];
   /** Single-element spells released a moment ago, which another wizard's different element can still join. */
@@ -96,8 +98,8 @@ export function createTeamWorld(phase: 'practice' | 'fight', team: Who[], boss: 
 function newWorld(phase: 'practice' | 'fight', players: Player[], online: boolean, boss: BossId = 'golem'): World {
   if (phase === 'fight') for (const p of players) for (const s of loadout(p.kit)?.spells ?? []) if (SPECS[s.id].kind === 'ultimate') p.ready[s.id] = ULTIMATE_WAIT;
   return {
-    time: 0, phase, paused: false, effects: [], rocks: [], nextId: 1, events: [], recent: [], online, blows: [],
-    golem: createGolem(phase === 'practice', players.length, boss),
+    time: 0, phase, paused: false, effects: [], strikes: [], rocks: [], nextId: 1, events: [], recent: [], online, blows: [],
+    golem: createGolem(phase === 'practice', players.length, boss, armed(players)),
     players, me: 1,
     get player() { return this.players.find(p => p.id === this.me)!; },
     get staff() { return this.player.staff; },
@@ -106,13 +108,15 @@ function newWorld(phase: 'practice' | 'fight', players: Player[], online: boolea
   };
 }
 
+const armed = (players: Player[]) => players.filter(p => loadout(p.kit)).length;
+
 /** A wizard at their own starting place: the first in the middle, and friends to either side. */
 export function newPlayer({ id, slot, name, kit = NEUTRAL }: Who): Player {
   const l = loadout(kit), maxHp = l?.maxHp ?? PLAYER_HEALTH;
   return {
     kit: l ? kit : NEUTRAL, maxHp, mana: l?.mana ?? 0, ward: 0, ready: {}, until: noBoons(), chain: [], chainUntil: 0, chainRests: 0, trail: [],
     id, slot, name, x: [0, 2.6, -2.6, 5.2][slot], z: 7, aim: 0, hp: maxHp, castPause: 0, dodge: { x: 0, z: 0, left: 0 }, dodgeWait: 0,
-    staff: [], streak: 0, stats: { casts: 0, qualitySum: 0, retriesInRow: 0, found: [] }, down: false, help: 0, away: false, chill: 0, frozen: 0, heat: 0,
+    staff: [], streak: 0, weapon: unused(), stats: { casts: 0, qualitySum: 0, retriesInRow: 0, found: [] }, down: false, help: 0, away: false, chill: 0, frozen: 0, heat: 0,
   };
 }
 
@@ -128,7 +132,7 @@ export function removePlayer(w: World, id: number): void {
   if (!w.players.length) return;
   const g = w.golem;
   if (g && !g.dummy) {
-    const most = healthFor(w.players.length, g.boss);
+    const most = healthFor(w.players.length, g.boss, armed(w.players));
     g.hp *= most / g.maxHp;
     g.maxHp = most;
   }
@@ -214,6 +218,7 @@ export function stepTeam(w: World, seconds: number, acts: Map<number, Act>, rand
 
 function stepArena(w: World, dt: number, random: () => number): GameEvent[] {
   stepEffects(w, dt);
+  stepStrikes(w, dt);
   stepGolem(w, dt, random);
   const { events } = w;
   w.events = [];
@@ -278,6 +283,7 @@ function stepStaff(w: World, p: Player, dt: number, act?: Act) {
     if (kit.character.id === 'sable') remember(w, p);
   }
   p.castPause = Math.max(0, p.castPause - dt * (blessed(w, p, 'quick') || blessed(w, p, 'lit') ? QUICK : 1));
+  stepWeapon(w, p, act?.aim ?? p.aim, !!act?.release && !p.staff.length, !!act?.strike);
   const waiting = p.frozen > 0 ? [] : p.staff.filter(s => s.readyIn <= 0); // a frozen wizard cannot release
   const going = act?.releaseAll ? waiting : act?.release ? waiting.slice(0, 1) : [];
   const [a, b] = going, kind = b && isSpell(a.kind) && isSpell(b.kind) ? mixOf(a.kind, b.kind) : null;
@@ -303,11 +309,13 @@ function stepStaff(w: World, p: Player, dt: number, act?: Act) {
     merge(w, kind, a, b, act!.aim, p, clash);
     discover(p, kind);
     chainOn(w, p, kind);
+    follow(w, p, kind, act!.aim);
   } else for (const spell of going) {
     charge([spell]);
     w.events.push({ type: 'release', kind: spell.kind, who: p.id });
     release(w, act!.aim, spell, p);
     chainOn(w, p, spell.kind);
+    follow(w, p, spell.kind, act!.aim);
   }
   for (const spell of p.staff) {
     if (spell.readyIn > 0) spell.readyIn = Math.max(0, spell.readyIn - dt);

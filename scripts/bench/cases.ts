@@ -4,6 +4,7 @@ import { angleTo } from '../../src/game/combat';
 import { cast, createTeamWorld, createWorld, refusal, step, stepTeam, type Act, type Input, type World } from '../../src/game/world';
 import { KITS, loadout } from '../../src/game/loadout';
 import { release } from '../../src/game/effects';
+import { STEPS } from '../../src/game/weapons';
 import type { Castable, CastId, SpellKind } from '../../src/spells';
 import { seeded } from '../balance/bot';
 
@@ -39,16 +40,17 @@ function drawn(spell: Castable, random: () => number): Point[] {
 const spoken = (spell: Castable): HeardWord[] => spell.chant.map(word => ({ word, conf: 0.95 }));
 const judged = (spell: CastId) => ({ kind: 'judged' as const, spell, quality: 1, mix: null, great: false, hits: [], swapped: [] });
 
-/** A wizard with everything ready, in front of a boss that is awake. */
+/** A wizard with everything ready and a full weapon, in front of a boss that is awake. */
 function fighter(kit: number): World {
   const w = createWorld('fight', 'golem', kit);
   Object.assign(w.player, { ready: {}, mana: 999, z: 5 });
+  Object.assign(w.player.weapon, { count: STEPS, until: 1e9 }); // so the spell also sends out circles, orbs or a soul
   w.golem!.hp = w.golem!.maxHp = 1e9;
   return w;
 }
 
 const LASTING: SpellKind[] = ['blizzard', 'tornado', 'firewhirl', 'wildfire', 'petalstorm', 'stormbees', 'thunderstorm', 'nature', 'steam', 'orb', 'sprout', 'raingarden', 'stillness', 'eclipse', 'heartwood', 'lantern', 'lighthouse', 'mine', 'tether', 'doom'];
-/** Four wizards, one of each character, with every lasting spell going on at once. */
+/** Four wizards, one of each character, with every lasting spell and every weapon going on at once. */
 function battle(random: () => number): World {
   const w = createTeamWorld('fight', [0, 1, 2, 3].map(i => ({ id: i + 1, slot: i, name: '', kit: i * (KITS / 4) + Math.floor(random() * (KITS / 4)) })), 'dragon');
   w.golem!.hp = w.golem!.maxHp = 1e9;
@@ -59,7 +61,11 @@ function battle(random: () => number): World {
       w.recent = []; // so nothing joins up
     }
   }
-  w.events = [];
+  const attack = new Map<number, Act>(w.players.map(p => [p.id, { aim: angleTo(p, w.golem!), release: false, releaseAll: false, strike: true }]));
+  for (let i = 0; i < 20; i++) {
+    for (const p of w.players) Object.assign(p.weapon, { next: 0, count: STEPS, until: 1e9 });
+    stepTeam(w, 0.01, attack, random);
+  }
   return w;
 }
 
@@ -85,6 +91,7 @@ export function bench(scale = 1): Row[] {
       if (score.kind === 'judged' && !refusal(w, w.player, score.spell)) cast(w, score, random);
       return step(w, FRAME, input, random);
     }),
+    time('Attack with the weapon, and one step', n(8000), i => { const w = fighter(kitNumber(i)); return { w, input: { ...IDLE, aim: angleTo(w.player, w.golem!), strike: true } }; }, ({ w, input }) => step(w, FRAME, input, random)),
     time('Heavy battle: one step, nobody casting', n(2000), () => battle(random), w => stepTeam(w, FRAME, new Map(), random)),
     time('Heavy battle: four wizards each cast and let go two spells at once', n(2000), () => {
       const w = battle(random), acts = new Map<number, Act>(w.players.map(p => [p.id, { aim: angleTo(p, w.golem!), release: false, releaseAll: true }]));

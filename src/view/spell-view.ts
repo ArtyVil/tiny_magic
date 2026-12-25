@@ -518,12 +518,13 @@ export class SpellView {
     if (!w.paused) this.dust.step(dt);
   }
 
-  /** A jet of breath along `angle` from a spot, for as long as it is called. Fire by default; other bosses pass their own colours, height and width. */
-  flame(x: number, z: number, angle: number, dt: number, look: { colors?: [number, number]; y?: number; spread?: number } = {}): void {
-    const [c1, c2] = look.colors ?? [0xff7a1a, 0xffd36a], y = look.y ?? 2.6, spread = look.spread ?? 0.7;
+  /** Breath pouring out of a mouth. It falls to the ground anywhere from near its feet to the end of its `reach`, so it fills all of the ground it hurts. */
+  flame(from: { x: number; y: number; z: number }, angle: number, reach: number, dt: number, look: { colors?: [number, number]; spread?: number } = {}): void {
+    const [c1, c2] = look.colors ?? [0xff7a1a, 0xffd36a], spread = look.spread ?? 0.7;
     for (let i = this.dust.howMany(520 * dt); i > 0; i--) {
-      const a = angle + (Math.random() - 0.5) * spread, v = 15 * (0.5 + Math.random() * 0.7);
-      this.dust.add(x, y + (Math.random() - 0.6) * 1.4, z, i % 3 ? c1 : c2, 0.8, 0.4, 0.75, -1.2, Math.sin(a) * v, 0, -Math.cos(a) * v);
+      const a = angle + (Math.random() - 0.5) * spread, v = 15 * (0.5 + Math.random() * 0.7), y = from.y + (Math.random() - 0.5) * 0.7;
+      const lands = reach * (0.3 + Math.random() * 0.7) / v; // seconds until it touches the ground
+      this.dust.add(from.x, y, from.z, i % 3 ? c1 : c2, 0.8, 0.4, 0.75, -1.2, Math.sin(a) * v, (0.3 - y) / lands + 0.6 * lands, -Math.cos(a) * v);
     }
   }
 
@@ -539,7 +540,7 @@ export class SpellView {
       this.dust.add(x + (Math.random() - 0.5) * 6, 0.5 + Math.random() * 2, z + (Math.random() - 0.5) * 6, i % 2 ? 0xff8a2a : 0xffc060, 0.5, 0.1, 1.6, 1.6);
   }
 
-  /** Sparks from the staff when a spell becomes ready, or grey smoke when it fizzles. */
+  /** Sparks from a wizard's hand when a spell becomes ready, or grey smoke when it fizzles. */
   puff(p: Player, kind: SpellKind | null): void {
     const at = ahead(p, p.aim + 0.9, 0.6);
     for (let i = 0; i < 26; i++)

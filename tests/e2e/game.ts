@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, type Page } from '@playwright/test';
 import { RUNE_SHAPES } from '../../src/casting/rune';
+import { BOSS_LIST } from '../../src/game/elements';
 import type { RuneId } from '../../src/spells';
 
 export type W = Record<string, any>;
@@ -24,6 +25,16 @@ export async function open(page: Page, o: { voice?: boolean; path?: string; real
   return problems;
 }
 export const world = (page: Page) => page.evaluate(() => (window as W).__tiny.world) as Promise<W>;
+
+/** Counts in `links` how often the graphics card has to prepare a new kind of surface. Call it before `open`. */
+export const countLinks = (page: Page) => page.addInitScript(() => {
+  const w = window as W, link = WebGL2RenderingContext.prototype.linkProgram;
+  w.links = 0;
+  WebGL2RenderingContext.prototype.linkProgram = function (p) { w.links++; link.call(this, p); };
+});
+export const links = (page: Page) => page.evaluate(() => (window as W).links) as Promise<number>;
+/** Waits until every boss is made, which happens one by one while there is no fight. */
+export const bossesMade = (page: Page) => expect.poll(() => page.evaluate(() => (window as W).__tiny.view.bosses.size), { timeout: 20_000 }).toBe(BOSS_LIST.length);
 
 /** Goes from the title to the practice area. */
 export async function practise(page: Page) {

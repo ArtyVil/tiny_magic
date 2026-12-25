@@ -1,6 +1,6 @@
-# Characters, elements and signature spells
+# Characters, weapons, elements and signature spells
 
-How the four characters, the three-element builds and the sixteen signature spells work, how they were balanced, and what was measured. The tables marked *from the code* are made from the numbers the game uses. Why it was built this way is in [the design](superpowers/specs/2026-12-24-characters-and-elements-design.md).
+How the four characters, their weapons, the three-element builds and the sixteen signature spells work, how they were balanced, and what was measured. The tables marked *from the code* are made from the numbers the game uses. Why it was built this way is in [the design of the characters](superpowers/specs/2026-12-24-characters-and-elements-design.md) and [of the weapons](superpowers/specs/2026-12-24-weapons-design.md).
 
 **A build** is one character with exactly three different elements. There are 4 × 35 = 140. A build has 13 spells: the character's own four, and three for each element. Nothing else can be cast, and voice and drawing only look for those 13.
 
@@ -14,9 +14,11 @@ How the four characters, the three-element builds and the sixteen signature spel
 | Works out a build once, and keeps it | `src/game/loadout.ts` |
 | Boons, wards, bonuses and attunement | `src/game/boons.ts` |
 | What the 16 signature spells do | `src/game/signatures.ts` |
+| What the four weapons do | `src/game/weapons.ts` |
 | Damage dealt and taken | `src/game/combat.ts` |
 | The choosing screen | `src/ui/character-screen.ts`, `src/view/stage.ts` |
-| How the characters and their spells look | `src/view/outfits/`, `src/view/signature-looks.ts` |
+| How the characters, their weapons and their spells look | `src/view/outfits/`, `src/view/weapons/`, `src/view/signature-looks.ts` |
+| How the bosses look and move | `src/view/bosses/` |
 | Simulated fights and speed measurements | `scripts/balance.mjs`, `scripts/bench.mjs` |
 
 ## Characters
@@ -26,7 +28,7 @@ How the four characters, the three-element builds and the sixteen signature spel
 |  | Arlo, the Rune Runner | Sable, the Veiled Oracle | Linden, the Grove Warden | Wick, the Lamplighter |
 |---|---|---|---|---|
 | Role | Skirmisher | Controller | Guardian | Tinkerer |
-| How to play | Stay close, dodge late and strike straight after. | Slow the fight down, hold your spells and let them grow. | Stand firm, keep everyone on their feet and wear the boss down. | Set up lanterns and mines, then fight where they are. |
+| How to play | Hang circles in the air with your grimoire, dodge late, then cast through all of them. | Keep your three orbs moving, hold your spells and let them grow, then let everything go at once. | Step in close with your staff, keep everyone on their feet and wear the boss down. | Set up turrets and mines, and gather souls in your lanterns while they work. |
 | Strengths | The fastest feet; Hits hardest right after a dodge; Turns the boss’s blows back at it | Slows shots and bosses; Held spells grow stronger; Takes back a mistake | The most health; Heals and shields friends; Gets fallen friends up | Devices fight beside you; Mana to spare; Blunts the boss’s blows |
 | Weaknesses | The least health; Weak from far away; Cannot heal friends | Little health; Needs time to set up; Slow on their feet | Weakest spells; Slow on their feet; Fights take longer | Devices stay where they are put; Slow to get going; Weak without a plan |
 | Health | 90 | 95 | 110 | 100 |
@@ -34,16 +36,40 @@ How the four characters, the three-element builds and the sixteen signature spel
 | Spell strength | 100% | 110% | 90% | 95% |
 | Mana | 100 | 120 | 110 | 100 |
 | Mana each second | 6 | 6 | 6 | 7 |
-| Passive | **Momentum**: After a dodge, your next spell within 2.5 seconds hits 20% harder. | **Patience**: A spell held on your staff grows 4% stronger each second, up to 20%. | **Overgrowth**: Healing you don’t need becomes a ward that takes up to 15 damage. | **Spare parts**: Whenever a lantern or mine of yours is used up, you get back 8 mana and a ward that takes 7 damage. |
+| Passive | **Momentum**: After a dodge, your next spell within 2.5 seconds hits 20% harder. | **Patience**: A spell you hold grows 4% stronger each second, up to 20%. | **Overgrowth**: Healing you don’t need becomes a ward that takes up to 15 damage. | **Spare parts**: Whenever a lantern or mine of yours is used up, you get back 8 mana and a ward that takes 7 damage. |
 | Favours | Fire, Wind | Frost, Water | Nature, Stone | Lightning, Fire |
 | Strained | Stone | Nature | Fire | Water |
 | Suggested elements | Fire + Wind + Lightning | Frost + Water + Stone | Nature + Stone + Water | Lightning + Fire + Stone |
 
 A favoured element's spells are 10% stronger. The strained one's are 10% weaker and cost 20% more mana.
 
+## Weapons
+
+*From the code.*
+
+|  | Arlo | Sable | Linden | Wick |
+|---|---|---|---|---|
+| Weapon | **Grimoire of Lost Letters** | **Three Moons** | **Elderbough** | **Moth Lanterns** |
+| Attack | Opens a magic circle that fires a quick bolt for 1.2 damage. Right after a dodge it is a beam through three circles, for 3. | Sends the next orb to the boss and back, for 1.6 damage. The closer you are, the sooner it returns. | A wide swing for 2.4 damage. You have to be close. | The lanterns take turns to throw a flame that finds the boss by itself, for 1.2 damage. |
+| Three hits | Each hit leaves a circle hanging in the air, up to three. | When all three have hit within 4 seconds, the boss is slowed for 1.5. | Every third hit in a row is a ground slam for 4 damage, 5 steps around, that heals you and friends close by for 1.5 and crushes saplings. | Each hit brings a soul back. With three, the next attack lets them all loose for 2.2 damage each, and gives you 6 mana. |
+| With spells | Your next spell flies through the circles, and each fires after it for 2.2 damage in that spell’s element. | Letting go of a spell sends every orb at hand after it. | The swing after a spell is a ground slam at once. | Every spell you let go catches a soul too. |
+| One attack every | 0.55 s | 0.4 s | 0.8 s | 0.75 s |
+| Reach | 9 steps | 14 steps | 3.6 steps | Finds the boss |
+
+A click attacks if no spell is held, and lets go the first spell if one is. Holding the button for a quarter of a second, or pressing F, attacks in either case. A click up to 0.25 seconds too early still counts.
+
+**Damage of a weapon**: `the attack's damage × (1 + 0.1 for each accurate cast in a row, up to three)`, and then everything a boss does with a spell of that element, as under Formulas. The build's strength, bonuses and attunement don't change it. A weapon hit is no spell: it burns, slows and soaks nobody, uses up no bonus, takes no part in merging or chains, and costs no mana. A Doom mark does count it.
+
+**How each character fights**
+
+- **Arlo** dances at middle distance. Attack to hang up circles, dodge late for the beam (which leaves a circle too), and then cast through all of them. Circles are lost after 8 seconds without a hit, so waiting costs something.
+- **Sable** chooses the distance. Close by, the orbs are back sooner and all three hit within 4 seconds, which slows the boss. Far away it is safer and slower. A spell sends every orb that is at hand, so it pays to have them home before letting go.
+- **Linden** has to be within 3.6 steps, where the boss hits hardest. Two swings and a slam keep everyone close by on their feet, and casting gives a slam at once, so spells and swings take turns.
+- **Wick** never has to aim, and can keep out of the way. The choice is when to let the souls loose: at once for damage, or when mana is short, since they bring 6 back.
+
 ## Spells
 
-*From the code.* Damage is for one plain cast at 80% accuracy that lands in full, on a boss that neither fears nor resists it, before the build's strength. Every spell is ready on the staff as soon as it is cast, or after one second if it was said with "great" or drawn large. Mana and cooldown are paid when it reaches the staff. A fizzle, a misfire or a refusal costs neither.
+*From the code.* Damage is for one plain cast at 80% accuracy that lands in full, on a boss that neither fears nor resists it, before the build's strength. Every spell is ready as soon as it is cast, or after one second if it was said with "great" or drawn large. Mana and cooldown are paid when it is ready. A fizzle, a misfire or a refusal costs neither.
 
 The time to take effect is counted from letting the spell go. It is flight or build-up that belongs to the spell, and not computing time.
 
@@ -53,14 +79,14 @@ The time to take effect is counted from letting the spell go. It is flight or bu
 |---|---|---|---|---|---|---|---|---|---|---|
 | **Blade dash**<br>*leap fearless falcon and slash* | mobility | You rush the way you face, straight through the boss, and cut it on the way. Nothing can touch you. **With Lightning:** It breaks off the boss’s attack. | 15 | 6.5 steps | Untouchable on the way | 20 | 7 s | At once | Ribbons behind you and a crescent cut | A rush and a cut |
 | **Rune volley**<br>*carve seven letters and scatter* | attack | Five blades of light fan out. Up close they all hit, and from afar only one or two. **With Wind:** The blades turn and come back, for half as much again. | 20 | 14 steps, a fan | – | 20 | 5 s | Flies 20 steps a second | Five spinning blades of light | Five quick falling notes |
-| **Parry**<br>*lift clever mirror and answer* | defence | For 1.3 seconds the next blow goes back at the boss instead, and your staff is ready at once. **With Nature:** Turning a blow aside also heals you for 10. | 15 | Yourself | Turns one blow back | 14 | 8 s | At once | A turning rune in front of you that shrinks as time runs out | A blade being drawn |
+| **Parry**<br>*lift clever mirror and answer* | defence | For 1.3 seconds the next blow goes back at the boss instead, and you have recharged at once. **With Nature:** Turning a blow aside also heals you for 10. | 15 | Yourself | Turns one blow back | 14 | 8 s | At once | A turning rune in front of you that shrinks as time runs out | A blade being drawn |
 | **Runestorm**<br>*become endless shadow and vanish* | ultimate | You vanish into a storm of runes that cuts at a boss close by. Nothing can touch you while it lasts. **With Fire:** It ends in an explosion. | 40 | 7 around you | Untouchable for 2.4 seconds | 60 | 45 s | 8 cuts, 0.3 s apart | You vanish among circling runes | Eight rising cuts |
 
 #### Sable
 
 | Spell | Kind | What it does | Damage | Range | Leaves | Mana | Cooldown | Time to take effect | Looks like | Sounds like |
 |---|---|---|---|---|---|---|---|---|---|---|
-| **Still hour**<br>*stop weary minute and linger* | area | Time almost stops in a circle for 6 seconds. The boss is slowed, its shots crawl, and wizards inside recharge 40% faster. **With Frost:** The boss freezes solid for a second as it closes around it. | – | 14 steps, 4.5 around | Slowed. Your staff recharges faster | 22 | 12 s | At once | A clock face on the ground whose hands hardly move | A clock that runs down |
+| **Still hour**<br>*stop weary minute and linger* | area | Time almost stops in a circle for 6 seconds. The boss is slowed, its shots crawl, and wizards inside recharge 40% faster. **With Frost:** The boss freezes solid for a second as it closes around it. | – | 14 steps, 4.5 around | Slowed. You recharge faster | 22 | 12 s | At once | A clock face on the ground whose hands hardly move | A clock that runs down |
 | **Doom mark**<br>*mark hidden enemy and remember* | control | Marks the boss. After 6 seconds, 40% of all the damage it took meanwhile strikes it again: at least 10, and at most 36. **With Fire:** The mark bursts into flames that burn for 5 seconds. | 10 | 14 steps | Marked for 6 seconds | 20 | 13 s | 6 s | An hourglass over the boss and a ring that closes in | A low, tense chord |
 | **Rewind**<br>*borrow younger morning and repeat* | mobility | You are back where you stood 3 seconds ago, with up to 30 of the health you have lost since, and no chill. **With Water:** It gives back 25 mana too. | – | Yourself | Heals up to 30 | 24 | 15 s | At once | A pale shape stays behind while rings turn back | A sound played backwards |
 | **Eclipse**<br>*swallow lonely sunlight and silence* | ultimate | The sky goes dark over the boss. It cannot act for 1.5 seconds, is worn down for 5, and takes 20% more damage from everyone. **With Lightning:** Three bolts of lightning strike in the dark. | 40 | 14 steps, 6 around | Held, then takes 20% more | 60 | 48 s | At once, then wears down for 5 s | A black moon with a bright rim | A long fall into the deep |
@@ -150,8 +176,8 @@ Signature spells count as no element, so no boss is weak to them or resists them
 | **Fire** | Spells are 8% stronger | 8 less health | Burst damage that keeps burning | A phoenix that gets you back up | Burning: 2 damage a second. Water puts it out. | Frost, Nature | Water, Wind | golem, titan, tree | dragon, kraken |
 | **Stone** | 15 more health | 6% slower on your feet | Heavy hits that crack and trip | Shields and walls | Cracked stoneskin, and attacks broken off | Fire, Lightning | Water, Nature | titan | dragon, roc |
 | **Wind** | 10% faster on your feet, and cooldowns are 10% shorter | Spells are 3% weaker | Pushes, and turns rocks around | Speed and more dodges | Pushed back | Stone, Nature | Lightning, Frost | roc, tree | golem |
-| **Frost** | Your slows last 25% longer | The staff recharges 6% slower | Slows, then shatters | A snowman that draws attacks | Slowed: moves and attacks at half speed | Frost, Wind | Fire, Stone | dragon, roc | titan |
-| **Lightning** | The staff recharges 8% faster | Spells cost 10% more mana | Instant hits that break attacks off | Stops a blow before it lands | Attack broken off | Wind, Water | Stone, Nature | golem, kraken | roc, tree |
+| **Frost** | Your slows last 25% longer | You recharge 6% slower | Slows, then shatters | A snowman that draws attacks | Slowed: moves and attacks at half speed | Frost, Wind | Fire, Stone | dragon, roc | titan |
+| **Lightning** | You recharge 8% faster | Spells cost 10% more mana | Instant hits that break attacks off | Stops a blow before it lands | Attack broken off | Wind, Water | Stone, Nature | golem, kraken | roc, tree |
 | **Water** | Mana returns 20% faster, and 6 more health | Spells are 4% weaker | Waves that wash shots away | Bubbles | Soaked: lightning hits harder, slows last longer, fire cannot burn | Fire, Stone | Lightning, Frost | dragon | golem, titan, kraken |
 | **Nature** | You heal 0.2 health a second | Spells are 3% weaker, and cooldowns are 10% longer | Roots and thorns that hold | Healing | Rooted: cannot walk or charge | Lightning, Water | Fire, Wind | golem, kraken | dragon, tree |
 
@@ -161,7 +187,7 @@ Signature spells count as no element, so no boss is weak to them or resists them
 | **Stone** | hits 12% harder | a ward that takes 8 damage for you |
 | **Wind** | pushes the boss back | 20% more speed for 3 seconds |
 | **Frost** | slows the boss for 1.5 seconds | slows a boss that is close for 1.5 seconds |
-| **Lightning** | a spark of lightning for 2 damage | the staff is ready 0.8 seconds sooner |
+| **Lightning** | a spark of lightning for 2 damage | 0.8 seconds off your recharge |
 | **Water** | soaks the boss for 2 seconds | gives back 8 mana |
 | **Nature** | heals you for 2 | heals you for 3 |
 
@@ -171,7 +197,7 @@ Signature spells count as no element, so no boss is weak to them or resists them
 | **Deep cold** | Frost + Water | Your slows last another 20% longer. |
 | **Conductor** | Lightning + Water | Your lightning hits a soaked boss another 15% harder. |
 | **Old roots** | Nature + Stone | You take 8% less damage. |
-| **Jet stream** | Lightning + Wind | Your staff recharges another 8% faster. |
+| **Jet stream** | Lightning + Wind | You recharge another 8% faster. |
 | **Spring tide** | Nature + Water | You receive 20% more healing. |
 | **Last spark** | Fire + Lightning | You hit 15% harder once the boss is below half health. |
 | **Rampart** | Frost + Stone | Your Shields and walls last 30% longer. |
@@ -180,7 +206,7 @@ Clashes: Fire + Water; Fire + Frost; Stone + Wind; Frost + Nature; Stone + Light
 
 | Constellation | Elements | When attuned |
 |---|---|---|
-| **The Tempest** | Fire + Wind + Lightning | Lightning strikes the boss for 6, and your staff is ready at once. |
+| **The Tempest** | Fire + Wind + Lightning | Lightning strikes the boss for 6, and you have recharged at once. |
 | **The Forge** | Fire + Stone + Water | A ward of tempered steel takes the next 18 damage. |
 | **The Four Seasons** | Fire + Frost + Nature | Heals you for 10, slows the boss for 3 seconds and sets it alight. |
 | **The High Peak** | Stone + Wind + Frost | A rockslide hits the boss for 14 and breaks off its attack. |
@@ -202,7 +228,7 @@ character power × (1 + the elements' power added up + 0.10 if favoured − 0.10
 
 **Strength of a signature spell**, with the same limits: `character power × (1 + the elements' power added up + 0.12 with Stone if it strikes)`.
 
-**Strength of one cast**, fixed when it reaches the staff:
+**Strength of one cast**, fixed when it is ready:
 
 ```
 accuracy (0.75 to 1.25) × 1.5 if great × 0.5 if it came out weak × strength in the build
@@ -226,7 +252,7 @@ An Overcharge (× 1.75) and merging (× 1.5, or × 1.875 for a clash) are applie
 
 **Mana cost**: `cost × (1 + 0.10 with Lightning + 0.20 if strained + 0.15 if it clashes)`, rounded. A signature spell only pays Lightning's part.
 **Cooldown**: `cooldown × (1 + 0.10 with Nature − 0.10 with Wind)`.
-**Recharge of the staff**: `(2.5 s − 0.4 s for each accurate cast in a row, up to three) × (1 − 0.08 with Lightning + 0.06 with Frost − 0.08 with Jet stream)`.
+**Recharge**: `(2.5 s − 0.4 s for each accurate cast in a row, up to three) × (1 − 0.08 with Lightning + 0.06 with Frost − 0.08 with Jet stream)`.
 
 What attacks count as: the golem's are stone, the dragon's fire, the titan's frost, the roc's wind (its beam and bolts are lightning), the tree's nature and the kraken's water.
 
@@ -286,18 +312,18 @@ No set of three is forbidden. The drawbacks are a clash, a strained element, and
 
 ### How it was measured
 
-`npm run balance` plays complete fights with the real rules. A simulated player walks, dodges some of the blows they see coming, picks the spell that is worth most at that moment, and lets it go when it reaches. There are four of them:
+`npm run balance` plays complete fights with the real rules. A simulated player walks, dodges some of the blows they see coming, picks the spell that is worth most at that moment, and lets it go when it reaches. In between it attacks with its weapon, and Linden steps in to do so. There are four of them:
 
 | Player | Accuracy | One cast every | Dodges |
 |---|---|---|---|
 | New | 70% | 5.5 s | 35% |
 | Middling | 80% | 4.5 s | 60% |
-| Quick (draws, and is limited by the staff's recharge) | 88% | 2.7 s | 75% |
+| Quick (draws, and is limited by the recharge) | 88% | 2.7 s | 75% |
 | Merging (always merges two spells) | 80% | 4.5 s | 60% |
 
 Three numbers are compared: the share of fights **won**, the **time** a win takes, and the **margin**, which runs from −1 to 1. After a win it is the share of health left, and after a loss the share of health the boss had left, below zero.
 
-The last run played all 140 builds against all six bosses, three times for each of the four players: 10,080 fights, and 2,520 more without a character to compare with.
+The last run played all 140 builds against all six bosses, four times for each of the four players: 13,440 fights, and 3,360 more without a character to compare with.
 
 ### Results
 
@@ -305,78 +331,93 @@ Each cell is the share of fights won, and the time of a win.
 
 | | New | Middling | Quick | Merging | All, won |
 |---|---|---|---|---|---|
-| Arlo | 30%, 121 s | 91%, 89 s | 100%, 54 s | 80%, 106 s | 75% |
-| Sable | 29%, 113 s | 90%, 89 s | 100%, 50 s | 69%, 116 s | 72% |
-| Linden | 37%, 168 s | 96%, 115 s | 99%, 64 s | 77%, 145 s | 77% |
-| Wick | 28%, 128 s | 94%, 88 s | 100%, 49 s | 82%, 108 s | 76% |
-| *Without a character* | 1%, 133 s | 70%, 104 s | 99%, 45 s | 47%, 103 s | 54% |
+| Arlo | 52%, 103 s | 94%, 68 s | 100%, 47 s | 85%, 90 s | 83% |
+| Sable | 53%, 115 s | 98%, 79 s | 100%, 49 s | 85%, 114 s | 84% |
+| Linden | 50%, 152 s | 98%, 101 s | 99%, 63 s | 87%, 136 s | 83% |
+| Wick | 50%, 117 s | 97%, 74 s | 100%, 46 s | 89%, 92 s | 84% |
+| *Without a character* | 1%, 133 s | 69%, 103 s | 99%, 46 s | 46%, 103 s | 54% |
 
-The goal was that no character is more than 15% from the average. They are within 4.4% of it. Of the 140 builds the weakest wins 54% of its fights and the strongest 92%, over all four players. None is hopeless and none always wins.
+The goal was that no character is more than 15% from the average. They are within 0.9% of it. Of the 140 builds the weakest wins 68% of its fights and the strongest 97%, over all four players. None is hopeless and none always wins.
 
 | Boss | Arlo | Sable | Linden | Wick |
 |---|---|---|---|---|
-| Stone golem | 67% | 65% | 71% | 59% |
-| Fire dragon | 73% | 72% | 80% | 78% |
-| Frost titan | 80% | 73% | 87% | 83% |
-| Storm roc | 84% | 81% | 80% | 85% |
-| Ancient tree | 72% | 68% | 67% | 77% |
-| Tide kraken | 76% | 72% | 78% | 73% |
+| Stone golem | 71% | 79% | 88% | 69% |
+| Fire dragon | 80% | 81% | 72% | 88% |
+| Frost titan | 89% | 88% | 94% | 89% |
+| Storm roc | 92% | 92% | 88% | 90% |
+| Ancient tree | 88% | 88% | 68% | 90% |
+| Tide kraken | 78% | 78% | 91% | 77% |
 
 | Element | Won | Time of a win | Health left |
 |---|---|---|---|
-| Nature | 79% | 105 s | 72% |
-| Stone | 78% | 97 s | 65% |
-| Frost | 76% | 99 s | 64% |
-| Fire | 76% | 80 s | 61% |
-| Lightning | 73% | 87 s | 61% |
-| Water | 73% | 102 s | 65% |
-| Wind | 71% | 96 s | 61% |
+| Nature | 88% | 95 s | 73% |
+| Stone | 86% | 89 s | 65% |
+| Frost | 84% | 92 s | 64% |
+| Fire | 83% | 77 s | 60% |
+| Lightning | 81% | 82 s | 61% |
+| Water | 83% | 94 s | 65% |
+| Wind | 80% | 90 s | 61% |
 
-What the elements are good for shows in the times. Fire and Lightning builds end fights soonest, with less health left. Nature and Water builds take longest and keep more of it.
+What the elements are good for shows in the times. Fire and Lightning builds end fights soonest, with less health left. Nature and Water builds take longest, and Nature builds keep the most.
+
+**What the weapons changed.** Each cell is the share of fights won and the time of a win, before the weapons and with them. Bosses have 30% more health against wizards with a weapon, so these are not simply easier fights.
+
+| | New | Middling | Quick | Merging | Damage done by the weapon |
+|---|---|---|---|---|---|
+| Arlo | 30%, 121 s → 52%, 103 s | 91%, 89 s → 94%, 68 s | 100%, 54 s → 100%, 47 s | 80%, 106 s → 85%, 90 s | 34% |
+| Sable | 29%, 113 s → 53%, 115 s | 90%, 89 s → 98%, 79 s | 100%, 50 s → 100%, 49 s | 69%, 116 s → 85%, 114 s | 24% |
+| Linden | 37%, 168 s → 50%, 152 s | 96%, 115 s → 98%, 101 s | 99%, 64 s → 99%, 63 s | 77%, 145 s → 87%, 136 s | 24% |
+| Wick | 28%, 128 s → 50%, 117 s | 94%, 88 s → 97%, 74 s | 100%, 49 s → 100%, 46 s | 82%, 108 s → 89%, 92 s | 31% |
+
+New players gain most, because they wait longest between casts and now have something to do meanwhile. Middling players win a little more often and 10 to 21 seconds sooner. A wizard who only merges has fewer empty seconds too. For quick players nothing much changes.
 
 **Teams.** All 65 parties of two to four characters, with elements drawn by lot, 12 fights each for new and for middling players. Each cell is the share won, the time of a win and the health left:
 
 | | New players | Middling players |
 |---|---|---|
-| Two | 81%, 139 s, 32% left | 99%, 91 s, 54% left |
+| Two | 88%, 117 s, 38% left | 100%, 75 s, 63% left |
 | *Two without characters* | 15%, 232 s, 45% left | 83%, 120 s, 40% left |
-| Three | 92%, 143 s, 40% left | 99%, 89 s, 63% left |
+| Three | 98%, 115 s, 48% left | 100%, 74 s, 72% left |
 | *Three without characters* | 50%, 203 s, 39% left | 90%, 110 s, 45% left |
-| Four | 95%, 132 s, 48% left | 100%, 85 s, 69% left |
+| Four | 99%, 111 s, 57% left | 100%, 73 s, 77% left |
 | *Four without characters* | 65%, 192 s, 40% left | 88%, 108 s, 49% left |
-| Teams with Arlo | 90%, 138 s, 41% left | 99%, 88 s, 61% left |
-| Teams with Sable | 93%, 127 s, 43% left | 100%, 82 s, 63% left |
-| Teams with Linden | 94%, 140 s, 50% left | 100%, 89 s, 77% left |
-| Teams with Wick | 95%, 135 s, 43% left | 100%, 86 s, 64% left |
-| Four Lindens | 83%, 161 s, 81% left | 100%, 104 s, 93% left |
+| Teams with Arlo | 96%, 111 s, 48% left | 100%, 72 s, 69% left |
+| Teams with Sable | 98%, 107 s, 52% left | 100%, 71 s, 73% left |
+| Teams with Linden | 99%, 118 s, 62% left | 100%, 76 s, 84% left |
+| Teams with Wick | 97%, 113 s, 50% left | 100%, 72 s, 72% left |
+| Four Lindens | 100%, 153 s, 87% left | 100%, 95 s, 98% left |
 
 **Single spells.** The same fights with one spell cast whenever it is ready, against never. If repeating one spell were the best thing to do, it would stand out here. A spell's margin is what it gains or loses against the other things the wizard could have cast.
 
 | Character’s spell | Margin | Won: never cast → always cast |
 |---|---|---|
-| Life tether | +0.34 | 51% → 75% |
-| Lantern turret | +0.27 | 53% → 76% |
-| Heart of the forest | +0.23 | 51% → 69% |
-| Blade dash | +0.18 | 58% → 75% |
-| Eclipse | +0.16 | 47% → 64% |
-| Runestorm | +0.15 | 49% → 60% |
-| Clockwork mine | +0.14 | 63% → 76% |
-| Still hour | +0.07 | 63% → 64% |
-| Great lighthouse | +0.03 | 62% → 63% |
-| Parry | +0.03 | 57% → 60% |
-| Rewind | +0.02 | 61% → 62% |
-| Stag spirit | 0.00 | 69% → 67% |
-| Bark skin | −0.02 | 68% → 62% |
-| Doom mark | −0.09 | 64% → 55% |
-| Blinding flare | −0.10 | 69% → 60% |
-| Rune volley | −0.17 | 60% → 49% |
+| Blade dash | +0.16 | 94% → 98% |
+| Life tether | +0.14 | 97% → 98% |
+| Heart of the forest | +0.13 | 96% → 97% |
+| Clockwork mine | +0.12 | 99% → 99% |
+| Lantern turret | +0.11 | 99% → 99% |
+| Still hour | +0.11 | 99% → 100% |
+| Parry | +0.10 | 95% → 94% |
+| Bark skin | +0.06 | 96% → 98% |
+| Eclipse | +0.06 | 100% → 98% |
+| Rewind | +0.04 | 97% → 97% |
+| Blinding flare | +0.03 | 98% → 97% |
+| Great lighthouse | +0.02 | 98% → 99% |
+| Runestorm | +0.02 | 91% → 94% |
+| Stag spirit | −0.01 | 97% → 98% |
+| Doom mark | −0.07 | 100% → 99% |
+| Rune volley | −0.07 | 97% → 94% |
 
-The 21 spells of the elements all lose from this, from −0.04 for Healing bloom to −0.73 for Ice lance, apart from Bubble (+0.13). So nobody gets far by repeating one of them. Most of the characters’ own spells gain, which is what makes the characters different, but on their cooldowns they can’t be repeated for long.
+Of the 21 spells of the elements, 17 lose from this, down to −0.61 for Ice lance. Only Bubble (+0.26), Healing bloom (+0.11) and Shield (+0.10) gain, and Snowman (+0.01) makes no difference. They all protect or heal, and since the weapon goes on doing damage, a wizard who mostly protects can still win, 16 to 36 seconds later. Most of the characters’ own spells gain, which is what makes the characters different, but on their cooldowns they can’t be repeated for long.
 
 ### What was changed
 
 | Found | Changed |
 |---|---|
+| The first weapons did up to 48% of all damage, which is too much for something that needs no casting. | Every weapon weaker and a little slower, until spells did two thirds or more: a bolt 1.2, an orb 1.6, a swing 2.4 and a flame 1.2 damage. |
+| Even so, fights with weapons were shorter and safer than before. | A boss has 30% more health for each wizard with a weapon, as a share of the team. A wizard from an old page, without one, still meets the old health. |
+| With the extra health the Ancient tree's saplings healed it 30% faster too. Linden won only 60% of fights against it, and 11% as a new player. | The saplings heal as before, and Linden's ground slam crushes those within 5 steps. Now it is 68% and 22%. |
+| With one element for all its attacks, a weapon is worth little against a boss that resists it. | Every attack takes the next of the three elements in turn. |
 | Linden won 81% of a new player's fights, and the others 13% to 48%. They ended a middling player's fights with 96% health left. | Health 120 → 110. Overgrowth's ward 20 → 15. Life tether 18 → 14 damage, and heals its caster 11 → 4. Heart of the forest heals 28 → 21. Stag spirit's cooldown 8 → 10 s. |
 | Several Lindens healed the same friend at once. Four of them won 92% of a new team's fights with 85% health left. | Two of the same healing spell no longer add up. |
 | Wick won 13% of a new player's fights. Spare parts did nothing at a chanting pace, where mana hardly ever runs out. | A used-up device also gives a ward of 7. Lantern 20 → 22 damage, Mine 17 → 19, Flare 8 → 10, and a blinded boss hurts 35% less, not 30%. |
@@ -386,7 +427,7 @@ The 21 spells of the elements all lose from this, from −0.04 for Healing bloom
 
 ### Limits and exploits
 
-`tests/build-chaos.test.ts` puts all 140 builds in teams of four and lets them cast at random, without recharge or cooldowns, about 27,600 times. No number leaves its limits, effects never pile up, and all of them end. The hardest single blow was 126, a great, merged spell with every bonus on a weak boss. That is less than half of the weakest boss’s 260 health.
+`tests/build-chaos.test.ts` puts all 140 builds in teams of four and lets them cast at random, without recharge or cooldowns, about 27,600 times. No number leaves its limits, effects never pile up, and all of them end. The hardest single blow was 126, a great, merged spell with every bonus on a weak boss. That is less than half of the weakest boss’s 260 health, or 338 against a wizard with a weapon.
 
 Tests also hold these down: bonuses stop at 50%; the same effect twice counts once; a Doom mark never feeds itself; a refused, fizzled or misfired cast costs no mana and no cooldown, and uses up no bonus; the server refuses spells from outside a build, early casts and casts without mana, whatever the browser says.
 
@@ -399,9 +440,9 @@ The target was 3 to 4 ms for the work of casting: from the end of the input to t
 | Counted | Not counted, and about how long it takes |
 |---|---|
 | Reading the rune, or judging the words of the chant | Turning sound into words. This happens in a separate worker while you speak, and finishes just after you let go of E. |
-| Checking mana, cooldown and recharge, and rolling the odds | The staff's recharge, 1.3 to 2.5 s before elements change it, which is a rule of the game |
-| Paying for the cast and putting it on the staff | Animations |
-| Bonuses, elements, twists, wards, statuses and hits when it is let go | Flight and build-up, from nothing to about 1.7 s (see the spell tables) |
+| Checking mana, cooldown and recharge, and rolling the odds | The recharge, 1.3 to 2.5 s before elements change it, which is a rule of the game |
+| Paying for the cast and holding the spell ready | Animations |
+| Bonuses, elements, twists, wards, statuses, hits and what the weapon does, when it is let go | Flight and build-up, from nothing to about 1.7 s (see the spell tables) |
 | One full step of the fight | Drawing the frame, the network, and the match server's answer |
 
 ### The rules alone
@@ -440,6 +481,36 @@ The same test then casts 96 spells in the finished game with the mouse. This als
 | The frame that casts it, with drawing | 4.7, 8.0, 8.8 | 15.6, 37.2, 48.7 |
 | Any other frame, with drawing | 4.4, 8.3, 22.1 | 14.8, 38.1, 97.4 |
 
+### With the weapons
+
+The tables above are from before the weapons. When these were measured the computer ran at about half its usual speed, so the version before and the version with weapons were run in turns, and only the difference between them counts. Milliseconds, middle and 95%.
+
+| The rules alone, in Node | Before | With weapons |
+|---|---|---|
+| From a drawn rune to its effect | 0.23, 0.38 | 0.25, 0.40 |
+| From the words of a chant to its effect | 0.07, 0.11 | 0.08, 0.13 |
+| Letting go a spell, with a full weapon that joins in | 0.007, 0.018 | 0.011, 0.030 |
+| One attack with a weapon, and one step | – | 0.005, 0.010 |
+| Heavy battle: four wizards each cast and let go two spells at once, all weapons busy | 0.14, 0.25 | 0.19, 0.27 |
+
+| The real game in Chrome | Before | With weapons |
+|---|---|---|
+| Letting go of the button: reading the rune and checking the cast | 0.6, 2.4 | 0.8, 4.8 |
+| The frame that casts it, without drawing | 1.6, 2.9 | 1.9, 5.2 |
+| The frame that casts it, with drawing | 6.8, 16.3 | 7.0, 17.6 |
+| Drawing one frame of a battle with eight lasting spells | 51, 83 | 17, 34 |
+
+Frame rate in a visible Chrome window, measured later with the computer at its usual speed, while the wizard keeps attacking and a merged spell goes off every 4 seconds, and then every 0.7 seconds with half more power and size. The screen can show 60 pictures a second.
+
+| Pictures a second: average, slowest second | Every 4 seconds | Every 0.7 seconds |
+|---|---|---|
+| Arlo | 60, 59 | 60, 60 |
+| Sable | 60, 60 | 60, 60 |
+| Linden | 60, 58 | 60, 60 |
+| Wick | 60, 59 | 60, 60 |
+
+Linden's first run had one pause of 0.7 seconds, which did not come back in five more. Chrome itself stops the picture for up to half a second about 15 seconds after it starts, so the test waits for that first.
+
 ### Verdict
 
 - **The rules meet the target with room to spare**, also with four wizards casting at once. The slowest of all in Node was under 1 ms. On the slowed-down processor 95% took under 1.5 ms, but single casts reached 8.5 ms.
@@ -456,27 +527,31 @@ The same test then casts 96 spells in the finished game with the mouse. This als
 | The rune reader reuses its working memory | It makes no garbage for the browser to clear up in the middle of a fight. |
 | Drawing a rune no longer asks the page how big it is | It forced the browser to lay out the whole page there and then, 74 times in one rune. |
 | The list of spells is only made again when it changes | It was rebuilt at every cast. |
+| See-through effects are drawn in one pass, not two | Both passes gave the same picture, and each made Three.js work out the surface again. A battle full of spells now takes a third of the time to draw. |
+| The kinds of surface that spells and attacks have are made ready before the fight, and kept | Three.js threw them away with the last spell that used them. Six seconds of Arlo's attacks made the graphics card prepare them again 21 times, and one such pause was measured at 246 ms. Now it is none, for every spell and weapon, and a test keeps it so. |
+| Shadows are hidden, not switched off, when the game lowers the graphics quality by itself | Switching them off made Three.js prepare every surface again, which froze the picture for 1.5 seconds in the middle of a fight. The picture is the same to the pixel, and it costs 0.2 ms a frame. |
 
-The last two were found by measuring the real game. They brought the frame that casts, without drawing, from 2.9 to 1.1 ms (middle), from 6.2 to 2.6 ms (95%) and from 13.2 to 4.7 ms (slowest). Not all of that is saved: the browser still lays out the page later in the same frame. Counting that, a casting frame went from about 10.0 to 9.4 ms, which is within what differs from one run to the next.
+The rune and the list of spells were found by measuring the real game. They brought the frame that casts, without drawing, from 2.9 to 1.1 ms (middle), from 6.2 to 2.6 ms (95%) and from 13.2 to 4.7 ms (slowest). Not all of that is saved: the browser still lays out the page later in the same frame. Counting that, a casting frame went from about 10.0 to 9.4 ms, which is within what differs from one run to the next.
 
 ## Tests
 
 | What | How | Result |
 |---|---|---|
-| Rules, builds, stacking, limits, edge cases | `npm test` | 642 tests in 32 files, all passed |
-| The game in a browser: choosing, casting by voice and rune, all bosses, teams of up to four | `npm run e2e -- --workers=2` | 91 tests. In the last full run 90 passed and one failed. The fault was in that test, which allowed too little time on a busy computer. It was corrected, and then passed 8 times out of 8 (twice for each character). |
+| Rules, builds, stacking, limits, edge cases | `npm test` | 681 passed |
+| The game in a browser: choosing, casting by voice and rune, all bosses, teams of up to four | `npm run e2e -- --workers=2` | All 106 pass. In the last full run, three at a time, 104 did. The other two tests depended on how fast the computer was; they were corrected and then passed eight times in a row. |
 | All 140 builds casting at random, about 27,600 casts | `tests/build-chaos.test.ts` | No limit broken, nothing endless |
-| Every character chant, spoken by two voices at three levels of noise | `tests/e2e/voice-characters.spec.ts` | All 16 read correctly in quiet and in moderate noise. In loud noise a chant is read correctly or is a free retry, and never becomes another spell. |
-| 12,600 solo fights, 65 kinds of team, each of the 37 spells | `npm run balance` | See Balance |
+| Every character chant, spoken by two voices at three levels of noise | `tests/e2e/voice-characters.spec.ts` | All passed, one of them on a second run (18 ms over the one second allowed) |
+| 16,800 solo fights, 65 kinds of team, each of the 37 spells | `npm run balance` | See Balance |
 | Speed | `npm run bench` and the Chrome test above | See Speed |
 
 ## Known limits
 
 - **Simulated players aren't people.** They choose by simple rules, never learn a boss and don't plan combinations. The numbers show large differences between builds well, and small ones badly. Real fights should decide further changes.
-- **Characters make fights easier** than the wizard without one, most of all for new players: about 3 of 10 fights won instead of 1 of 100. A quick player's fastest builds win in about 32 seconds. The bosses were not made harder for this.
-- **Linden is the safest and slowest**, and several Lindens together are the safest team, though no longer the one that wins most.
-- **Wind, Water and Lightning builds win a little less** (71% to 73%) than Nature and Stone builds (79% and 78%).
-- **The first frame of a released spell draws more**, because its shapes are made then. While profiling, that took 5 to 6 ms as a rule and up to 25 ms, so a slow computer can miss a frame there.
+- **Characters make fights easier** than the wizard without one, most of all for new players: about half of their fights won instead of 1 of 100. With a weapon that is because there is something to do between casts. A quick player's fastest builds win in about 31 seconds.
+- **Linden is the slowest**, and finds the Ancient tree hardest (68% of fights won, and 22% as a new player), since it goes on healing. Several Lindens together are the safest team.
+- **Wind and Lightning builds win a little less** (80% and 81%) than Nature and Stone builds (88% and 86%).
+- **The first frame of a released spell draws more**, because its shapes are made then, so a slow computer can miss a frame there.
 - **Speed was measured on one computer**, with the slower one imitated by Chrome. No phone was measured.
 - **The spoken chants were tested with computer voices**, not with people.
+- **On a phone** the Cast button lets go a held spell first. To attack with a spell held, keep it down.
 - **Playing with friends needs the new match server.** An old copy of the game that is still open in a tab keeps playing as the wizard without a character.

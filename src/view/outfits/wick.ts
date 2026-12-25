@@ -73,9 +73,4 @@ export const wick: Outfit = {
   head, torso, thigh, shin, upper, lower,
   skirts: [{ top: 0.06, length: 0.56, from: 0.235, to: 0.36, flat: 0.86, open: 1.25, rows: () => [[0, COAT], [0.55, COAT], [0.55, COAT_DARK], [0.6, COAT_DARK], [0.6, COAT], [0.92, COAT], [0.92, COAT_DARK], [1, COAT_DARK]] }],
   braids: [{ at: [0.2, -0.05, 0.08], beads: 5, size: 0.046, color: HAIR, tip: () => HAIR }],
-  charm: () => mergeGeometries([
-    part(new THREE.TorusGeometry(0.05, 0.009, 4, 10), 0x26232e, [0, -0.04, 0]), part(new THREE.ConeGeometry(0.085, 0.07, 8), 0x26232e, [0, -0.115, 0]), part(new THREE.CylinderGeometry(0.075, 0.075, 0.015, 8), 0x26232e, [0, -0.155, 0]),
-    part(new THREE.CylinderGeometry(0.055, 0.055, 0.12, 8), 0xffe28a, [0, -0.215, 0]), part(new THREE.CylinderGeometry(0.08, 0.085, 0.045, 8), 0x26232e, [0, -0.29, 0]),
-    ...[0, 1, 2, 3].map(i => rod([Math.sin(i * 1.571 + 0.78) * 0.066, -0.28, Math.cos(i * 1.571 + 0.78) * 0.066], [Math.sin(i * 1.571 + 0.78) * 0.066, -0.15, Math.cos(i * 1.571 + 0.78) * 0.066], 0.007, 0x26232e)),
-  ]),
 };

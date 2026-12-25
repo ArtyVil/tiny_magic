@@ -195,15 +195,17 @@ function begin(w: World, e: NewEffect): Effect {
   return effect;
 }
 
+type Aimed = Pick<Effect, 'x' | 'z' | 'angle'>;
 /** Distance from a spot to the golem's surface. */
 export const toGolem = (w: World, from: { x: number; z: number }) => (w.golem ? Math.max(0, distance(from, w.golem) - GOLEM_BODY) : Infinity);
 
-function inCone(w: World, e: Effect, range: number, degrees: number): boolean {
+/** Whether the boss is inside a cone, or on a line, that starts here. */
+export function inCone(w: World, e: Aimed, range: number, degrees: number): boolean {
   if (toGolem(w, e) > range) return false;
   const nearby = Math.asin(Math.min(1, GOLEM_BODY / Math.max(GOLEM_BODY, distance(e, w.golem!)))); // the body is wider when close
   return turnBetween(angleTo(e, w.golem!), e.angle) <= (degrees / 2) * (Math.PI / 180) + nearby;
 }
-function inLine(w: World, e: Effect, range: number, halfWidth: number): boolean {
+export function inLine(w: World, e: Aimed, range: number, halfWidth: number): boolean {
   if (toGolem(w, e) > range) return false;
   const turn = turnBetween(angleTo(e, w.golem!), e.angle);
   return turn < Math.PI / 2 && Math.sin(turn) * distance(e, w.golem!) <= halfWidth + GOLEM_BODY;
