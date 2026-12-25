@@ -3,7 +3,7 @@ import { CHARACTERS } from '../game/characters';
 import { kitOf, loadout, type Build, type Loadout } from '../game/loadout';
 import { SPECS, type SpellKindOfUse } from '../game/spellbook';
 import { WEAPONS } from '../game/weapons';
-import { CHARACTER_IDS, ELEMENTS, elementName, signaturesOf, spellsOf, type CharacterId, type ElementId } from '../spells';
+import { ELEMENTS, elementName, signaturesOf, spellsOf, type CharacterId, type ElementId } from '../spells';
 import { cssColor } from '../view/spell-colors';
 import { bonds, choose, fit, guards, numbers, statsOf } from './build-text';
 import { el, runeIcon } from './dom';
@@ -24,6 +24,8 @@ const good = (text: string) => el('li', { class: 'good' }, text), bad = (text: s
 
 export interface Choosing {
   build: Build | null;
+  /** The characters to choose from. */
+  ids: readonly CharacterId[];
   /** The elements last looked at with each character, kept while the page is open. */
   memory: Map<CharacterId, ElementId[]>;
   /** What the main button says before the character's name, such as "Play as". */
@@ -53,7 +55,7 @@ export class CharacterScreen {
   constructor(private readonly o: Choosing) {
     if (o.build) o.memory.set(o.build.character, [...o.build.elements]);
     this.character = o.build?.character ?? 'arlo';
-    for (const id of CHARACTER_IDS) {
+    for (const id of o.ids) {
       const c = CHARACTERS[id];
       this.names[id] = el('button', { type: 'button', style: `--spell:${c.color}`, onclick: () => this.meet(id) }, el('b', {}, c.name), el('small', {}, c.role));
     }
@@ -109,7 +111,7 @@ export class CharacterScreen {
   private update() {
     const { character, elements } = this, c = CHARACTERS[character], short = 3 - elements.length;
     this.o.memory.set(character, elements);
-    for (const id of CHARACTER_IDS) this.names[id].setAttribute('aria-pressed', String(id === character));
+    for (const id of this.o.ids) this.names[id].setAttribute('aria-pressed', String(id === character));
     for (const { id } of ELEMENTS) {
       const f = fit(c, id);
       this.picks[id].setAttribute('aria-pressed', String(elements.includes(id)));

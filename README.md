@@ -132,6 +132,16 @@ How the places and duels work, how they were built and what was measured is in [
 
 Every place has its own music and its own sounds around you, such as birds, lava or waves. The music is calm in practice, fuller in a fight, and fullest and faster when it gets dangerous. It almost stops while you chant, so the microphone hears you. **Settings** has a slider for each. All of it is made in code, and [docs/sound.md](docs/sound.md) says how to change a tune or write a new one.
 
+## Accounts
+
+You can play everything without an account. With one (**Sign in** on the title screen: a name and a password, no email address), your found spells, character, best lantern run and settings follow you to any device. What you did before you signed in comes along.
+
+You get a recovery code when you make the account. Write it down: it is the way back in if you forget the password. If you lose both, an admin can give you a new code.
+
+**Admins** play like everyone else, and also have an admin page. There they can find players, block them, sign them out, give them a reset code, delete them or make them an admin, post a notice on the title screen, and see totals and a log of what admins did. An admin can also have a character of their own that nobody else can play.
+
+Setting it up, making the first admin and how it is kept safe is in [docs/accounts.md](docs/accounts.md).
+
 ## Run it
 
 You need [Node.js](https://nodejs.org) 22 or newer.
@@ -143,6 +153,8 @@ npm run dev
 ```
 
 `npm run voice` downloads the 41 MB speech model once and prepares it. Without it the game still runs, with drawing only.
+
+To try accounts too, run `npm run accounts` beside it. They are kept in a folder on your computer, so you need no database.
 
 ## Play with friends
 
@@ -170,6 +182,9 @@ This needs the match server. To try it on one computer, run `npm run server` bes
 | Merge both held spells (or release both, if they can't merge) | Space |
 | Show more spells | Q |
 | Spellbook, pause | Tab, Esc |
+| Full screen | The button on the title and pause screens, or **Settings** |
+
+In Chrome and Edge, Esc opens the menu and full screen stays. Hold Esc to leave it. In other browsers Esc does both, and **Resume** goes back to full screen. An iPhone can't fill the screen from a web page: open the Share menu, choose **Add to Home Screen** and start the game from there.
 
 ## How casting works
 
@@ -188,7 +203,17 @@ The odds and strength are in `src/casting/odds.ts`, the recharge is `BASE_RECHAR
 
 ## Privacy
 
-Speech is recognised on the player's own computer. Audio is never saved or sent. Playing alone, the game contacts no other site. With friends, the match server gets each player's chosen name, movements and the accuracy of each cast, and keeps nothing after the game.
+Speech is recognised on the player's own computer. Audio is never saved or sent. Playing alone, the game contacts only its own site, from which it also gets the notice on the title screen. With friends, the match server gets each player's chosen name, movements and the accuracy of each cast, and keeps nothing after the game.
+
+Without an account, your progress stays in your browser. With an account, a [Neon](https://neon.tech) database keeps:
+
+- your name, and your password and recovery code scrambled so that nobody can read them
+- your progress: found spells, character and elements, best lantern run and settings
+- when you made the account and roughly when you last came, and where you are signed in, without saying which device it is
+- how often someone tried to sign in, with the internet address scrambled. A count matters for at most an hour, and old ones are removed when someone signs in
+- what admins did, with the names. These lines stay when an account is deleted
+
+Admins can see names, dates and who is blocked, never passwords or progress. One cookie keeps you signed in, and nothing follows you around. **Delete account** on your account page removes the account and its progress at once.
 
 ## Publish it
 
@@ -196,10 +221,14 @@ Speech is recognised on the player's own computer. Audio is never saved or sent.
 npm run check
 ```
 
-This builds the game into `dist/` and checks its size. Upload everything in `dist/` to any static host.
+This builds the game into `dist/` and checks its size. The published game is on [Vercel](https://vercel.com), which also runs the accounts. On any other host, upload everything in `dist/`: the game then works without accounts.
 
 - The address must start with `https://`. Browsers block the microphone otherwise.
 - No file is over 25 MB, the limit on some free hosts. The whole game is about 43 MB, and the first load is about 1.2 MB.
+
+### Turn on accounts
+
+They need a Neon database and one setting on Vercel, `DATABASE_URL`. Until then the game leaves **Sign in** out. The steps are in [docs/accounts.md](docs/accounts.md#set-up-neon).
 
 ### Publish the match server
 
@@ -215,7 +244,7 @@ Then put the address it prints, starting with `wss://`, in `.env.production`, an
 ## Test it
 
 ```
-npm test                 # rules: casting, spells, golem, teams, saving
+npm test                 # rules: casting, spells, golem, teams, saving, accounts
 npm run e2e              # the real game in Chrome and Edge, about 25 minutes
 npm run balance          # thousands of simulated fights with all 140 builds, about a minute (also: team, spells, duels)
 npm run bench            # how long the rules take for one cast

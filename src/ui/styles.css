@@ -65,10 +65,10 @@ body { overflow: hidden; height: 100vh; user-select: none; }
 .hud-ready .time { grid-column: 1 / -1; height: 0.4rem; margin-top: 0.15rem; border-radius: 1rem; background: rgb(43 34 87 / 0.75); overflow: hidden; }
 .hud-ready .time > i { display: block; height: 100%; background: var(--spell, var(--lamp)); transform-origin: left; }
 
-.hud-voice { right: 1.5rem; bottom: 1.2rem; width: 16rem; text-align: right; font-size: 0.9rem; pointer-events: auto; z-index: 5; }
+.hud-voice { right: 1.5rem; bottom: 1.2rem; width: 16rem; text-align: right; font-size: 0.9rem; z-index: 5; }
 .hud-voice .bar { width: 100%; height: 0.55rem; border-width: 1.5px; margin-top: 0.3rem; }
 .hud-voice .bar > i { background: var(--lamp); }
-.hud-voice button { margin-top: 0.45rem; font-size: 0.9rem; padding: 0.3rem 0.8rem; }
+.hud-voice button { pointer-events: auto; margin-top: 0.45rem; font-size: 0.9rem; padding: 0.3rem 0.8rem; }
 
 /* The chant is the loudest thing on screen. */
 .hud-cast { left: 50%; bottom: 1.2rem; transform: translateX(-50%); width: min(38rem, calc(100vw - 35.5rem)); text-align: center; }
@@ -141,9 +141,23 @@ body { overflow: hidden; height: 100vh; user-select: none; }
 .members em { display: block; font-style: normal; font-weight: 500; font-size: 0.9rem; color: var(--lilac); }
 .invite { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-top: 0.6rem; }
 .invite .code { font-size: 3rem; font-weight: 900; line-height: 1; letter-spacing: 0.08em; color: var(--lamp); user-select: text; }
-input[type='text'] { font: inherit; width: 100%; min-width: 0; color: var(--cream); background: var(--night); border: 2.5px solid var(--lilac); border-radius: 0.7rem; padding: 0.4rem 0.7rem; }
+input[type='text'], input[type='password'] { font: inherit; width: 100%; min-width: 0; color: var(--cream); background: var(--night); border: 2.5px solid var(--lilac); border-radius: 0.7rem; padding: 0.4rem 0.7rem; }
 input.code { text-transform: uppercase; letter-spacing: 0.12em; }
 form [role='status'] { min-height: 1.4em; margin-top: 0.6rem; }
+
+/* --- Accounts --- */
+.title .notice { width: fit-content; margin: 0 0 1.2rem; padding: 0.5rem 0.9rem; font-size: 1.05rem; background: var(--night); border-left: 5px solid var(--lamp); border-radius: 0 0.7rem 0.7rem 0; text-shadow: none; overflow-wrap: anywhere; }
+.title .corner { position: absolute; top: 1.5rem; right: 1.5rem; margin: 0; }
+/* The room at the bottom is for the note about the voice, which would cover the last buttons. */
+@media (max-width: 700px) { .title { grid-template-rows: auto 1fr; align-items: start; padding-bottom: 8.5rem; } .title .corner { position: static; grid-row: 1; margin-bottom: 1rem; } }
+@media (max-height: 640px) { .title-page:has(.notice:not([hidden])) h1 { font-size: 4.6rem; } .title-page:has(.notice:not([hidden])) p { margin: 0.7rem 0; } }
+.setting.long { grid-template-columns: auto 1fr; }
+.invite .code.long { font-size: clamp(1.4rem, 5.5vw, 2.1rem); }
+.copyable { user-select: text; }
+.players li { gap: 0.8rem; border-bottom: 1.5px solid rgb(185 169 224 / 0.35); }
+.players li > span { min-width: 0; overflow-wrap: anywhere; }
+.players button { margin-left: auto; padding: 0.3rem 0.8rem; }
+.totals { grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: 0.6rem 1rem; }
 
 /* --- Menus --- */
 .screen { position: fixed; inset: 0; display: grid; align-items: center; padding: 1.5rem; overflow: hidden; }

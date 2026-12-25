@@ -67,6 +67,7 @@ export const SPELLS: Spell[] = [
 ];
 export const SPELL_IDS = SPELLS.map(s => s.id);
 
+/** Special characters, which `SPECIAL` in game/specials.ts names too, come after the ones for everyone. */
 export const CHARACTER_IDS: CharacterId[] = ['arlo', 'sable', 'linden', 'wick'];
 const signature = (id: SignatureId, character: CharacterId, name: string, chant: string, rune: RuneId): Signature => ({ id, character, name, chant: chant.split(' '), rune });
 /** Four for each character, the last being the ultimate. */

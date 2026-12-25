@@ -2,7 +2,8 @@ import { expect, test } from 'vitest';
 import { newCode, readCode, readName, readScore, type State, type ToClient, type ToServer } from '../src/online/messages';
 import { Room } from '../src/online/room';
 import { SPELLS } from '../src/spells';
-import { NEUTRAL, kitOf, type Build } from '../src/game/loadout';
+import { NEUTRAL, kitOf, loadout, tune, type Build } from '../src/game/loadout';
+import { SPECIAL, readTuning } from '../src/game/specials';
 
 const SCORE = { kind: 'judged', spell: 'fire', quality: 1, mix: null, great: false, hits: [], swapped: [] } as const;
 /** Someone's connection to a room. */
@@ -514,3 +515,50 @@ test('a state of a duel between four stays small, and leaves out the stand-in fo
   expect(room.a.state.w.players.every(p => p.body)).toBe(true);
   expect(text.length).toBeLessThan(9000);
 });
+
+// --- Special characters. Wick stands in for one here. ---
+
+const WICK: Build = { character: 'wick', elements: ['storm', 'fire', 'stone'] };
+const TUNING = readTuning({ health: 1.5 });
+async function locked(run: (room: Room) => Promise<void>) {
+  SPECIAL.add('wick');
+  try { await run(new Room('BCDF', () => 0.5, async pass => { if (pass === 'broken') throw new Error('offline'); return pass === 'good' ? { character: 'wick', tuning: TUNING } : pass === 'other' ? { character: 'sable', tuning: TUNING } : null; })); } finally { SPECIAL.clear(); tune('wick', readTuning(null)); }
+}
+const settled = () => new Promise(r => setTimeout(r));
+
+test('a special character is only for whoever has a pass for it', () => locked(async room => {
+  for (const pass of [undefined, 'bad', 'other', 'broken', 7 as never]) {
+    const sly = connect(room, { build: WICK, pass });
+    await settled();
+    expect([sly.last('no'), sly.line.closed]).toEqual([{ t: 'no', why: 'locked' }, true]);
+  }
+  const normal = loadout(kitOf(WICK))!.maxHp, owner = connect(room, { build: WICK, pass: 'good' }), friend = connect(room, { build: ARLO });
+  await settled();
+  pass(room, 0.05);
+  expect(me(owner)).toMatchObject({ kit: kitOf(WICK), maxHp: Math.round(normal * 1.5) });
+  expect(me(friend).kit).toBe(kitOf(ARLO));
+}));
+
+test('changing to a special character needs a pass too, and coming back to one doesn’t', () => locked(async room => {
+  const a = connect(room, { build: ARLO });
+  a.say({ t: 'build', build: WICK });
+  await settled();
+  pass(room, 0.05);
+  expect(me(a).kit).toBe(kitOf(ARLO));
+  a.say({ t: 'build', build: WICK, pass: 'good' });
+  await settled();
+  pass(room, 0.05);
+  expect(me(a).kit).toBe(kitOf(WICK));
+  const { key } = a.last('you')!;
+  a.drop();
+  const back = connect(room, { build: WICK, key, pass: 'used up' });
+  pass(room, 0.05);
+  expect(me(back).kit).toBe(kitOf(WICK));
+}));
+
+test('someone who leaves while their pass is checked is not let in', () => locked(async room => {
+  const a = connect(room, { build: WICK, pass: 'good' });
+  a.drop();
+  await settled();
+  expect(room.empty).toBe(true);
+}));

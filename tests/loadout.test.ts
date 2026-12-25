@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest';
 import { CHARACTERS } from '../src/game/characters';
 import { CLASHES, CONSTELLATIONS, HARMONIES, TRAITS } from '../src/game/attunement';
-import { KITS, LIMITS, buildOf, kitOf, loadout, readBuild } from '../src/game/loadout';
+import { KITS, LIMITS, buildOf, kitOf, loadout, readBuild, tune } from '../src/game/loadout';
+import { readTuning } from '../src/game/specials';
 import { SPECS } from '../src/game/spellbook';
 import { CHARACTER_IDS, ELEMENTS, SIGNATURES, SPELLS, signaturesOf, type CharacterId, type ElementId } from '../src/spells';
 
@@ -169,4 +170,16 @@ test('an element says what it gives and takes in the same numbers it uses', () =
       expect(t[where].match(/\d+(\.\d+)?/g), `${id} ${where}`).toHaveLength(said[where]);
     }
   }
+});
+
+test('a tuned character is stronger or weaker by that much in every build, and nobody else changes', () => {
+  const build = { character: 'sable', elements: ['frost', 'water', 'stone'] } as const, kit = kitOf({ ...build, elements: [...build.elements] }), other = kitOf({ character: 'arlo', elements: ['frost', 'water', 'stone'] });
+  const was = loadout(kit)!, beside = loadout(other)!;
+  tune('sable', readTuning({ health: 2, strength: 1.5, speed: 0.5, mana: 2, regen: 9 }));
+  const now = loadout(kit)!;
+  tune('sable', readTuning(null));
+  expect([now.maxHp, now.mana, now.speed, now.regen]).toEqual([was.maxHp * 2, was.mana * 2, was.speed * 0.5, was.regen * 2]);
+  for (const id of Object.keys(was.power) as (keyof typeof was.power)[]) expect(now.power[id]).toBeCloseTo(was.power[id]! * 1.5);
+  expect(loadout(other)).toBe(beside);
+  expect(JSON.stringify(loadout(kit))).toBe(JSON.stringify(was));
 });

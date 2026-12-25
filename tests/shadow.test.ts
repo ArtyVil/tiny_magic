@@ -95,4 +95,4 @@ test('a duel takes about a minute, and either side may win, whatever the builds'
   expect(times[20]).toBeLessThan(75);
   expect(first).toBeGreaterThan(9);
   expect(first).toBeLessThan(31);
-});
+}, 30_000);

@@ -2,6 +2,7 @@ import { CHARACTER_IDS, ELEMENTS, MIX_IDS, MIX_PAIRS, SPELLS, mixOf, signaturesO
 import { CLASHES, CLASH_COST, CLASH_MERGE, CONSTELLATIONS, FAVOURED, GUARD, HARMONIES, STRAINED, STRAINED_COST, TRAITS, type Constellation, type Harmony, type HarmonyId } from './attunement';
 import { CHARACTERS, type Character } from './characters';
 import { SPECS } from './spellbook';
+import { readTuning, type Tuning } from './specials';
 
 /** A character with exactly three different elements. */
 export interface Build { character: CharacterId; elements: [ElementId, ElementId, ElementId] }
@@ -61,6 +62,12 @@ export function readBuild(v: unknown): Build | null {
 }
 
 const ready: (Loadout | undefined)[] = new Array(KITS);
+const tuned = new Map<CharacterId, Tuning>();
+/** Changes how strong a character is, in every build of theirs. Whoever plays them already keeps their health and mana until the next fight. */
+export function tune(character: CharacterId, tuning: Tuning): void {
+  tuned.set(character, tuning);
+  for (let kit = CHARACTER_IDS.indexOf(character) * TRIOS.length, i = 0; i < TRIOS.length; i++) delete ready[kit + i];
+}
 /** The loadout with this number, or null for a wizard without a build. */
 export function loadout(kit: number): Loadout | null {
   if (!(kit >= 0 && kit < KITS) || !Number.isInteger(kit)) return null;
@@ -68,7 +75,7 @@ export function loadout(kit: number): Loadout | null {
 }
 
 function compile(build: Build): Loadout {
-  const { elements } = build, character = CHARACTERS[build.character], traits = elements.map(e => TRAITS[e]);
+  const { elements } = build, character = CHARACTERS[build.character], by = tuned.get(build.character) ?? readTuning(null), traits = elements.map(e => TRAITS[e]);
   const sum = (key: 'power' | 'health' | 'speed' | 'recharge' | 'cost' | 'regen' | 'cooldown' | 'slow' | 'mend') => traits.reduce((s, t) => s + (t[key] ?? 0), 0);
   const has = Object.fromEntries(ids.map(e => [e, elements.includes(e)])) as Record<ElementId, boolean>;
   const both = ([a, b]: readonly [ElementId, ElementId]) => has[a] && has[b];
@@ -92,13 +99,14 @@ function compile(build: Build): Loadout {
     const [a, b] = MIX_PAIRS[m];
     if (has[a] && has[b]) power[m] = (power[a]! + power[b]!) / 2;
   }
+  for (const id of Object.keys(power) as SpellKind[]) power[id]! *= by.strength;
   for (const s of spells) cooldown[s.id] = SPECS[s.id].cooldown * (1 + sum('cooldown'));
   const taken = Object.fromEntries(ids.map(e => [e, within(1 + traits.reduce((s, t) => s + (t.fears.includes(e) ? GUARD : t.resists.includes(e) ? -GUARD : 0), 0) - (helps('overgrown') ? 0.08 : 0), LIMITS.taken)])) as Record<ElementId, number>;
   const clashing = new Set(clashes.map(c => mixOf(...c)));
   return {
     build, character, spells, power, cost, cooldown, taken, has, harmonies, clashes,
-    maxHp: character.hp + sum('health'), speed: within(character.speed * (1 + sum('speed')), LIMITS.speed),
-    mana: character.mana, regen: character.regen * (1 + sum('regen')), mend: sum('mend'),
+    maxHp: Math.round((character.hp + sum('health')) * by.health), speed: within(character.speed * (1 + sum('speed')), LIMITS.speed) * by.speed,
+    mana: Math.round(character.mana * by.mana), regen: character.regen * (1 + sum('regen')) * by.regen, mend: sum('mend'),
     recharge: within(1 + sum('recharge') - (helps('jetstream') ? 0.08 : 0), LIMITS.recharge),
     slow: 1 + sum('slow') + (helps('permafrost') ? 0.2 : 0), burn: helps('wildflame') ? 1.5 : 1, healing: helps('springtide') ? 1.2 : 1, walls: helps('rampart') ? 1.3 : 1,
     conducts: helps('conductor') ? 0.15 : 0, finisher: helps('finisher') ? 0.15 : 0,

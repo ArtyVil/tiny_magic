@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && tsc --noEmit -p server && vite build",
+    "build": "tsc --noEmit && tsc --noEmit -p server && tsc --noEmit -p accounts && vite build",
     "test": "vitest run",
     "check": "npm run build && node scripts/check-size.mjs",
     "e2e": "playwright test --project=voice --project=game --project=release --project=edge",
@@ -13,16 +13,22 @@
     "voice": "node scripts/prepare-voice.mjs",
     "balance": "node scripts/balance.mjs",
     "bench": "node scripts/bench.mjs",
-    "server": "wrangler dev --config server/wrangler.jsonc --port 8787"
+    "server": "wrangler dev --config server/wrangler.jsonc --port 8787 --var ACCOUNTS:http://127.0.0.1:8788",
+    "accounts": "node scripts/accounts.mjs serve",
+    "accounts:migrate": "node scripts/accounts.mjs migrate",
+    "accounts:super": "node scripts/accounts.mjs super"
   },
   "dependencies": {
     "@fontsource-variable/grandstander": "5.3.1",
+    "@neondatabase/serverless": "1.2.2",
     "three": "0.187.0",
     "vosk-browser": "0.0.8"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261211.1",
+    "@electric-sql/pglite": "0.6.4",
     "@playwright/test": "1.66.0",
+    "@types/node": "24.19.5",
     "@types/three": "0.187.0",
     "typescript": "7.0.2",
     "vite": "8.4.2",

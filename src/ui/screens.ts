@@ -14,7 +14,11 @@ import { cssColor } from '../view/spell-colors';
 import { numbers } from './build-text';
 import { WEAPONS } from '../game/weapons';
 import { aboutWeapon, CharacterScreen, KIND_NAMES, listOf } from './character-screen';
+import type { Account } from '../online/account';
+import { SPECIAL } from '../game/specials';
+import { AccountMenu, button } from './account-menu';
 import { el, runeIcon } from './dom';
+import type { FullScreen } from './full-screen';
 import { PLACE_TEXT } from './place-text';
 import { mode } from './touch';
 import { MOUSE_RANGE, loadName, type Saved, type Settings } from './store';
@@ -75,12 +79,13 @@ export interface Actions {
 export interface Lobby { code: string; link: string; players: Player[]; me: number; ready: number[]; starting: number | null; boss: BossId; duel: number | null }
 /** Which wizard a shadow is, or anyone, and how well it plays. */
 export interface ShadowChoice { skill: ShadowSkill; character: CharacterId | null }
-type Name = 'title' | 'shadow' | 'friends' | 'lobby' | 'menu' | 'pause' | 'microphone' | 'result' | 'book' | 'settings' | 'credits' | 'bosses' | 'character';
+type Name = 'title' | 'shadow' | 'friends' | 'lobby' | 'menu' | 'pause' | 'microphone' | 'result' | 'book' | 'settings' | 'credits' | 'bosses' | 'character' | 'account' | 'admin';
+/** A menu with the ones it was opened from. */
+interface Step { name: Name; screen: HTMLElement; from: Step | null }
 
 /** Joins names the way a sentence does: a, b and c. */
 const NAMES = new Intl.ListFormat('en-GB');
 const share = (v: number) => `${Math.round(v * 100)}%`;
-const button = (label: string, act: () => void, main = false) => el('button', { type: 'button', class: main ? 'main' : '', onclick: act }, label);
 
 type BookTab = 'elements' | 'characters' | 'traits' | 'bosses' | 'places' | 'mixes';
 
@@ -95,11 +100,20 @@ export class Screens {
   /** The shadow that was chosen last. */
   private shadow: ShadowChoice = { skill: 'fair', character: null };
   /** The menu that Close and Esc lead back to, if this one was opened from another. */
-  private from: { name: Name; screen: HTMLElement } | null = null;
+  private from: Step | null = null;
   private screen: HTMLElement | null = null;
+  /** When the open menu was opened. */
+  since = 0;
+  private readonly accounts: AccountMenu;
+  /** These stay the same elements, so they can change while the title is open. */
+  private readonly who = button('Sign in', () => this.accounts.open());
+  private readonly notice = el('p', { class: 'notice', 'data-testid': 'notice' });
+  private readonly full = button('Full screen', () => void this.fullScreen.set(!this.fullScreen.on));
 
   /** `online` is whether there is a match server to play on, and `plain` leaves out characters, for tests of everything else. */
-  constructor(private readonly act: Actions, private readonly saved: Saved, private readonly online = false, private readonly plain = false) {
+  constructor(private readonly act: Actions, private readonly saved: Saved, private readonly account: Account, private readonly fullScreen: FullScreen, private readonly online = false, private readonly plain = false) {
+    this.accounts = new AccountMenu(account, this);
+    this.refresh();
     document.addEventListener('keydown', e => {
       if (!this.open || e.defaultPrevented) return;
       if (e.code === 'Escape') { e.preventDefault(); this.back(); }
@@ -114,10 +128,30 @@ export class Screens {
 
   /** Leaves the open menu for the one before it, or for the game. */
   back(): void {
-    if (this.from) this.show(this.from.name, this.from.screen);
+    const { from } = this;
+    if (from?.name === 'title') this.title(); // whoever is here may have changed
+    else if (from) { this.show(from.name, from.screen); this.from = from.from; }
     else if (this.open === 'friends') this.title();
     else if (this.open !== 'title' && this.open !== 'result') this.act.resume();
   }
+
+  /** Shows who is signed in, the notice, and whether the game fills the screen. */
+  refresh(): void {
+    const { kept, ended, on, notice } = this.account;
+    this.who.hidden = !on && !kept;
+    this.who.textContent = !kept ? 'Sign in' : ended ? 'Sign in again' : kept.name;
+    if (kept && !ended) this.who.setAttribute('aria-label', `${kept.name}’s account`); else this.who.removeAttribute('aria-label');
+    this.notice.hidden = !notice;
+    this.notice.textContent = notice;
+    this.full.hidden = !this.fullScreen.possible;
+    this.full.textContent = this.fullScreen.on ? 'Leave full screen' : 'Full screen';
+    const tick = this.root.querySelector<HTMLInputElement>('#full-screen');
+    if (tick) tick.checked = this.fullScreen.on;
+    this.accounts.refresh();
+  }
+
+  /** The characters this player can choose from. */
+  private get theirs(): CharacterId[] { return CHARACTER_IDS.filter(c => this.account.owns(c)); }
 
   /** The character being chosen, for the 3D figure. */
   get choosing(): CharacterScreen | null { return this.open === 'character' ? this.picker : null; }
@@ -125,7 +159,7 @@ export class Screens {
   /** Chooses a character and three elements, then goes on. */
   character(label: string, then: () => void): void {
     this.picker = new CharacterScreen({
-      build: this.saved.build, memory: this.memory, label, back: () => this.back(),
+      build: this.saved.build, ids: this.theirs, memory: this.memory, label, back: () => this.back(),
       done: build => { this.act.choose(build); then(); },
     });
     this.sub('character', this.picker.root);
@@ -148,19 +182,20 @@ export class Screens {
 
   title(): void {
     const practise = () => this.act.practise(), fight = () => this.act.fight();
-    const screen = el('div', { class: 'screen title', role: 'dialog', 'aria-label': 'Tiny Magic', tabindex: -1 }, el('div', {},
+    const screen = el('div', { class: 'screen title', role: 'dialog', 'aria-label': 'Tiny Magic', tabindex: -1 }, el('div', { class: 'title-page' },
       el('h1', {}, 'Tiny ', el('br'), 'Magic'),
       el('p', {}, 'Speak a chant or draw a rune. The better you cast it, the likelier it is to work.'),
+      this.notice,
       el('div', { class: 'row' }, button('Start practice', () => this.ready('Practise as', practise), true), button('Skip to the fight', () => this.ready('Fight as', fight)), this.online && button('Play with friends', () => this.friends())),
       this.playing('Choose', () => this.title()),
       el('div', { class: 'row' }, button('Choose a boss', () => this.bossMenu()), button('Duel a shadow', () => this.shadowMenu()), button('Spellbook', () => this.book()), button('Settings', () => this.settings()), button('Credits', () => this.credits())),
-    ));
+    ), el('div', { class: 'row corner' }, this.full, this.who));
     this.show('title', screen);
   }
 
   /** Starts a game with friends or joins one. `code` comes from a link, and `problem` says why the last try ended. */
   friends(code = '', problem = ''): void {
-    const name = el('input', { type: 'text', id: 'name', maxlength: NAME_LENGTH, autocomplete: 'off', spellcheck: 'false', value: loadName() });
+    const name = el('input', { type: 'text', id: 'name', maxlength: NAME_LENGTH, autocomplete: 'off', spellcheck: 'false', value: loadName() || (this.account.kept?.name ?? '') });
     const typed = el('input', { type: 'text', id: 'code', class: 'code', maxlength: CODE_LENGTH + 2, autocomplete: 'off', spellcheck: 'false', value: code });
     const status = el('p', { role: 'status' }, problem);
     let busy = false;
@@ -257,7 +292,7 @@ export class Screens {
       el('div', { class: 'row' }, button('Resume', this.act.resume, true)),
       el('div', { class: 'grid' }, button('Spellbook', () => this.book()), button('Settings', () => this.settings()), button('Choose a boss', () => this.bossMenu()), button('Duel a shadow', () => this.shadowMenu()),
         button(s.practice ? 'Restart the fight' : 'Back to practice', () => (s.practice ? this.act.fight() : this.act.practise())),
-        !this.plain && button('Change character', () => (s.practice ? this.character('Practise as', this.act.resume) : this.character('Fight as', s.rival ? () => this.act.duel() : this.act.fight))), button('Quit to title', this.act.quit)),
+        !this.plain && button('Change character', () => (s.practice ? this.character('Practise as', this.act.resume) : this.character('Fight as', s.rival ? () => this.act.duel() : this.act.fight))), this.full, button('Quit to title', this.act.quit)),
       el('dl', { class: 'keys' }, ...keys.flatMap(([k, what]) => [el('dt', {}, k), el('dd', {}, what)])),
       el('p', { class: 'hint' }, 'Esc opens this menu. You can hold two spells.'),
     ));
@@ -314,7 +349,7 @@ export class Screens {
 
   /** The four characters with the spells only they have. */
   private bookCharacters(body: HTMLElement) {
-    body.append(...CHARACTER_IDS.flatMap(id => {
+    body.append(...this.theirs.flatMap(id => {
       const c = CHARACTERS[id];
       return [
         el('h3', { style: `color:${c.color}` }, `${c.name} ${c.title}`), el('p', {}, `${c.role}. ${c.style} ${c.hp} health, ${c.mana} mana.`),
@@ -424,7 +459,7 @@ export class Screens {
     };
     this.sub('shadow', this.panel('Duel a shadow',
       el('p', {}, `The game plays a wizard of its own against you, in ${PLACE_TEXT.duel.name.replace('The', 'the')}. ${PLACE_TEXT.duel.tips[0]}`),
-      ...(this.plain ? [] : choice<CharacterId | null>('Whose shadow', [[null, 'Anyone’s'], ...CHARACTER_IDS.map(c => [c, CHARACTERS[c].name] as const)], () => shadow.character, v => { shadow.character = v; })),
+      ...(this.plain ? [] : choice<CharacterId | null>('Whose shadow', [[null, 'Anyone’s'], ...CHARACTER_IDS.filter(c => !SPECIAL.has(c)).map(c => [c, CHARACTERS[c].name] as const)], () => shadow.character, v => { shadow.character = v; })),
       ...choice<ShadowSkill>('How well it plays', SHADOW_SKILLS.map(s => [s.id, s.name] as const), () => shadow.skill, v => { shadow.skill = v; }), about,
       el('div', { class: 'row' }, button('Start the duel', () => this.ready('Fight as', () => this.act.duel({ ...shadow })), true), button('Close', () => this.back()))));
   }
@@ -452,11 +487,15 @@ export class Screens {
       .map(([value, label]) => el('option', { value, selected: s.touch === value }, label)));
     touch.onchange = () => { s.touch = touch.value as Settings['touch']; changed(); };
     quality.onchange = () => { s.quality = quality.value === 'auto' ? 'auto' : (Number(quality.value) as Settings['quality']); changed(); };
+    const full = el('input', { type: 'checkbox', checked: this.fullScreen.on });
+    full.onchange = () => void this.fullScreen.set(full.checked);
     this.sub('settings', this.panel('Settings',
+      this.fullScreen.possible && row('Full screen', 'full-screen', full),
       row('Volume', 'volume', slider('volume', 0, 1)), row('Music', 'music', slider('music', 0, 1)), row('Background sounds', 'around', slider('around', 0, 1)),
       row('Mouse speed', 'mouse', slider('mouse', ...MOUSE_RANGE)),
       row('Screen shake', 'shake', slider('shake', 0, 1)), row('Full-screen flashes', 'flashes', tick('flashes')),
       row('Larger text', 'large', tick('largeText')), row('Graphics quality', 'quality', quality), row('Touch controls', 'touch', touch),
+      !this.fullScreen.possible && el('p', { class: 'hint' }, 'This browser can’t fill the screen with a game. On an iPhone, open the Share menu and choose Add to Home Screen, then start the game from there.'),
       el('div', { class: 'row' }, button('Close', () => this.back(), true))));
   }
 
@@ -491,13 +530,14 @@ export class Screens {
           button('Other bosses', () => this.bossMenu()), button('Spellbook', () => this.book()))));
   }
 
-  private panel(heading: string, ...children: (Node | string | null | false)[]): HTMLElement {
+  panel(heading: string, ...children: (Node | string | null | false)[]): HTMLElement {
     return el('div', { class: 'screen veil' },
       el('div', { class: 'panel', role: 'dialog', 'aria-modal': true, 'aria-label': heading, tabindex: -1 }, el('h2', {}, heading), ...children));
   }
 
   private show(name: Name, screen: HTMLElement) {
     this.open = name;
+    this.since = performance.now();
     this.from = null;
     this.screen = screen;
     this.root.replaceChildren(screen);
@@ -507,8 +547,8 @@ export class Screens {
   }
 
   /** Opens a menu that leads back to the one it was opened from. */
-  private sub(name: Name, screen: HTMLElement) {
-    const from = this.open && this.screen ? { name: this.open, screen: this.screen } : null;
+  sub(name: Name, screen: HTMLElement): void {
+    const from = this.open && this.screen ? { name: this.open, screen: this.screen, from: this.from } : null;
     this.show(name, screen);
     this.from = from;
   }

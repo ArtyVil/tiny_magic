@@ -8,17 +8,20 @@ import { TouchPad, isTouchDevice, mode } from './ui/touch';
 import { CHARACTERS } from './game/characters';
 import type { BossId } from './game/elements';
 import { LanternRun } from './game/lanterns';
-import { KITS, NEUTRAL, buildOf, kitOf, loadout } from './game/loadout';
+import { KITS, NEUTRAL, buildOf, kitOf, loadout, type Build } from './game/loadout';
 import { Shadow } from './game/shadow';
+import { SPECIAL } from './game/specials';
 import type { StrikeKind } from './game/weapons';
 import { cast, createDuel, createWorld, refusal, setKit, step, type CastResult, type GameEvent, type Input, type Refused, type World } from './game/world';
+import { Account } from './online/account';
 import { Match, type Trouble } from './online/match';
-import { SPELLS, wordsFor, type CastId, type Castable, type MixId, type SpellKind } from './spells';
+import { CHARACTER_IDS, SPELLS, wordsFor, type CastId, type Castable, type MixId, type SpellKind } from './spells';
 import { playScene, playSound, setQuiet, setVolume, startSound, type SoundName } from './sound/effects';
 import { sceneOf } from './sound/mood';
+import { FullScreen } from './ui/full-screen';
 import { Hud } from './ui/hud';
 import { Screens, type ShadowChoice } from './ui/screens';
-import { loadPlace, loadStore, saveName, savePlace, saveStore, type Settings } from './ui/store';
+import { loadPlace, saveName, savePlace, type Settings } from './ui/store';
 import { VoiceStatus } from './ui/voice-status';
 import { QualityControl, type Quality } from './view/quality';
 import { SceneView } from './view/scene';
@@ -31,14 +34,16 @@ const SERVER: string = import.meta.env.VITE_MATCH_SERVER ?? (/^(localhost|127\.0
 const TROUBLE: Record<Trouble, string> = {
   missing: 'No game has that code. Check it with your friend.', full: 'That game already has four wizards.',
   started: 'That fight has already started. Try again when it ends.', gone: 'You were away too long, so your place was given up.',
-  moved: 'This game is open in another tab.', offline: 'The match server can’t be reached. Check your connection and try again.',
+  moved: 'This game is open in another tab.', locked: 'That character belongs to one admin. Choose another and join again.', offline: 'The match server can’t be reached. Check your connection and try again.',
 };
 /** Tests of everything but characters play the wizard who has every element spell. */
 const plain = import.meta.env.MODE === 'test' && localStorage.getItem('tiny-magic-plain') === '1';
 const STILL: Omit<Input, 'aim'> = { moveX: 0, moveZ: 0, dodge: false, release: false, releaseAll: false, chanting: false, drawing: false };
 
+if (import.meta.env.MODE === 'test') for (const id of (localStorage.getItem('tiny-magic-special') ?? '').split(' ').filter(Boolean)) SPECIAL.add(id); // tests lock one of the four
+
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
-const saved = loadStore();
+const account = new Account(), { saved } = account;
 const view = openView();
 const controls = new Controls(canvas);
 const listener = new Listener();
@@ -70,6 +75,8 @@ const game = {
 };
 game.world.paused = true;
 
+/** Esc in the middle of the game leaves full screen too, in some browsers. It comes back with Resume. */
+const fullScreen = new FullScreen(() => screens.open === null || performance.now() - screens.since < 1000);
 const pad = new TouchPad(controls, { pause: () => controls.letGo(), book: () => controls.onBook(), page: () => controls.onPage() });
 const screens = new Screens({
   practise: () => begin('practice', game.world.golem?.boss),
@@ -78,8 +85,8 @@ const screens = new Screens({
   status: () => { const w = game.world, g = w.golem!; return { boss: g.boss, practice: g.dummy, rival: w.duel && (w.players.find(p => p.id === g.rival)?.name ?? null), bossHp: g.hp, bossMax: g.maxHp, hp: w.player.hp, maxHp: w.player.maxHp, seconds: w.time }; },
   choose: build => {
     saved.build = build;
-    saveStore(saved);
-    if (game.match) game.match.setBuild(build); else setKit(game.world.player, kit());
+    account.save();
+    if (game.match) void sendBuild(game.match, build); else setKit(game.world.player, kit());
   },
   practiseBoss: boss => begin('practice', boss),
   fightBoss: boss => begin('fight', boss),
@@ -88,10 +95,10 @@ const screens = new Screens({
   duel: beginDuel,
   resume: () => void resume(),
   allowMicrophone: () => listener.prepare(),
-  change: settings => { applySettings(settings); saveStore(saved); },
+  change: settings => { applySettings(settings); account.save(); },
   join, leave,
   ready: () => { game.match?.setReady(true); void resume(); },
-}, saved, SERVER !== '', plain);
+}, saved, account, fullScreen, SERVER !== '', plain);
 document.querySelector('#ui')!.append(hud.root, pad.root, screens.root, voice.root);
 
 /** Opens the 3D view, or explains why the game can't run. */
@@ -128,7 +135,7 @@ function begin(phase: 'practice' | 'fight', boss: BossId = 'golem') {
 
 /** A duel against a wizard that the game plays, with elements of its own. */
 function beginDuel(choice: ShadowChoice = game.chosen) {
-  const any = buildOf(Math.floor(Math.random() * KITS)), character = choice.character ?? any.character;
+  const any = buildOf(Math.floor(Math.random() * KITS * (1 - SPECIAL.size / CHARACTER_IDS.length))), character = choice.character ?? any.character;
   const world = createDuel([{ id: 1, slot: 0, name: 'You', kit: kit() }, { id: 2, slot: 1, name: plain ? 'The shadow' : `${CHARACTERS[character].name}’s shadow`, kit: plain ? NEUTRAL : kitOf({ ...any, character }) }], 0, false);
   fresh(world);
   Object.assign(game, { chosen: choice, shadow: new Shadow(choice.skill, Math.random) });
@@ -150,7 +157,8 @@ function fresh(world: World, match: Match | null = null) {
 
 async function join(name: string, code: string | null, key?: string): Promise<string | null> {
   saveName(name.trim());
-  const match = new Match(SERVER, { name, code: code ?? undefined, key, build: plain ? undefined : saved.build ?? undefined });
+  const build = plain ? undefined : saved.build ?? undefined;
+  const match = new Match(SERVER, { name, code: code ?? undefined, key, build, pass: await account.pass(build?.character) });
   const trouble = await match.enter();
   if (trouble) { savePlace(null); return TROUBLE[trouble]; }
   if (screens.open !== (key ? 'title' : 'friends')) { match.leave(); return null; } // they went elsewhere while it connected
@@ -168,6 +176,9 @@ async function join(name: string, code: string | null, key?: string): Promise<st
   teamMenu();
   return null;
 }
+
+/** Changes character in a game with friends. A special one needs a pass first. */
+async function sendBuild(match: Match, build: Build) { match.setBuild(build, await account.pass(build.character)); }
 
 /** What the lobby menu shows. */
 const lobby = ({ code, world, ready, starting, boss, duel }: Match) => ({ code, link: `${location.origin}${location.pathname}#${code}`, players: world.players, me: world.me, ready, starting, boss, duel });
@@ -195,6 +206,7 @@ function backToTitle() {
 async function resume() {
   startSound();
   if (await controls.capture()) {
+    fullScreen.again();
     screens.close();
     game.world.paused = false;
   } else if (game.match) teamMenu();
@@ -307,7 +319,7 @@ function discover(mix: MixId) {
   if (saved.found.includes(mix)) return;
   saved.found.push(mix);
   game.isNew.push(mix);
-  saveStore(saved);
+  account.save();
 }
 
 listener.onState = (state, detail) => {
@@ -360,7 +372,7 @@ function runLanterns(w: World) {
   else if (what === 'done') {
     const best = saved.run === null || run.took < saved.run, time = `${run.took.toFixed(1)} seconds`;
     hud.note(`All six in ${time}`, best ? (saved.run === null ? 'That is your first time to beat.' : `Your best yet. It was ${saved.run.toFixed(1)}.`) : `Your best is ${saved.run!.toFixed(1)}.`);
-    if (best) { saved.run = run.took; saveStore(saved); }
+    if (best) { saved.run = run.took; account.save(); }
   }
 }
 
@@ -395,8 +407,18 @@ function frame(now: number) {
 
 window.addEventListener('resize', () => view.resize());
 for (const act of ['pointerup', 'keydown']) window.addEventListener(act, startSound, true); // the first one lets the music begin, on the title too
+account.onChange = fullScreen.onChange = () => screens.refresh();
+account.onProgress = () => {
+  applySettings(saved.settings);
+  if (screens.open !== 'title') return; // a game that has begun goes on as it is
+  setKit(game.world.player, kit());
+  screens.title();
+};
+window.addEventListener('online', () => void (account.live ? account.flush() : account.start()));
+window.addEventListener('pagehide', () => account.last());
 applySettings(saved.settings);
 screens.title();
+void account.start();
 if (SERVER) {
   const place = loadPlace(), invited = location.hash.slice(1);
   if (place && typeof place.key === 'string') void join(String(place.name), String(place.code), place.key); // the page was reloaded
@@ -406,4 +428,4 @@ loadVoice();
 requestAnimationFrame(frame);
 
 if (import.meta.env.MODE === 'test')
-  Object.assign(window, { __tiny: { get world() { return game.world; }, get match() { return game.match; }, set random(fn: () => number) { game.random = fn; }, start(world: World) { fresh(world); world.paused = false; }, listener, controls, view, saved } });
+  Object.assign(window, { __tiny: { get world() { return game.world; }, get match() { return game.match; }, set random(fn: () => number) { game.random = fn; }, start(world: World) { fresh(world); world.paused = false; }, listener, controls, view, saved, account } });

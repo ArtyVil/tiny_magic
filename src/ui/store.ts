@@ -1,23 +1,32 @@
 import { readBuild, type Build } from '../game/loadout';
+import type { Tuning } from '../game/specials';
 import { MIX_IDS, type MixId } from '../spells';
 
 export interface Settings { volume: number; /** The music, and the sounds of the place itself. */ music: number; around: number; mouse: number; shake: number; flashes: boolean; quality: 'auto' | 0 | 1 | 2 | 3; largeText: boolean; /** Touch controls: on a phone by default. */ touch: 'auto' | 'on' | 'off' }
 /** `found` is the mixed spells this player has made, `build` the character and elements they chose last, and `run` their best lantern run in seconds. */
 export interface Saved { settings: Settings; found: MixId[]; build: Build | null; run: number | null }
 
-const KEY = 'tiny-magic', NAME_KEY = 'tiny-magic-name', PLACE_KEY = 'tiny-magic-place';
+const KEY = 'tiny-magic', NAME_KEY = 'tiny-magic-name', PLACE_KEY = 'tiny-magic-place', ACCOUNT_KEY = 'tiny-magic-account';
 export const DEFAULTS: Settings = { volume: 0.6, music: 0.6, around: 0.6, mouse: 1, shake: 1, flashes: true, quality: 'auto', largeText: false, touch: 'auto' };
 export const MOUSE_RANGE = [0.2, 3] as const;
 
 /** The browser may refuse even to hand over its storage. */
-function browserStorage(): Storage | undefined {
+export function browserStorage(): Storage | undefined {
   try { return window.localStorage; } catch { return undefined; }
 }
 
-/** Reads what was saved. Anything missing or damaged falls back to its default. */
-export function loadStore(storage = browserStorage()): Saved {
-  let data: { settings?: Partial<Record<keyof Settings, unknown>>; found?: unknown; build?: unknown; run?: unknown } | null = null;
-  try { data = JSON.parse(storage?.getItem(KEY) ?? 'null'); } catch { /* start fresh */ }
+/** Everyone with an account has a place of their own, beside the one for playing without. */
+const placeOf = (account?: string) => (account ? `${KEY}:${account}` : KEY);
+
+export function loadStore(storage = browserStorage(), account?: string): Saved {
+  let data: unknown = null;
+  try { data = JSON.parse(storage?.getItem(placeOf(account)) ?? 'null'); } catch { /* start fresh */ }
+  return readSaved(data);
+}
+
+/** Reads what was saved here or with an account. Anything missing or damaged falls back to its default. */
+export function readSaved(v: unknown): Saved {
+  const data = v as { settings?: Partial<Record<keyof Settings, unknown>>; found?: unknown; build?: unknown; run?: unknown } | null;
   const s = data?.settings ?? {}, d = DEFAULTS;
   const number = (v: unknown, low: number, high: number, normal: number) =>
     (typeof v === 'number' && Number.isFinite(v) ? Math.min(high, Math.max(low, v)) : normal);
@@ -36,8 +45,31 @@ export function loadStore(storage = browserStorage()): Saved {
   };
 }
 
-export function saveStore(data: Saved, storage = browserStorage()): void {
-  try { storage?.setItem(KEY, JSON.stringify(data)); } catch { /* play on without saving */ }
+export function saveStore(data: Saved, storage = browserStorage(), account?: string): void {
+  try { storage?.setItem(placeOf(account), JSON.stringify(data)); } catch { /* play on without saving */ }
+}
+
+export function dropStore(account: string, storage = browserStorage()): void { try { storage?.removeItem(placeOf(account)); } catch { /* nothing was kept */ } }
+
+/** Whose progress this browser plays with, so that it is there before the network answers and without it. */
+export interface Kept {
+  id: string; name: string; admin: boolean;
+  /** What only some admins may do. */
+  can: string[];
+  /** The characters that only this admin can play. */
+  specials: { character: string; tuning: Tuning }[];
+  /** Something here hasn't reached the account yet. */
+  unsent: boolean;
+}
+export function loadKept(storage = browserStorage()): Kept | null {
+  try {
+    const k = JSON.parse(storage?.getItem(ACCOUNT_KEY) ?? 'null');
+    if (typeof k?.id !== 'string' || typeof k.name !== 'string') return null;
+    return { id: k.id, name: k.name, admin: k.admin === true, can: Array.isArray(k.can) ? k.can : [], specials: Array.isArray(k.specials) ? k.specials : [], unsent: k.unsent === true };
+  } catch { return null; }
+}
+export function saveKept(kept: Kept | null, storage = browserStorage()): void {
+  try { if (kept) storage?.setItem(ACCOUNT_KEY, JSON.stringify(kept)); else storage?.removeItem(ACCOUNT_KEY); } catch { /* it won't survive a reload */ }
 }
 
 /** The name shown to friends. */

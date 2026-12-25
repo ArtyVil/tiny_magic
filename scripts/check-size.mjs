@@ -10,6 +10,7 @@ const first = files.filter(f => !f.name.startsWith('voice/')).reduce((sum, f) =>
 if (first > 8 * MB) problems.push(`The first load is ${(first / MB).toFixed(1)} MB. The limit is 8 MB.`);
 for (const f of files) if (f.size > 25 * MB) problems.push(`${f.name} is ${(f.size / MB).toFixed(1)} MB. The limit is 25 MB.`);
 for (const f of files) if (f.name.endsWith('.js') && readFileSync(f.path, 'utf8').includes('__tiny')) problems.push(`${f.name} contains test hooks.`);
+for (const f of files) if (/\.(js|html|css|json)$/.test(f.name) && /postgres(ql)?:\/\/|DATABASE_URL|scrypt/.test(readFileSync(f.path, 'utf8'))) problems.push(`${f.name} contains something of the accounts server.`);
 if (!files.some(f => f.name === 'voice/manifest.json')) problems.push('The voice files are missing. Run: npm run voice');
 for (const needed of ['index.html', 'credits.txt']) if (!files.some(f => f.name === needed)) problems.push(`${needed} is missing.`);
 if (problems.length) { console.error(problems.join('\n')); process.exit(1); }

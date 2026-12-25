@@ -230,7 +230,7 @@ for (const large of [false, true])
     await open(page);
     await page.getByRole('button', { name: 'Settings' }).click();
     const panel = page.getByRole('dialog', { name: 'Settings' });
-    await expect(panel.locator('.setting')).toHaveCount(9);
+    await expect(panel.locator('.setting')).toHaveCount(10);
     expect(await panel.evaluate(p => { const { right } = p.getBoundingClientRect(); return [...p.querySelectorAll('.setting > *')].filter(e => e.getBoundingClientRect().right > right - 20 || e.scrollWidth > e.clientWidth + 1 && e.tagName === 'LABEL').map(e => e.id || e.textContent); })).toEqual([]);
   });
 

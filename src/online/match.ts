@@ -66,7 +66,7 @@ export class Match {
   private retry: ReturnType<typeof setTimeout> | undefined;
   private answer: (trouble: Trouble | null) => void = () => {};
 
-  constructor(private readonly server: string, private readonly who: { name: string; code?: string; key?: string; build?: Build }, private readonly connect: (url: string) => Socket = url => new WebSocket(url)) {
+  constructor(private readonly server: string, private readonly who: { name: string; code?: string; key?: string; build?: Build; pass?: string }, private readonly connect: (url: string) => Socket = url => new WebSocket(url)) {
     this.key = who.key;
   }
 
@@ -80,7 +80,8 @@ export class Match {
   }
 
   setReady(on: boolean): void { this.send({ t: 'ready', on }); }
-  setBuild(build: Build): void { this.who.build = build; this.send({ t: 'build', build }); }
+  /** `pass` shows that a special character is this player's. */
+  setBuild(build: Build, pass?: string): void { Object.assign(this.who, { build, pass }); this.send({ t: 'build', build, pass }); }
   setBoss(boss: BossId): void { this.send({ t: 'boss', boss }); }
   setDuel(format: number): void { this.send({ t: 'duel', format }); }
   cast(score: Extract<CastScore, { kind: 'judged' }>): void { this.send({ t: 'cast', score }); }
@@ -115,7 +116,7 @@ export class Match {
     let socket: Socket;
     try { socket = this.connect(`${this.server}/play${at ? `?code=${at}` : ''}`); } catch { return this.end('offline'); }
     this.socket = socket;
-    socket.onopen = () => this.send({ t: 'hello', name: this.who.name, key: this.key, build: this.who.build });
+    socket.onopen = () => this.send({ t: 'hello', name: this.who.name, key: this.key, build: this.who.build, pass: this.who.pass });
     socket.onmessage = e => { if (socket === this.socket && typeof e.data === 'string') this.hear(JSON.parse(e.data)); };
     socket.onclose = () => { if (socket === this.socket) this.dropped(); };
   }

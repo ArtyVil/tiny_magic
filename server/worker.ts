@@ -1,8 +1,9 @@
 import { DurableObject } from 'cloudflare:workers';
 import { newCode, readCode, type ToClient } from '../src/online/messages';
-import { Room, type Line } from '../src/online/room';
+import { readTuning } from '../src/game/specials';
+import { Room, type CheckPass, type Line } from '../src/online/room';
 
-interface Env { ROOMS: DurableObjectNamespace<MatchRoom> }
+interface Env { ROOMS: DurableObjectNamespace<MatchRoom>; /** Where the accounts server is, to ask about special characters. */ ACCOUNTS: string }
 
 const TICK_MS = 50, TRIES = 5;
 
@@ -34,8 +35,16 @@ export class MatchRoom extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: theirs });
   }
 
+  /** Trades a pass for the character it is for. Without an answer, the character stays locked. */
+  private readonly check: CheckPass = async pass => {
+    const answer = await fetch(`${this.env.ACCOUNTS}/api/pass/use`, { method: 'POST', body: JSON.stringify({ pass }), signal: AbortSignal.timeout(5000) });
+    if (!answer.ok) return null;
+    const { character, tuning } = await answer.json<{ character: string; tuning: unknown }>();
+    return { character, tuning: readTuning(tuning) };
+  };
+
   private start(code: string) {
-    const room = this.room = new Room(code);
+    const room = this.room = new Room(code, Math.random, this.check);
     let last = Date.now();
     this.timer = setInterval(() => {
       const now = Date.now();

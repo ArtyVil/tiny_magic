@@ -5,14 +5,14 @@ import { isBoss, type BossId } from '../game/elements';
 import { NEUTRAL, kitOf, readBuild, type Build } from '../game/loadout';
 import type { CastResult, GameEvent, Stats, World } from '../game/world';
 
-/** Why someone can't be in a game. `moved` means the same player opened it somewhere else. */
-export type Refusal = 'missing' | 'full' | 'started' | 'gone' | 'moved';
+/** Why someone can't be in a game. `moved` means the same player opened it somewhere else, and `locked` that their character is someone else's. */
+export type Refusal = 'missing' | 'full' | 'started' | 'gone' | 'moved' | 'locked';
 
 export type ToServer =
-  /** `key` takes back a place after losing the connection. Without a build comes the wizard of older versions. */
-  | { t: 'hello'; name: string; key?: string; build?: Build }
+  /** `key` takes back a place after losing the connection. Without a build comes the wizard of older versions. A special character needs a `pass` from the accounts server. */
+  | { t: 'hello'; name: string; key?: string; build?: Build; pass?: string }
   /** Changes character or elements. Only while practising. */
-  | { t: 'build'; build: Build }
+  | { t: 'build'; build: Build; pass?: string }
   | { t: 'move'; x: number; z: number; aim: number; dodge?: boolean; release?: boolean; releaseAll?: boolean; /** Keeps attacking with the weapon. */ strike?: boolean }
   | { t: 'cast'; score: CastScore }
   | { t: 'ready'; on: boolean }

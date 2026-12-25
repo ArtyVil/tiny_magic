@@ -5,5 +5,7 @@
   "compatibility_date": "2026-06-01",
   "send_metrics": false,
   "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "MatchRoom" }] },
+  // The published game, which says who may play a special character. `npm run server` asks this computer instead.
+  "vars": { "ACCOUNTS": "https://tiny-magic-ashen.vercel.app" },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MatchRoom"] }]
 }

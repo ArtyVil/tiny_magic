@@ -4,8 +4,12 @@ import type { BossId } from '../game/elements';
 import { createGolem } from '../game/golem';
 import { BODY, cast, createDuel, createTeamWorld, keepInside, newPlayer, removePlayer, setKit, stepTeam, type Act, type GameEvent, type World } from '../game/world';
 import { aside } from '../game/places';
+import { SPECIAL, type Tuning } from '../game/specials';
+import { NEUTRAL, readBuild, tune } from '../game/loadout';
 import { kitOrNeutral, readBoss, readFormat, readKit, readName, readScore, type Refusal, type State, type ToClient } from './messages';
 
+/** Asks the accounts server who may play what with a pass. Gives the character and how it is tuned, or null for a pass that is no good. */
+export type CheckPass = (pass: string) => Promise<{ character: string; tuning: Tuning } | null>;
 /** One player's connection. */
 export interface Line { send(text: string): void; close(): void }
 interface Seat {
@@ -40,7 +44,7 @@ export class Room {
   private ended = 0;
   private events: GameEvent[] = [];
 
-  constructor(readonly code: string, private readonly random: () => number = Math.random) {
+  constructor(readonly code: string, private readonly random: () => number = Math.random, private readonly check: CheckPass = async () => null) {
     this.world = createTeamWorld('practice', []);
   }
 
@@ -61,7 +65,10 @@ export class Room {
     if (typeof m !== 'object' || m === null) return;
     const seat = this.seats.find(s => s.line === line);
     if (!seat) {
-      if (m.t === 'hello' && this.strangers.has(line)) this.welcome(line, readName(m.name), typeof m.key === 'string' ? m.key : null, kitOrNeutral(m.build));
+      if (m.t !== 'hello' || !this.strangers.has(line)) return;
+      const key = typeof m.key === 'string' ? m.key : null, name = readName(m.name);
+      if (this.seats.some(s => s.key === key)) this.welcome(line, name, key, NEUTRAL); // their place keeps the character they had
+      else this.unlock(m, ok => { if (this.strangers.has(line)) { if (ok) this.welcome(line, name, key, kitOrNeutral(m.build)); else this.refuse(line, 'locked'); } });
       return;
     }
     seat.quiet = 0;
@@ -70,7 +77,7 @@ export class Room {
       case 'ready': seat.ready = m.on === true; break;
       case 'boss': this.pickBoss(readBoss(m.boss)); break;
       case 'duel': this.pickDuel(readFormat(m.format)); break;
-      case 'build': this.rebuild(seat, readKit(m.build)); break;
+      case 'build': this.unlock(m, ok => { if (ok && this.seats.includes(seat)) this.rebuild(seat, readKit(m.build)); }); break;
       case 'leave': this.remove(seat); break;
       case 'cast': {
         const score = readScore(m.score), p = this.player(seat);
@@ -143,16 +150,33 @@ export class Room {
   private player(seat: Seat) { return this.world.players.find(p => p.id === seat.id); }
   private tell(line: Line, m: ToClient) { line.send(JSON.stringify(m)); }
 
+  /** Goes on at once with a character for everyone, and with a special one after its pass has been checked. */
+  private unlock({ build, pass }: Record<string, unknown>, then: (ok: boolean) => void) {
+    const character = readBuild(build)?.character;
+    if (!character || !SPECIAL.has(character)) return then(true);
+    if (typeof pass !== 'string') return then(false);
+    void this.check(pass).catch(() => null).then(may => {
+      const ok = may?.character === character;
+      if (ok) tune(character, may!.tuning);
+      then(ok);
+    });
+  }
+
+  private refuse(line: Line, why: Refusal) {
+    this.strangers.delete(line);
+    this.tell(line, { t: 'no', why });
+    line.close();
+  }
+
   private welcome(line: Line, name: string, key: string | null, kit: number) {
-    const refuse = (why: Refusal) => { this.strangers.delete(line); this.tell(line, { t: 'no', why }); line.close(); };
     let seat = key === null ? undefined : this.seats.find(s => s.key === key);
     if (seat) {
       const old = seat.line;
       seat.line = line;
       if (old) { this.tell(old, { t: 'no', why: 'moved' }); old.close(); }
     } else {
-      if (this.world.phase !== 'practice') return refuse(key === null ? 'started' : 'gone');
-      if (this.seats.length >= SEATS) return refuse('full');
+      if (this.world.phase !== 'practice') return this.refuse(line, key === null ? 'started' : 'gone');
+      if (this.seats.length >= SEATS) return this.refuse(line, 'full');
       const slot = [0, 1, 2, 3].find(n => this.seats.every(s => s.slot !== n))!;
       seat = { id: this.nextId++, slot, name, kit, key: crypto.randomUUID(), line, quiet: 0, ready: false, act: { aim: 0, release: false, releaseAll: false }, reach: 0, dodgeWait: 0 };
       this.seats.push(seat);
