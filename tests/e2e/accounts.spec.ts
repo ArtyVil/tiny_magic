@@ -166,9 +166,10 @@ test('the super admin appoints an admin, who runs the game without seeing that r
   panel = await admin(helper);
   await expect(panel.getByRole('tab')).toHaveText(['Players', 'Notice', 'Totals and log', 'Terminal']);
   await panel.getByLabel('Find a player').fill(boss.name);
+  await expect(panel.getByRole('status').first()).toHaveText('Nobody by that name.');
+  await panel.getByLabel('Find a player').fill(helper.name);
   await expect(panel.getByTestId('players').getByRole('listitem')).toHaveCount(1);
   await expect(panel.getByTestId('players')).toContainText('Admin. Last here');
-  await expect(panel.getByTestId('players').getByRole('button')).toHaveCount(0); // admins can't change admins
   await pick(panel, victim.name);
   await expect(panel.getByRole('button', { name: 'Delete account' })).toHaveCount(0); // that right was taken away
   await panel.getByRole('button', { name: 'Make a reset code' }).click();
@@ -180,7 +181,7 @@ test('the super admin appoints an admin, who runs the game without seeing that r
   await panel.getByRole('button', { name: 'Post it' }).click();
   await expect(panel.getByRole('status').first()).toContainText('Posted');
   await panel.getByRole('tab', { name: 'Totals and log' }).click();
-  await expect(panel.getByTestId('log')).toContainText(`${helper.name} blocked ${victim.name}.`);
+  await expect(panel.getByTestId('log')).toContainText(`You blocked ${victim.name}.`);
   await expect(panel.getByTestId('log')).not.toContainText('Wick');
   await panel.getByRole('tab', { name: 'Terminal' }).click();
   await type('allow me all');
@@ -192,6 +193,22 @@ test('the super admin appoints an admin, who runs the game without seeing that r
   await type('help');
   await expect(panel.getByTestId('terminal')).toContainText('unpost');
   expect((await panel.innerText()).toLowerCase()).not.toContain('super');
+
+  // Nobody reads the super admin's name, not even friends in a match, and outside the terminal neither do they.
+  expect(await panel.innerText()).not.toContain(boss.name);
+  const own = dialog(boss.page, 'Admin page');
+  await own.getByLabel('Command', { exact: true }).fill('admins');
+  await own.getByLabel('Command', { exact: true }).press('Enter');
+  await expect(own.getByTestId('terminal')).toContainText(`${boss.name} (you): admin`);
+  for (const tab of ['Players', 'Totals and log', 'Characters']) {
+    await own.getByRole('tab', { name: tab }).click();
+    await expect(own.locator('.book-body > *').first()).toBeVisible();
+    expect(await own.innerText()).not.toContain(boss.name);
+  }
+  for (const _ of '12') await boss.page.keyboard.press('Escape');
+  await boss.page.evaluate(name => localStorage.setItem('tiny-magic-name', name), boss.name); // used it with friends before
+  await title(boss.page).getByRole('button', { name: 'Play with friends' }).click();
+  await expect(boss.page.locator('#name')).toHaveValue('');
 
   // The helper's own character is there for them, and for nobody else.
   await helper.page.keyboard.press('Escape');

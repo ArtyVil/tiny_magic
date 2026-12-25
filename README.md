@@ -134,7 +134,7 @@ Every place has its own music and its own sounds around you, such as birds, lava
 
 ## Accounts
 
-You can play everything without an account. With one (**Sign in** on the title screen: a name and a password, no email address), your found spells, character, best lantern run and settings follow you to any device. What you did before you signed in comes along.
+You can play everything without an account. With one (**Sign in** on the title screen: a name and a password, no email address), your found spells, casts of each spell, character, best lantern run and settings follow you to any device. What you did before you signed in comes along.
 
 You get a recovery code when you make the account. Write it down: it is the way back in if you forget the password. If you lose both, an admin can give you a new code.
 
@@ -166,7 +166,17 @@ Two to four wizards fight a boss together, or one another (pick who in the lobby
 - If someone loses their connection, their place is kept for 30 seconds.
 - To fight one another instead, choose **Each other** in the lobby. Four can also fight two against two.
 
-This needs the match server. To try it on one computer, run `npm run server` beside `npm run dev` and open two browser windows.
+### PvP
+
+**PvP** on the title screen is one against one, in the Circle of Blades.
+
+- **Find an opponent** brings you together with anyone else who is looking for one. You can practise while you wait. The duel starts when both of you are ready.
+- If one of you is ready and the other isn't for 45 seconds, the slower one leaves. **Find another opponent** looks again, though it may be the same one if nobody else is looking.
+- **Invite a friend** starts a game with a code, set to **Each other**.
+
+Whoever you meet sees the name you typed.
+
+Both ways to play need the match server. To try it on one computer, run `npm run server` beside `npm run dev` and open two browser windows.
 
 ## Controls
 
@@ -199,16 +209,24 @@ You can hold two spells for 12 seconds each, and a third cast replaces the oldes
 
 A cleaner cast also hits harder: 100% accuracy hits 25% harder than 80%, and 60% or less hits 25% softer. Each cast of 90% or more in a row takes 0.4 seconds off every recharge and makes your weapon 10% stronger, up to three casts. A weak cast, a fizzle or a misfire ends the streak, and a free retry doesn't.
 
-The odds and strength are in `src/casting/odds.ts`, the recharge is `BASE_RECHARGE` and the number of held spells is `STAFF_SLOTS` in `src/game/world.ts`, and the golem is in `src/game/golem.ts`.
+### Rapid cast
+
+Once one of your spells has worked 100 times, its name is enough: say “fireball” instead of “rise bright flame and burn”. Every cast counts, chanted or drawn, in practice, boss fights, games with friends and duels. A misfire, a fizzle or a changed spell doesn't. The spellbook shows how many casts are left.
+
+- A rapid cast counts as 90% accurate, so it always works. The long chant still works too, hits harder when you say all of it, and is the way to swap words for a changed spell.
+- “Great” in front makes it stronger, as with a chant.
+- A name that wasn't heard clearly is a free retry.
+
+The rules are in `src/casting/rapid.ts`. The odds and strength are in `src/casting/odds.ts`, the recharge is `BASE_RECHARGE` and the number of held spells is `STAFF_SLOTS` in `src/game/world.ts`, and the golem is in `src/game/golem.ts`.
 
 ## Privacy
 
-Speech is recognised on the player's own computer. Audio is never saved or sent. Playing alone, the game contacts only its own site, from which it also gets the notice on the title screen. With friends, the match server gets each player's chosen name, movements and the accuracy of each cast, and keeps nothing after the game.
+Speech is recognised on the player's own computer. Audio is never saved or sent. Playing alone, the game contacts only its own site, from which it also gets the notice on the title screen. With friends or in PvP, the match server gets each player's chosen name, movements and the accuracy of each cast, passes the name and moves on to the others in that game, and keeps nothing after it.
 
 Without an account, your progress stays in your browser. With an account, a [Neon](https://neon.tech) database keeps:
 
 - your name, and your password and recovery code scrambled so that nobody can read them
-- your progress: found spells, character and elements, best lantern run and settings
+- your progress: found spells, how often each spell has worked, character and elements, best lantern run and settings
 - when you made the account and roughly when you last came, and where you are signed in, without saying which device it is
 - how often someone tried to sign in, with the internet address scrambled. A count matters for at most an hour, and old ones are removed when someone signs in
 - what admins did, with the names. These lines stay when an account is deleted
@@ -232,12 +250,14 @@ They need a Neon database and one setting on Vercel, `DATABASE_URL`. Until then 
 
 ### Publish the match server
 
-Without it, the published game leaves out **Play with friends**. It runs on a free [Cloudflare](https://dash.cloudflare.com/sign-up) account.
+Without it, the published game leaves out **Play with friends** and **PvP**. It runs on a free [Cloudflare](https://dash.cloudflare.com/sign-up) account.
 
 ```
 npx wrangler login
 npx wrangler deploy --config server/wrangler.jsonc
 ```
+
+When the server and the game both change, publish the server first. An older game works with a newer server.
 
 Then put the address it prints, starting with `wss://`, in `.env.production`, and build the game again. The published game uses `wss://tiny-magic-server.tiny-magic-ashen.workers.dev`.
 

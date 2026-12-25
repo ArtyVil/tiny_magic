@@ -134,6 +134,8 @@ export class Hud {
   private readonly friends = new TeamHud();
   private readonly stroke = el('canvas', { id: 'stroke' });
   private readonly flash = el('div', { id: 'flash' });
+  /** The spells that need only their name. */
+  private rapid: ReadonlySet<CastId> = new Set();
   private readonly pen = this.stroke.getContext('2d')!;
   private castLeft = 0;
   private flashLeft = 0;
@@ -165,6 +167,18 @@ export class Hud {
     this.wardText.textContent = '';
     this.chain.replaceChildren(...(l?.build.elements ?? []).map(e => el('i', { style: `--spell:${cssColor(e)}`, title: elementName(e) })), this.chainText);
     this.showLessons();
+  }
+
+  /** Shows the name in place of the chant for these. */
+  showRapid(spells: ReadonlySet<CastId>): void {
+    this.rapid = spells;
+    this.showLessons();
+  }
+
+  /** Says that a spell needs only its name from now on, under the result of the cast that did it. */
+  mastered(spell: Castable): void {
+    this.cast.append(el('div', { class: 'headline rapid' }, `Rapid cast! From now on, just say “${spell.name.toLowerCase()}”`));
+    this.castLeft = SHOW_SECONDS * 1.5;
   }
 
   /** Shows the next page of spells. */
@@ -364,9 +378,10 @@ export class Hud {
     }
     if (!odds || !outcome) return;
     const spell = castOf(score.spell);
-    const spoken = score.hits.length > 0, missed = spell.chant.filter((_, i) => spoken && !score.hits[i]);
+    const words = score.rapid ? spell.name.toLowerCase().split(' ') : spell.chant;
+    const spoken = score.hits.length > 0, missed = spell.chant.filter((_, i) => spoken && !score.rapid && !score.hits[i]);
     const details = [
-      `Accuracy ${percent(score.quality)}`,
+      score.rapid ? 'Rapid cast' : '', `Accuracy ${percent(score.quality)}`,
       outcome === 'work' || outcome === 'altered' ? strength(score.quality) : '',
       missed.length ? `Missed ${quoted(missed)}` : '',
       score.swapped.length ? `Heard ${quoted(score.swapped)} instead` : '',
@@ -376,7 +391,7 @@ export class Hud {
     const shares = Object.entries(odds) as [Outcome, number][];
     this.cast.replaceChildren(
       ...(spoken ? [el('div', { class: 'chant' }, score.great && el('span', { class: 'hit' }, 'great'),
-        ...spell.chant.map((word, i) => el('span', { class: score.hits[i] ? 'hit' : 'miss' }, word)))] : []),
+        ...words.map((word, i) => el('span', { class: score.rapid || score.hits[i] ? 'hit' : 'miss' }, word)))] : []),
       el('div', { class: 'headline' }, outcomeText(result)),
       el('div', { class: 'small' }, `${details.join('. ')}.`),
       el('div', { class: 'odds' }, ...shares.map(([name, share]) => el('i', { class: name, style: `flex:${share}` }))),
@@ -440,7 +455,7 @@ export class Hud {
     this.rows = this.pages[this.page].map(s => {
       const done = this.learned.has(s.id), when = el('small', { class: 'when' });
       return { id: s.id, when, root: el('li', { class: done ? 'done' : '', 'data-testid': 'lesson', 'data-spell': s.id, style: `--spell:${cssColor(s.id)}` },
-        runeIcon(s.rune), el('span', {}, s.name, done && el('span', { class: 'learned' }, ' ✓ Learned'), el('small', {}, s.chant.join(' '))), when) };
+        runeIcon(s.rune), el('span', {}, s.name, done && el('span', { class: 'learned' }, ' ✓ Learned'), el('small', {}, this.rapid.has(s.id) ? `Say “${s.name.toLowerCase()}”` : s.chant.join(' '))), when) };
     });
     this.lessons.replaceChildren(...this.rows.map(r => r.root));
     const all = known.every(s => this.learned.has(s.id)), hint = all ? 'You know every spell.' : 'Cast each one: say the words or draw the shape.';

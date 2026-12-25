@@ -31,7 +31,7 @@ const STALE = 1;
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const turn = (a: number, b: number, t: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
 
-/** A game with friends, seen from this computer. The server decides everything except where this wizard walks. */
+/** A game with others, seen from this computer. The server decides everything except where this wizard walks. */
 export class Match {
   /** What to draw. It is replaced piece by piece every frame. */
   readonly world: World = createTeamWorld('practice', []);
@@ -41,11 +41,15 @@ export class Match {
   boss: BossId = 'golem';
   /** How they will fight each other instead, or null. */
   duel: number | null = null;
+  /** The server found the opponent. */
+  quick = false;
   starting: number | null = null;
   /** The connection has dropped, and it is trying to get back. */
   lost = false;
   onCast: (result: CastResult) => void = () => {};
   onOver: (result: Result) => void = () => {};
+  /** Somebody else waits for an opponent too, and looking again will find them. */
+  onAgain: () => void = () => {};
   /** Everyone has been put at the start of another arena, and this wizard looks this way. */
   onStart: (aim: number) => void = () => {};
   /** The game is over for this computer. */
@@ -66,7 +70,7 @@ export class Match {
   private retry: ReturnType<typeof setTimeout> | undefined;
   private answer: (trouble: Trouble | null) => void = () => {};
 
-  constructor(private readonly server: string, private readonly who: { name: string; code?: string; key?: string; build?: Build; pass?: string }, private readonly connect: (url: string) => Socket = url => new WebSocket(url)) {
+  constructor(private readonly server: string, readonly who: { name: string; code?: string; key?: string; /** Finds an opponent, instead of starting a game for friends. */ find?: boolean; build?: Build; pass?: string }, private readonly connect: (url: string) => Socket = url => new WebSocket(url)) {
     this.key = who.key;
   }
 
@@ -112,9 +116,9 @@ export class Match {
   }
 
   private open() {
-    const { code } = this.who, at = this.code || code;
+    const { code, find } = this.who, at = this.code || code;
     let socket: Socket;
-    try { socket = this.connect(`${this.server}/play${at ? `?code=${at}` : ''}`); } catch { return this.end('offline'); }
+    try { socket = this.connect(`${this.server}/play${at ? `?code=${at}` : find ? '?find' : ''}`); } catch { return this.end('offline'); }
     this.socket = socket;
     socket.onopen = () => this.send({ t: 'hello', name: this.who.name, key: this.key, build: this.who.build, pass: this.who.pass });
     socket.onmessage = e => { if (socket === this.socket && typeof e.data === 'string') this.hear(JSON.parse(e.data)); };
@@ -136,6 +140,7 @@ export class Match {
       case 'no': this.end(m.why); break;
       case 'put': if (this.own) Object.assign(this.own, { x: m.x, z: m.z }); break;
       case 'cast': this.onCast(m.result); break;
+      case 'again': this.onAgain(); break;
       case 'over': this.onOver(m); break;
       case 'state': {
         const first = !this.states.length;
@@ -148,6 +153,7 @@ export class Match {
         this.ready = m.ready;
         this.boss = m.boss ?? 'golem';
         this.duel = m.duel ?? null;
+        this.quick = m.quick === true;
         this.starting = m.starting;
         if (!first) break;
         this.show(m);

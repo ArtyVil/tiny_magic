@@ -38,7 +38,7 @@ Not part of it: email, Google sign-in, fight results, a leaderboard, the special
 | Notice, totals, log | | ✓ | ✓ |
 | Take admin rights away, give out special characters and change them | | | ✓ |
 
-The website can’t make a super admin. A command on the user’s computer does, once. The role never goes to another account, and an index in the database allows only one. Everyone else sees that account as an ordinary admin: an ordinary admin who tries to change *any* admin gets the same refusal, what only the super admin did is left out of the log they see, and the addresses only the super admin may use answer “not found”.
+The website can’t make a super admin. A command on the user’s computer does, once. The role never goes to another account, and an index in the database allows only one. For everyone else that account isn’t there: it is left out of lists, searches and totals, an admin who tries to change it anyway is told that there is no such player, what the super admin did is left out of the log they see, and the addresses only the super admin may use answer “not found”.
 
 ### Rights and the terminal
 

@@ -1,6 +1,7 @@
 import '@fontsource-variable/grandstander/wght.css';
 import './ui/styles.css';
 import { scoreChant, type CastScore } from './casting/chant';
+import { RAPID_AT, nameWords, rapidIn } from './casting/rapid';
 import { nextToCast } from './casting/waiting';
 import { scoreRune } from './casting/rune';
 import { Controls } from './controls';
@@ -15,12 +16,12 @@ import type { StrikeKind } from './game/weapons';
 import { cast, createDuel, createWorld, refusal, setKit, step, type CastResult, type GameEvent, type Input, type Refused, type World } from './game/world';
 import { Account } from './online/account';
 import { Match, type Trouble } from './online/match';
-import { CHARACTER_IDS, SPELLS, wordsFor, type CastId, type Castable, type MixId, type SpellKind } from './spells';
+import { CHARACTER_IDS, SPELLS, castOf, wordsFor, type CastId, type Castable, type MixId, type SpellKind } from './spells';
 import { playScene, playSound, setQuiet, setVolume, startSound, type SoundName } from './sound/effects';
 import { sceneOf } from './sound/mood';
 import { FullScreen } from './ui/full-screen';
 import { Hud } from './ui/hud';
-import { Screens, type ShadowChoice } from './ui/screens';
+import { Screens, type Pvp, type ShadowChoice } from './ui/screens';
 import { loadPlace, saveName, savePlace, type Settings } from './ui/store';
 import { VoiceStatus } from './ui/voice-status';
 import { QualityControl, type Quality } from './view/quality';
@@ -34,7 +35,7 @@ const SERVER: string = import.meta.env.VITE_MATCH_SERVER ?? (/^(localhost|127\.0
 const TROUBLE: Record<Trouble, string> = {
   missing: 'No game has that code. Check it with your friend.', full: 'That game already has four wizards.',
   started: 'That fight has already started. Try again when it ends.', gone: 'You were away too long, so your place was given up.',
-  moved: 'This game is open in another tab.', locked: 'That character belongs to one admin. Choose another and join again.', offline: 'The match server can’t be reached. Check your connection and try again.',
+  moved: 'This game is open in another tab.', locked: 'That character belongs to one admin. Choose another and join again.', slow: 'You weren’t ready in time, so your opponent went on to someone else.', offline: 'The match server can’t be reached. Check your connection and try again.',
 };
 /** Tests of everything but characters play the wizard who has every element spell. */
 const plain = import.meta.env.MODE === 'test' && localStorage.getItem('tiny-magic-plain') === '1';
@@ -68,6 +69,8 @@ const game = {
   asked: null as Extract<CastScore, { kind: 'judged' }> | null,
   /** Free retries in a row, with friends. */
   retries: 0,
+  /** The name of whoever was found for a duel. */
+  opponent: null as string | null,
   /** Who plays the other wizard in a duel alone, and which one was chosen. */
   shadow: null as Shadow | null,
   chosen: { skill: 'fair', character: null } as ShadowChoice,
@@ -96,7 +99,8 @@ const screens = new Screens({
   resume: () => void resume(),
   allowMicrophone: () => listener.prepare(),
   change: settings => { applySettings(settings); account.save(); },
-  join, leave,
+  join: (name, code, how) => join(name, code, { how }), leave,
+  another: () => { if (game.match) void look(game.match); },
   ready: () => { game.match?.setReady(true); void resume(); },
 }, saved, account, fullScreen, SERVER !== '', plain);
 document.querySelector('#ui')!.append(hud.root, pad.root, screens.root, voice.root);
@@ -144,27 +148,33 @@ function beginDuel(choice: ShadowChoice = game.chosen) {
 
 /** Puts everything on this computer at the start of a world. */
 function fresh(world: World, match: Match | null = null) {
-  Object.assign(game, { world, match, waiting: null, asked: null, over: 0, isNew: [], retries: 0, shadow: null, run: new LanternRun() });
+  Object.assign(game, { world, match, waiting: null, asked: null, over: 0, isNew: [], retries: 0, opponent: null, shadow: null, run: new LanternRun() });
   world.paused = !match;
   const old = hud;
   hud = new Hud(match !== null);
   hud.flashes = saved.settings.flashes;
   hud.project = (x, y, z) => { const s = view.project(x, y, z); return s.seen ? [s.x, s.y] : null; };
   old.root.replaceWith(hud.root);
+  hud.showRapid(rapid);
   controls.aim = world.player?.aim ?? 0;
   controls.pitch = 0;
 }
 
-async function join(name: string, code: string | null, key?: string): Promise<string | null> {
+/** `key` takes back a place after the page was reloaded, and `from` is the game that this one replaces, as soon as it has begun. */
+async function join(name: string, code: string | null, { key, how, from }: { key?: string; how?: Pvp; from?: Match } = {}): Promise<string | null> {
   saveName(name.trim());
   const build = plain ? undefined : saved.build ?? undefined;
-  const match = new Match(SERVER, { name, code: code ?? undefined, key, build, pass: await account.pass(build?.character) });
+  const match = new Match(SERVER, { name, code: code ?? undefined, key, find: how === 'find', build, pass: await account.pass(build?.character) });
   const trouble = await match.enter();
-  if (trouble) { savePlace(null); return TROUBLE[trouble]; }
-  if (screens.open !== (key ? 'title' : 'friends')) { match.leave(); return null; } // they went elsewhere while it connected
+  if (trouble) { if (!from) savePlace(null); return TROUBLE[trouble]; }
+  if (from ? game.match !== from || from.world.phase !== 'practice' : screens.open !== (key ? 'title' : 'friends')) { match.leave(); return null; } // they went elsewhere while it connected
   savePlace({ code: match.code, key: match.key!, name });
   history.replaceState(null, '', location.pathname + location.search); // the link has done its job
+  const wasReady = from?.ready.includes(from.world.me);
+  from?.leave();
   fresh(match.world, match);
+  match.onAgain = () => void look(match);
+  if (how === 'duel') match.setDuel(0);
   match.onCast = castAnswered;
   match.onStart = aim => { controls.aim = aim; controls.pitch = 0; };
   match.onOver = result => {
@@ -172,16 +182,34 @@ async function join(name: string, code: string | null, key?: string): Promise<st
     game.isNew = [];
     setTimeout(() => { if (game.match === match) stopFor(() => screens.result(result, isNew, teamMenu)); }, RESULT_DELAY * 1000);
   };
-  match.onEnd = why => { backToTitle(); screens.friends('', TROUBLE[why]); };
-  teamMenu();
+  match.onEnd = why => { const { quick } = match; backToTitle(); screens.friends('', TROUBLE[why], quick); };
+  if (from && screens.open !== 'lobby') match.setReady(!!wasReady); // they go on practising
+  else teamMenu();
   return null;
+}
+
+/** Looks for an opponent again. They stay where they are until there is another place. */
+let looking = false;
+async function look(from: Match) {
+  if (looking || game.match !== from || from.world.phase !== 'practice') return;
+  looking = true;
+  await join(from.who.name, null, { how: 'find', from }).finally(() => { looking = false; });
+}
+
+/** Says who has come to duel, and that they have gone. */
+function greet(match: Match) {
+  const { players, me, phase } = match.world, other = players.find(p => p.id !== me)?.name ?? null;
+  if (phase !== 'practice' || other === game.opponent) return;
+  if (other) { playSound('attuned'); hud.note(`${other} is here to duel you`, match.ready.includes(me) ? 'The duel starts when they are ready.' : `${mode.touch ? 'Open the menu' : 'Press Enter'} when you are ready.`); }
+  else hud.note(`${game.opponent} has left`, 'Looking for another opponent.');
+  game.opponent = other;
 }
 
 /** Changes character in a game with friends. A special one needs a pass first. */
 async function sendBuild(match: Match, build: Build) { match.setBuild(build, await account.pass(build.character)); }
 
 /** What the lobby menu shows. */
-const lobby = ({ code, world, ready, starting, boss, duel }: Match) => ({ code, link: `${location.origin}${location.pathname}#${code}`, players: world.players, me: world.me, ready, starting, boss, duel });
+const lobby = ({ code, quick, world, ready, starting, boss, duel }: Match) => ({ code, quick, link: `${location.origin}${location.pathname}#${code}`, players: world.players, me: world.me, ready, starting, boss, duel });
 
 /** The menu that suits where the team is: the lobby, or a fight that goes on. */
 function teamMenu() {
@@ -255,12 +283,21 @@ controls.onChant(() => {
   microphone = microphone.then(async () => {
     const { heard, clarity } = await listener.stop();
     if (cancelled) hud.clearCast();
-    else if (listener.microphone && game.world === world) submit(scoreChant(heard, clarity, known()));
+    else if (listener.microphone && game.world === world) submit(scoreChant(heard, clarity, known(), rapid));
   });
 });
 
 /** The spells this wizard has. Nothing else is listened or looked for. */
 const known = (): readonly Castable[] => loadout(game.world.player.kit)?.spells ?? SPELLS;
+
+/** The spells whose name is enough by now, and the build that is being listened for. */
+let rapid: ReadonlySet<CastId> = new Set(), hears = NEUTRAL;
+function listenAnew() {
+  hears = game.world.player.kit;
+  rapid = rapidIn(saved.casts);
+  hud.showRapid(rapid);
+  listener.listenFor(wordsFor(known(), known().flatMap(s => (rapid.has(s.id) ? nameWords(s) : []))));
+}
 
 function submit(score: CastScore) {
   const w = game.world, p = w.player;
@@ -312,6 +349,15 @@ function show(result: CastResult) {
   }
   hud.showCast(result, game.match ? game.retries : w.stats.retriesInRow);
   if (outcome === 'altered') discover(kind as MixId);
+  if (score.kind === 'judged' && (outcome === 'work' || outcome === 'weak')) count(score.spell);
+}
+
+/** Counts a spell that worked. After enough of them its name will do. */
+function count(spell: CastId) {
+  if (account.count(spell) < RAPID_AT || rapid.has(spell)) return; // another device may have counted past it
+  listenAnew();
+  playSound('attuned');
+  hud.mastered(castOf(spell));
 }
 
 /** Remembers a changed spell in the spellbook the first time it is made. */
@@ -376,7 +422,7 @@ function runLanterns(w: World) {
   }
 }
 
-let last = performance.now(), hears = NEUTRAL;
+let last = performance.now();
 function frame(now: number) {
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000)), w = game.world;
   const { match } = game;
@@ -389,11 +435,12 @@ function frame(now: number) {
     view.react(events, w.me, w);
     hud.react(events, w);
     if (w.phase === 'practice') runLanterns(w);
+    if (match?.quick) greet(match);
     if (match && screens.open === 'lobby') screens.update(lobby(match));
     if (!match && (w.phase === 'won' || w.phase === 'lost') && (game.over += dt) >= RESULT_DELAY) stopFor(() => screens.result({ phase: w.phase, time: w.time, stats: w.stats, golem: w.golem, winners: w.duel ? w.players.filter(p => p.side === w.duel!.winner).map(p => p.name) : undefined }, game.isNew));
   } else if (screens.open === 'title' || screens.open === 'friends') controls.aim = Math.sin(now / 9000) * 0.12 - 0.3;
   last = now;
-  if (w.player.kit !== hears) { hears = w.player.kit; listener.listenFor(wordsFor(known())); }
+  if (w.player.kit !== hears) listenAnew();
   const { choosing } = screens, atTitle = !match && (screens.open === 'title' || screens.open === 'friends');
   view.showing = choosing && { character: choosing.character, elements: choosing.elements, presses: choosing.presses, place: choosing.place };
   hud.root.hidden = atTitle || !!choosing;
@@ -401,7 +448,7 @@ function frame(now: number) {
   voice.root.hidden = screens.open !== null && screens.open !== 'title' && screens.open !== 'pause' && screens.open !== 'lobby';
   playScene(sceneOf(w, game.run.running, screens.open !== null, !match));
   view.draw(w, controls.aim, controls.pitch, dt);
-  hud.update(w, controls.strokeSoFar(), dt, game.waiting, match && { code: match.code, ready: match.ready, starting: match.starting, lost: match.lost, project: (x, y, z) => view.project(x, y, z) }, game.run);
+  hud.update(w, controls.strokeSoFar(), dt, game.waiting, match && { code: match.code, quick: match.quick, ready: match.ready, starting: match.starting, lost: match.lost, project: (x, y, z) => view.project(x, y, z) }, game.run);
   requestAnimationFrame(frame);
 }
 
@@ -410,6 +457,7 @@ for (const act of ['pointerup', 'keydown']) window.addEventListener(act, startSo
 account.onChange = fullScreen.onChange = () => screens.refresh();
 account.onProgress = () => {
   applySettings(saved.settings);
+  listenAnew();
   if (screens.open !== 'title') return; // a game that has begun goes on as it is
   setKit(game.world.player, kit());
   screens.title();
@@ -417,11 +465,12 @@ account.onProgress = () => {
 window.addEventListener('online', () => void (account.live ? account.flush() : account.start()));
 window.addEventListener('pagehide', () => account.last());
 applySettings(saved.settings);
+listenAnew();
 screens.title();
 void account.start();
 if (SERVER) {
   const place = loadPlace(), invited = location.hash.slice(1);
-  if (place && typeof place.key === 'string') void join(String(place.name), String(place.code), place.key); // the page was reloaded
+  if (place && typeof place.key === 'string') void join(String(place.name), String(place.code), { key: place.key }); // the page was reloaded
   else if (invited) screens.friends(invited);
 }
 loadVoice();

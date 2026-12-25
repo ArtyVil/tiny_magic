@@ -5,8 +5,8 @@ import { isBoss, type BossId } from '../game/elements';
 import { NEUTRAL, kitOf, readBuild, type Build } from '../game/loadout';
 import type { CastResult, GameEvent, Stats, World } from '../game/world';
 
-/** Why someone can't be in a game. `moved` means the same player opened it somewhere else, and `locked` that their character is someone else's. */
-export type Refusal = 'missing' | 'full' | 'started' | 'gone' | 'moved' | 'locked';
+/** Why someone can't be in a game. `moved` means the same player opened it somewhere else, `locked` that their character is someone else's, and `slow` that a found opponent had to wait too long for them. */
+export type Refusal = 'missing' | 'full' | 'started' | 'gone' | 'moved' | 'locked' | 'slow';
 
 export type ToServer =
   /** `key` takes back a place after losing the connection. Without a build comes the wizard of older versions. A special character needs a `pass` from the accounts server. */
@@ -35,6 +35,8 @@ export interface State {
   boss: BossId;
   /** How they fight each other instead, or null for the boss. */
   duel?: number | null;
+  /** The server found these two for each other. */
+  quick?: boolean;
   /** Seconds until the fight starts, once everyone is ready. */
   starting: number | null;
   w: Shown;
@@ -46,6 +48,8 @@ export type ToClient =
   /** Puts the wizard back where the server has them. */
   | { t: 'put'; x: number; z: number }
   | { t: 'cast'; result: CastResult }
+  /** Somebody else is waiting for an opponent too: look for one again to meet them. */
+  | { t: 'again' }
   | { t: 'over'; phase: 'won' | 'lost'; time: number; stats: Stats; boss: BossId; /** After a duel, the names of those who won. */ winners?: string[] }
   | State;
 
@@ -83,6 +87,6 @@ export function readScore(v: unknown): Extract<CastScore, { kind: 'judged' }> | 
   const list = (x: unknown): unknown[] => (Array.isArray(x) ? x.slice(0, 8) : []);
   return {
     kind: 'judged', spell, quality: s.quality, mix, great: s.great === true,
-    hits: list(s.hits).map(Boolean), swapped: list(s.swapped).filter((x): x is string => typeof x === 'string').map(x => x.slice(0, 12)),
+    hits: list(s.hits).map(Boolean), swapped: list(s.swapped).filter((x): x is string => typeof x === 'string').map(x => x.slice(0, 12)), ...(s.rapid === true && { rapid: true }),
   };
 }

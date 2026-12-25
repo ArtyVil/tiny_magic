@@ -22,12 +22,14 @@ interface Seat {
 }
 
 const SEATS = 4, COUNTDOWN = 3, HOLD_PLACE = 30, SILENT = 12, SHOW_END = 4;
+/** Two who were found for each other: how long one may keep the other waiting. */
+const PAIR = 2, PATIENCE = 45;
 const FASTEST = 6, MOST_REACH = 8, DODGE_REACH = 4.5, DASH_REACH = 7, DODGE_SECONDS = 0.25, DODGE_WAIT = 1;
 const LONGEST_MESSAGE = 2000;
 /** Short steps, so nothing fast can pass through anything. */
 const STEP = 0.025;
 
-/** One game between friends: who is here, the practice arena and the fight. Knows nothing about the network. */
+/** One game: who is here, the practice arena and the fight. Knows nothing about the network. */
 export class Room {
   world: World;
   private seats: Seat[] = [];
@@ -43,12 +45,22 @@ export class Room {
   /** Seconds since the fight ended. */
   private ended = 0;
   private events: GameEvent[] = [];
+  /** Seconds that one of two has been ready and the other hasn't. */
+  private kept = 0;
 
-  constructor(readonly code: string, private readonly random: () => number = Math.random, private readonly check: CheckPass = async () => null) {
+  /** A `quick` one is a duel for two who were found for each other. */
+  constructor(readonly code: string, private readonly random: () => number = Math.random, private readonly check: CheckPass = async () => null, readonly quick = false) {
     this.world = createTeamWorld('practice', []);
+    if (quick) this.duel = 0;
   }
 
   get empty(): boolean { return !this.seats.length && !this.strangers.size; }
+
+  /** Whether someone is alone here and waits for an opponent. */
+  get wants(): boolean { return this.quick && this.world.phase === 'practice' && this.seats.length === 1 && !!this.seats[0].line && !this.strangers.size; }
+
+  /** Tells whoever waits here that somebody waits elsewhere too. */
+  again(): void { if (this.wants) this.tell(this.seats[0].line!, { t: 'again' }); }
 
   open(line: Line): void { this.strangers.set(line, 0); }
 
@@ -103,6 +115,7 @@ export class Room {
     }
     const here = this.seats.filter(s => s.line);
     if (!here.length) return; // the fight waits for someone to come back
+    if (this.quick) this.hurry(seconds);
     if (this.world.phase === 'practice') this.countDown(here, seconds);
     this.play(seconds);
     if (this.world.phase === 'won' || this.world.phase === 'lost') this.finish(seconds);
@@ -113,7 +126,7 @@ export class Room {
 
   /** Changes who the practice target stands in for. Everyone has to agree to the new choice again. */
   private pickBoss(boss: BossId | null) {
-    if (!boss || (boss === this.boss && this.duel === null) || this.world.phase !== 'practice') return;
+    if (this.quick || !boss || (boss === this.boss && this.duel === null) || this.world.phase !== 'practice') return;
     this.duel = null;
     this.agree();
     if (boss === this.boss) return;
@@ -126,7 +139,7 @@ export class Room {
 
   /** They will fight each other next. */
   private pickDuel(format: number | null) {
-    if (format === null || format === this.duel || this.world.phase !== 'practice') return;
+    if (this.quick || format === null || format === this.duel || this.world.phase !== 'practice') return;
     this.duel = format;
     this.agree();
   }
@@ -176,7 +189,7 @@ export class Room {
       if (old) { this.tell(old, { t: 'no', why: 'moved' }); old.close(); }
     } else {
       if (this.world.phase !== 'practice') return this.refuse(line, key === null ? 'started' : 'gone');
-      if (this.seats.length >= SEATS) return this.refuse(line, 'full');
+      if (this.seats.length >= (this.quick ? PAIR : SEATS)) return this.refuse(line, 'full');
       const slot = [0, 1, 2, 3].find(n => this.seats.every(s => s.slot !== n))!;
       seat = { id: this.nextId++, slot, name, kit, key: crypto.randomUUID(), line, quiet: 0, ready: false, act: { aim: 0, release: false, releaseAll: false }, reach: 0, dodgeWait: 0 };
       this.seats.push(seat);
@@ -221,6 +234,16 @@ export class Room {
     seat.act.release ||= m.release === true;
     seat.act.releaseAll ||= m.releaseAll === true;
     seat.act.strike ||= m.strike === true;
+  }
+
+  /** Nobody waits for a stranger forever. Whoever isn't ready in time makes room for another. */
+  private hurry(seconds: number) {
+    const slow = this.seats.filter(s => !s.ready);
+    this.kept = this.world.phase === 'practice' && this.seats.length === PAIR && slow.length === 1 ? this.kept + seconds : 0;
+    if (this.kept < PATIENCE) return;
+    this.kept = 0;
+    if (slow[0].line) this.tell(slow[0].line, { t: 'no', why: 'slow' });
+    this.remove(slow[0]);
   }
 
   private countDown(here: Seat[], seconds: number) {
@@ -277,7 +300,7 @@ export class Room {
   private state(): string {
     const { time, phase, players, golem, effects, strikes, rocks, land, duel } = this.world;
     const state: State = {
-      t: 'state', at: this.clock, round: this.round, boss: this.boss, duel: this.duel, ready: this.seats.filter(s => s.ready).map(s => s.id), starting: this.starting,
+      t: 'state', at: this.clock, round: this.round, boss: this.boss, duel: this.duel, ...(this.quick && { quick: true }), ready: this.seats.filter(s => s.ready).map(s => s.id), starting: this.starting,
       w: { time, phase, players, golem: duel ? null : golem, effects, strikes, rocks, land, duel }, events: this.events, // in a duel each computer works out who it looks at
     };
     return JSON.stringify(state, (k, v) => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : k === 'trail' ? undefined : v));

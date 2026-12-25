@@ -91,5 +91,5 @@ test('lowering the graphics quality saves work without holding up a frame', asyn
   });
   expect(found.prepared).toBe(0);
   expect(found.draws[1]).toBeLessThan(found.draws[0] * 0.8); // the shadows are not drawn any more
-  expect(found.draws[2]).toBeLessThanOrEqual(found.draws[1]);
+  expect(found.draws[2]).toBeLessThanOrEqual(found.draws[1] + 1); // small things drift into view
 });

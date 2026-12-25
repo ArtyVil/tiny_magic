@@ -37,7 +37,7 @@ function device() {
 }
 let players = 0;
 const name = () => `Sync${++players}`;
-const guest = (d: ReturnType<typeof device>, more: Partial<Saved>) => saveStore({ settings: { ...DEFAULTS }, found: [], build: null, run: null, ...more }, d.storage);
+const guest = (d: ReturnType<typeof device>, more: Partial<Saved>) => saveStore({ settings: { ...DEFAULTS }, found: [], build: null, run: null, casts: {}, ...more }, d.storage);
 const savedFor = async (who: string) => (await db.ask('select s.* from saves s join accounts a on a.id = s.account where a.name = $1', [who]))[0];
 
 test('a guest’s progress moves into a new account, and shows up on a second device', async () => {
@@ -79,6 +79,50 @@ test('someone stays signed in, and a change goes to the account shortly after', 
   await a.flush();
   expect(d.sent).toEqual(['PUT /api/save']); // both at once
   expect([(await savedFor(who)).found, a.kept!.unsent]).toEqual([['hail', 'steam'], false]);
+});
+
+test('casts are counted here at once, and sent together after a while', async () => {
+  const d = device(), who = name(), a = d.open();
+  await a.signUp(who, GOOD);
+  await a.flush();
+  d.sent.length = 0;
+  for (let i = 1; i <= 5; i++) { expect(a.count('fire')).toBe(i); await vi.advanceTimersByTimeAsync(3000); }
+  expect(d.sent).toEqual([]);
+  expect(loadStore(d.storage, a.kept!.id).casts).toEqual({ fire: 5 });
+  await vi.advanceTimersByTimeAsync(6000);
+  await a.flush();
+  expect(d.sent).toEqual(['PUT /api/save']);
+  expect((await savedFor(who)).casts).toEqual({ fire: 5 });
+  a.count('wind');
+  a.save(); // anything else goes at once, and takes the casts along
+  await vi.advanceTimersByTimeAsync(1600);
+  await a.flush();
+  expect((await savedFor(who)).casts).toEqual({ fire: 5, wind: 1 });
+});
+
+test('what a guest cast is added to the account once, and the same account on two devices is not counted twice', async () => {
+  const phone = device(), who = name();
+  guest(phone, { casts: { fire: 60 } });
+  const again = phone.open();
+  await again.signUp(who, GOOD);
+  await again.flush();
+  expect((await savedFor(who)).casts).toEqual({ fire: 60 });
+  expect(loadStore(phone.storage).casts).toEqual({});
+  const laptop = device();
+  guest(laptop, { casts: { fire: 45, frost: 2 } });
+  const b = laptop.open();
+  await b.signIn(who, GOOD);
+  expect(b.saved.casts).toEqual({ fire: 105, frost: 2 });
+  await b.flush();
+  expect((await savedFor(who)).casts).toEqual({ fire: 105, frost: 2 });
+  const back = phone.open();
+  await back.start();
+  await back.flush();
+  expect(back.saved.casts).toEqual({ fire: 105, frost: 2 });
+  await back.signOut();
+  expect(back.saved.casts).toEqual({});
+  await back.signIn(who, GOOD);
+  expect(back.saved.casts).toEqual({ fire: 105, frost: 2 });
 });
 
 test('what is done without a connection is sent when it is back, and counts over the older choice', async () => {

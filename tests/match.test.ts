@@ -287,3 +287,20 @@ test.each([
   expect(m.world).toMatchObject({ duel: null, phase: 'practice', land: { place: 'training' }, golem: { dummy: true } });
   expect(() => frames(m, 30)).not.toThrow();
 });
+
+test('looking for an opponent asks the server for one, and coming back goes to the same room', async () => {
+  const match = new Match('ws://host', { name: 'Ada', find: true }, url => new FakeSocket(url)), entered = match.enter(), again = vi.fn();
+  match.onAgain = again;
+  expect(latest().url).toBe('ws://host/play?find');
+  latest().onopen!();
+  latest().hear({ t: 'you', id: 1, key: 'k', code: 'BCDF' });
+  latest().hear(state(1, () => {}, { quick: true, duel: 0 }));
+  expect(await entered).toBeNull();
+  expect([match.quick, match.duel]).toEqual([true, 0]);
+  latest().hear({ t: 'again' });
+  expect(again).toHaveBeenCalledOnce();
+  latest().onclose!();
+  vi.advanceTimersByTime(1100);
+  expect(latest().url).toBe('ws://host/play?code=BCDF');
+  match.leave();
+});

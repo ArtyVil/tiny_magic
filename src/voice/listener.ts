@@ -59,6 +59,8 @@ export class Listener {
   private stopSent = false;
   /** The words to listen for. */
   private words = VOCAB;
+  /** The ones that the recogniser has. */
+  private listening = VOCAB;
   private heard: HeardWord[] = [];
   private levels: number[] = [];
   /** Slices sent to the recogniser that it has not answered yet. */
@@ -149,6 +151,7 @@ export class Listener {
       this.dropRecognizer(); // a late answer must not leak into the next chant
     }
     this.holding = this.stopping = false;
+    if (this.listening !== this.words) this.dropRecognizer(); // they changed during the chant
     return { heard: this.heard, clarity: clarityOf(this.levels) };
   }
 
@@ -240,6 +243,7 @@ export class Listener {
     if (this.recognizer) return;
     const r = new this.model!.KaldiRecognizer(this.context!.sampleRate, JSON.stringify([...this.words, '[unk]']));
     r.setWords(true);
+    this.listening = this.words;
     const answered = () => {
       this.unanswered--;
       this.onAnswer();

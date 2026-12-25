@@ -120,7 +120,7 @@ export class AdminMenu {
     this.body.replaceChildren(
       el('dl', { class: 'stats totals', 'data-testid': 'totals' }, ...[stat('Accounts', totals.players), stat('Here this week', totals.week), stat('New this week', totals.new), stat('Blocked', totals.blocked), stat('Admins', totals.admins)].map(pair => el('div', {}, ...pair))),
       el('h3', {}, 'What admins did'),
-      log.length ? el('ul', { class: 'plain', 'data-testid': 'log' }, ...log.map((l: Parameters<typeof told>[0]) => el('li', {}, told(l)))) : el('p', {}, 'Nothing yet.'));
+      log.length ? el('ul', { class: 'plain', 'data-testid': 'log' }, ...log.map((l: Parameters<typeof told>[0]) => el('li', {}, told({ ...l, admin: l.admin === this.account.kept?.name ? 'You' : l.admin })))) : el('p', {}, 'Nothing yet.'));
   }
 
   /** The same rights as the other pages, for those who would rather type. */
@@ -157,7 +157,7 @@ export class AdminMenu {
     const { admins, characters } = got as { admins: { id: string; name: string }[]; characters: { character: string; account: string | null; tuning: Tuning }[] };
     if (!characters.length) { this.body.replaceChildren(el('p', {}, 'There are no special characters yet. Each one that is made for the game shows up here, to be given to an admin.')); return; }
     this.body.replaceChildren(el('p', {}, 'Each belongs to one admin, and nobody else can play them. Changes count from their next game.'), ...characters.map(({ character, account, tuning }) => {
-      const owner = el('select', { id: `owner-${character}` }, el('option', { value: '' }, 'Nobody'), ...admins.map(a => el('option', { value: a.id, selected: a.id === account }, a.name)));
+      const owner = el('select', { id: `owner-${character}` }, el('option', { value: '' }, 'Nobody'), ...admins.map(a => el('option', { value: a.id, selected: a.id === account }, a.id === this.account.kept?.id ? 'You' : a.name)));
       const sliders = TUNABLE.map(key => {
         const id = `${character}-${key}`, input = el('input', { type: 'range', id, min: TUNING_RANGE[0], max: TUNING_RANGE[1], step: 0.05, value: tuning[key] }), label = el('label', { for: id });
         const say = () => { label.textContent = `${TUNES[key]}, ×${input.valueAsNumber}`; };

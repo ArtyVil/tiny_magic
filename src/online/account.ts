@@ -1,9 +1,10 @@
+import { addCasts, mostCasts, type Casts } from '../casting/rapid';
 import { tune } from '../game/loadout';
 import { SPECIAL, readTuning } from '../game/specials';
-import { MIX_IDS, type CharacterId } from '../spells';
+import { MIX_IDS, type CastId, type CharacterId } from '../spells';
 import { browserStorage, dropStore, loadKept, loadStore, readSaved, saveKept, saveStore, type Kept, type Saved } from '../ui/store';
 
-const ANSWER_MS = 12_000, SEND_AFTER = 1500, RETRY_AFTER = 30_000;
+const ANSWER_MS = 12_000, SEND_AFTER = 1500, RETRY_AFTER = 30_000, COUNT_AFTER = 20_000;
 const UNREACHED = 'Accounts can’t be reached right now. You can go on playing, and try again later.';
 
 export interface Answer { ok: boolean; /** 0 when nobody answered. */ status: number; /** What went wrong, in words for the player. */ text: string; data: any }
@@ -16,10 +17,15 @@ export function join(account: unknown, here: Saved, mine: boolean): Saved {
   return {
     found: MIX_IDS.filter(m => there.found.includes(m) || here.found.includes(m)),
     run: runs.length ? Math.min(...runs) : null,
+    casts: mostCasts(there.casts, here.casts),
     build: mine ? here.build ?? there.build : there.build ?? here.build,
     settings: mine || !known.settings ? here.settings : { ...there.settings, quality: here.settings.quality, touch: here.settings.touch }, // those two belong to the device
   };
 }
+
+/** Whether two sets of progress have found, run and cast the same. */
+const same = (a: Saved, b: Saved): boolean => a.found.length === b.found.length && a.run === b.run && countOf(a.casts) === countOf(b.casts);
+const countOf = (casts: Casts): number => Object.values(casts).reduce((sum, n) => sum + n, 0);
 
 /** Who is signed in, and their progress. Everything is written to this browser first, so the game never waits for the network. */
 export class Account {
@@ -43,6 +49,8 @@ export class Account {
   private changes = 0;
   private sending: Promise<void> | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Something will be sent soon. */
+  private due = false;
 
   constructor(private readonly storage = browserStorage(), private readonly send: typeof fetch = (...a) => fetch(...a)) {
     this.kept = loadKept(storage);
@@ -68,17 +76,27 @@ export class Account {
   }
 
   /** Keeps a change, here at once and with the account shortly after. */
-  save(): void {
+  save(): void { if (this.write()) this.later(SEND_AFTER); }
+
+  /** Counts a spell that worked, and gives back how often it has. These come all the time, so they are sent together. */
+  count(spell: CastId): number {
+    const { casts } = this.saved, times = casts[spell] = (casts[spell] ?? 0) + 1;
+    if (this.write() && !this.due) this.later(COUNT_AFTER);
+    return times;
+  }
+
+  /** Keeps the progress here. Gives back whether it is to be sent as well. */
+  private write(): boolean {
     saveStore(this.saved, this.storage, this.kept?.id);
-    if (!this.kept) return;
+    if (!this.kept) return false;
     this.changes++;
     this.keep({ unsent: true });
-    this.later(SEND_AFTER);
+    return true;
   }
 
   /** Sends what the account doesn't have yet. Gives back whether it has everything now. */
   async flush(): Promise<boolean> {
-    clearTimeout(this.timer);
+    this.stop();
     if (this.sending) await this.sending;
     if (!this.kept?.unsent) return true;
     if (!this.live) { if (!this.ended) await this.refresh(); if (!this.live) { if (!this.ended) this.later(RETRY_AFTER); return false; } }
@@ -152,14 +170,14 @@ export class Account {
 
   /** The server knows who this is. Puts their progress and what is here together. */
   private enter({ save, ...me }: Told) {
-    const { storage, saved } = this, same = this.kept?.id === me.id, mine = same && this.kept!.unsent;
+    const { storage, saved } = this, known = readSaved(save), again = this.kept?.id === me.id, mine = again && this.kept!.unsent;
     let here = { ...saved };
-    if (!same) { // the guest's progress moves in, with anything left from an earlier visit
+    if (!again) { // the guest's progress moves in, with anything left from an earlier visit
       const guest = loadStore(storage), left = loadStore(storage, me.id);
-      here = join({ found: left.found, run: left.run }, guest, true);
-      saveStore({ ...guest, found: [], build: null, run: null }, storage);
+      here = { ...join({ found: left.found, run: left.run }, guest, true), casts: addCasts(mostCasts(left.casts, known.casts), guest.casts) }; // what a guest cast comes on top
+      saveStore({ ...guest, found: [], build: null, run: null, casts: {} }, storage);
     }
-    const all = join(save, here, mine), known = readSaved(save), news = !same || !save || all.found.length !== known.found.length || all.run !== known.run;
+    const all = join(save, here, mine), news = !again || !save || !same(all, known);
     this.replace(all);
     this.kept = { ...me, unsent: mine || news };
     Object.assign(this, { live: true, ended: false, on: true });
@@ -175,7 +193,7 @@ export class Account {
 
   /** Goes back to playing as a guest. */
   private forget() {
-    clearTimeout(this.timer);
+    this.stop();
     if (this.kept && !this.kept.unsent) dropStore(this.kept.id, this.storage); // what the account has needn't stay here
     this.kept = null;
     saveKept(null, this.storage);
@@ -206,13 +224,18 @@ export class Account {
   }
 
   private later(ms: number) {
-    clearTimeout(this.timer);
+    this.stop();
+    this.due = true;
     this.timer = setTimeout(() => void this.flush(), ms);
+  }
+  private stop() {
+    clearTimeout(this.timer);
+    this.due = false;
   }
 
   private parcel() {
-    const { found, run, build, settings: { quality: _, touch: __, ...settings } } = this.saved;
-    return { found, run, build, settings };
+    const { found, run, casts, build, settings: { quality: _, touch: __, ...settings } } = this.saved;
+    return { found, run, casts, build, settings };
   }
 
   private async put() {
@@ -221,8 +244,8 @@ export class Account {
     if (a.status === 401) { this.lapse(); this.onChange(); return; }
     if (a.status === 400 || a.status === 413) return; // sending the same again won't help
     if (!a.ok) { this.later(RETRY_AFTER); return; }
-    const { found, run } = join(a.data.save, this.saved, true);
-    if (found.length !== this.saved.found.length || run !== this.saved.run) { Object.assign(this.saved, { found, run }); saveStore(this.saved, this.storage, kept!.id); } // from another device
+    const { found, run, casts } = join(a.data.save, this.saved, true);
+    if (!same({ ...this.saved, found, run, casts }, this.saved)) { Object.assign(this.saved, { found, run, casts }); saveStore(this.saved, this.storage, kept!.id); } // from another device
     if (changes === this.changes) this.keep({ unsent: false });
     else this.later(SEND_AFTER);
   }

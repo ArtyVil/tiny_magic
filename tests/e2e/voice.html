@@ -5,6 +5,7 @@
   import { Listener } from '/src/voice/listener.ts';
   import { scoreChant } from '/src/casting/chant.ts';
   import { Score } from '/src/sound/score.ts';
+  import { nameWords } from '/src/casting/rapid.ts';
   import { SPELLS, signaturesOf, wordsFor } from '/src/spells.ts';
 
   // Stands in for the microphone: plays a recording, mixed with steady noise.
@@ -62,10 +63,12 @@
   listener.onState = (s, detail) => window.states.push([s, detail]);
   listener.onPartial = t => window.partials.push(t);
   /** What can be cast: every element spell, and one character's own if they are named. */
-  let among = SPELLS;
-  window.playAs = character => {
+  let among = SPELLS, rapid;
+  /** With `names`, all of them can be cast rapidly. */
+  window.playAs = (character, names = false) => {
     among = character ? [...SPELLS, ...signaturesOf(character)] : SPELLS;
-    listener.listenFor(wordsFor(among));
+    rapid = new Set(names ? among.map(s => s.id) : []);
+    listener.listenFor(wordsFor(among, names ? among.flatMap(nameWords) : []));
   };
   const wait = ms => new Promise(r => setTimeout(r, ms));
   window.hear = async file => {
@@ -80,7 +83,7 @@
     await new Promise(r => { s.onended = r; });
     const from = performance.now();
     const { heard, clarity } = await listener.stop();
-    return { ms: performance.now() - from, clarity, text: heard.map(h => h.word).join(' '), score: scoreChant(heard, clarity, among) };
+    return { ms: performance.now() - from, clarity, text: heard.map(h => h.word).join(' '), confs: heard.map(h => h.conf.toFixed(2)).join(' '), score: scoreChant(heard, clarity, among, rapid) };
   };
   window.loaded = listener.load((got, total) => { window.progress = [got, total]; });
 </script>

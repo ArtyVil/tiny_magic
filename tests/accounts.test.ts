@@ -176,10 +176,10 @@ test('a visit keeps someone signed in for another 90 days, and an old session en
 
 test('progress from two devices is put together', async () => {
   const p = await player(), build = { character: 'arlo', elements: ['fire', 'wind', 'storm'] };
-  await p.ask('PUT', '/save', { found: ['steam', 'hail'], run: 20.5, build, settings: { volume: 0.4 } });
-  expect((await p.ask('PUT', '/save', { found: ['geyser'], run: 31 })).save).toEqual({ found: ['geyser', 'hail', 'steam'], run: 20.5, build, settings: { volume: 0.4 } });
+  await p.ask('PUT', '/save', { found: ['steam', 'hail'], run: 20.5, build, settings: { volume: 0.4 }, casts: { fire: 40, wind: 7 } });
+  expect((await p.ask('PUT', '/save', { found: ['geyser'], run: 31, casts: { fire: 12, frost: 3, nonsense: 9, stone: -1 } })).save).toEqual({ found: ['geyser', 'hail', 'steam'], run: 20.5, casts: { fire: 40, wind: 7, frost: 3 }, build, settings: { volume: 0.4 } });
   await p.ask('PUT', '/save', { found: [], run: 14.2, settings: { volume: 1 } });
-  expect((await p.ask('GET', '/me')).account.save).toEqual({ found: ['geyser', 'hail', 'steam'], run: 14.2, build, settings: { volume: 1 } });
+  expect((await p.ask('GET', '/me')).account.save).toEqual({ found: ['geyser', 'hail', 'steam'], run: 14.2, casts: { fire: 40, wind: 7, frost: 3 }, build, settings: { volume: 1 } });
   for (const bad of [{}, { found: 'steam' }, { found: ['<script>'] }, { found: [1] }, { found: Array(101).fill('a') }]) expect((await p.ask('PUT', '/save', bad)).status).toBe(400);
   expect((await p.ask('PUT', '/save', { found: ['x'.repeat(24)], more: 'y'.repeat(10_000) })).status).toBe(413);
 });
@@ -235,17 +235,18 @@ test('an admin finds, blocks, signs out, resets, appoints and deletes players', 
   expect((await a.ask('GET', '/admin/about')).log.slice(0, 2)).toMatchObject([{ admin: a.name, what: 'delete', whom: 'Marigold' }, { what: 'appoint', whom: q.name }]);
 });
 
-test('an admin can’t touch other admins, and can’t tell the super admin from them', async () => {
-  const a = await admin(), b = await admin(), s = await superAdmin();
-  const seen: string[] = [];
-  for (const other of [b, s]) {
-    const answers = [];
-    for (const what of ['block', 'unblock', 'sign out', 'reset code', 'delete', 'appoint', 'dismiss']) { const { status, text } = await a.ask('POST', '/admin/players', { id: other.id, what }); answers.push([status, text]); }
-    expect(answers.every(([status, text]) => status === 403 && text === 'Admins can’t change other admins.')).toBe(true);
-    const { id, name, created, seen: at, ...rest } = (await a.ask('GET', `/admin/players?find=${other.name}`)).players.find((p: any) => p.id === other.id);
-    seen.push(JSON.stringify([answers, rest]));
+test('an admin can’t touch other admins, and finds no trace of the super admin', async () => {
+  const a = await admin(), b = await admin(), s = await superAdmin(), gone = '00000000-0000-4000-8000-000000000000';
+  for (const what of ['block', 'unblock', 'sign out', 'reset code', 'delete', 'appoint', 'dismiss']) {
+    const act = (id: string) => a.ask('POST', '/admin/players', { id, what }), [other, hidden, nobody] = [await act(b.id), await act(s.id), await act(gone)];
+    expect(other).toMatchObject({ status: 403, text: 'Admins can’t change other admins.' });
+    expect([hidden.status, hidden.text]).toEqual([nobody.status, nobody.text]); // as if there were no such account
   }
-  expect(seen[0]).toBe(seen[1]);
+  for (const by of [a, s]) for (const query of [`find=${s.name}`, `name=${s.name}`, `admins&find=${s.name}`]) expect((await by.ask('GET', `/admin/players?${query}`)).players).toEqual([]);
+  expect((await a.ask('GET', `/admin/players?everyone&name=${s.name}`)).players).toEqual([]);
+  expect((await s.ask('GET', `/admin/players?everyone&name=${s.name}`)).players).toMatchObject([{ name: s.name, you: true }]); // their own terminal
+  const { players, admins } = (await a.ask('GET', '/admin/about')).totals, [real] = await db.ask(`select count(*)::int as players, count(*) filter (where role <> 'player')::int as admins from accounts`);
+  expect([players, admins]).toEqual([real.players - 1, real.admins - 1]);
   expect((await a.ask('GET', '/admin/characters')).text).toBe((await a.ask('GET', '/admin/nothing')).text);
   expect((await a.ask('GET', '/me')).account.can).toEqual(RIGHT_IDS);
 
@@ -256,7 +257,9 @@ test('an admin can’t touch other admins, and can’t tell the super admin from
   const theirs = await a.ask('GET', '/admin/about'), own = await s.ask('GET', '/admin/about');
   expect(JSON.stringify([theirs, await a.ask('GET', '/admin/players')])).not.toMatch(/super|dismiss/);
   expect(own.log.map((l: any) => l.what)).toContain('dismiss');
-  expect(theirs.log[0]).toMatchObject({ admin: s.name, what: 'post notice' });
+  await db.ask(`insert into log (admin, what, whom) values ($1, 'appoint', 'Someone')`, [s.name]); // written before such lines were hidden
+  expect(JSON.stringify([theirs, await a.ask('GET', '/admin/about')])).not.toContain(s.name);
+  expect(own.log[0]).toMatchObject({ admin: s.name, what: 'post notice' });
 });
 
 test('the super admin decides what each admin may do, and the server holds them to it at once', async () => {

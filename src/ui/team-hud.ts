@@ -6,7 +6,7 @@ import { ROBES } from '../view/models';
 import { el } from './dom';
 
 export interface Team {
-  code: string; ready: number[]; starting: number | null; lost: boolean;
+  code: string; /** The opponent was found by the server. */ quick: boolean; ready: number[]; starting: number | null; lost: boolean;
   project(x: number, y: number, z: number): { x: number; y: number; seen: boolean };
 }
 
@@ -15,10 +15,10 @@ const NAME_HEIGHT = 2.35, EDGE = 60;
 const set = (node: HTMLElement, text: string) => { if (node.textContent !== text) node.textContent = text; };
 
 /** What the lobby is waiting for, in words. */
-export function waitingFor(players: Player[], me: number, { ready, starting }: Pick<Team, 'ready' | 'starting'>): string {
+export function waitingFor(players: Player[], me: number, { ready, starting, quick }: Pick<Team, 'ready' | 'starting' | 'quick'>): string {
   const here = players.filter(p => !p.away), slow = here.filter(p => p.id !== me && !ready.includes(p.id)).map(p => p.name);
   if (starting !== null) return `The fight starts in ${Math.max(1, Math.ceil(starting))}`;
-  if (here.length < 2) return 'Waiting for a friend to join';
+  if (here.length < 2) return quick ? 'Looking for an opponent' : 'Waiting for a friend to join';
   if (!ready.includes(me)) return 'Press Enter when you are ready';
   return `Waiting for ${slow.join(' and ')}`;
 }
@@ -39,7 +39,7 @@ export class TeamHud {
   update(w: World, team: Team): void {
     const practising = w.phase === 'practice';
     this.lobby.hidden = !practising && !team.lost;
-    set(this.lobby, team.lost ? 'Connection lost. Trying to get back…' : `Game ${team.code}. ${waitingFor(w.players, w.me, team)}`);
+    set(this.lobby, team.lost ? 'Connection lost. Trying to get back…' : `${team.quick ? 'PvP' : `Game ${team.code}`}. ${waitingFor(w.players, w.me, team)}`);
     for (const p of w.players) if (p.id !== w.me) this.friend(w, p, team, practising);
     for (const [id, { root, tag }] of this.rows) if (!w.players.some(p => p.id === id)) { root.remove(); tag.remove(); this.rows.delete(id); }
     this.showHelp(w);

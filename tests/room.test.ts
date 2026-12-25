@@ -562,3 +562,67 @@ test('someone who leaves while their pass is checked is not let in', () => locke
   await settled();
   expect(room.empty).toBe(true);
 }));
+
+// --- Two who were found for each other ---
+
+const quick = () => new Room('BCDF', () => 0.5, undefined, true);
+
+test('a found opponent: it is a duel of two, whatever anyone asks for', () => {
+  const room = quick(), a = connect(room);
+  pass(room, 0.05, a);
+  expect(a.state).toMatchObject({ quick: true, duel: 0 });
+  const b = connect(room, { name: 'Grace' }), c = connect(room, { name: 'Eve' });
+  expect(c.last('no')).toEqual({ t: 'no', why: 'full' });
+  a.say({ t: 'boss', boss: 'dragon' });
+  a.say({ t: 'duel', format: 2 });
+  for (const f of [a, b]) f.say({ t: 'ready', on: true });
+  pass(room, 3.1, a, b);
+  expect(a.state).toMatchObject({ boss: 'golem', duel: 0, w: { phase: 'fight', duel: { winner: null } } });
+});
+
+test('a room looks for an opponent only while exactly one wizard waits in it', () => {
+  const room = quick();
+  expect(room.wants).toBe(false);
+  const a = connect(room);
+  expect(room.wants).toBe(true);
+  room.again();
+  expect(a.last('again')).toEqual({ t: 'again' });
+  const coming = connect(room, null); // connected, but hasn’t said who they are
+  expect(room.wants).toBe(false);
+  coming.say({ t: 'hello', name: 'Grace' });
+  expect(room.wants).toBe(false);
+  coming.say({ t: 'leave' });
+  expect(room.wants).toBe(true);
+  a.drop();
+  expect(room.wants).toBe(false);
+  const friends = new Room('GHJK');
+  connect(friends);
+  expect(friends.wants).toBe(false);
+});
+
+test('when the opponent leaves in the middle, the duel is won, and the room looks for another', () => {
+  const room = quick(), a = connect(room), b = connect(room);
+  for (const f of [a, b]) f.say({ t: 'ready', on: true });
+  pass(room, 3.1, a, b);
+  b.say({ t: 'leave' });
+  pass(room, 0.1, a);
+  expect(a.last('over')).toMatchObject({ phase: 'won' });
+  expect(room.wants).toBe(false);
+  pass(room, 4.1, a);
+  expect(a.state.w.phase).toBe('practice');
+  expect(room.wants).toBe(true);
+});
+
+test('whoever keeps a found opponent waiting too long makes room for another', () => {
+  const room = quick(), a = connect(room), b = connect(room);
+  a.say({ t: 'ready', on: true });
+  pass(room, 40, a, b);
+  expect(b.line.closed).toBe(false);
+  b.say({ t: 'ready', on: true });
+  b.say({ t: 'ready', on: false });
+  pass(room, 4, a, b);
+  expect(b.line.closed).toBe(false);
+  pass(room, 42, a, b);
+  expect(b.last('no')).toEqual({ t: 'no', why: 'slow' });
+  expect([a.line.closed, b.line.closed, room.wants]).toEqual([false, true, true]);
+});

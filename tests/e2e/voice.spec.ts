@@ -45,6 +45,23 @@ for (const [name, level] of [['quiet', 0], ['moderate noise', 0.05]] as const) f
     expect((await hear(`${voice}-chat`)).score.kind).toBe('retry');
   });
 
+// Every name is listened for here, of all characters' spells that were recorded. In the game it is only those cast a hundred times.
+const NAMES = { fire: null, wind: null, orb: null, nature: null, water: null, bubble: null, runestorm: 'arlo', parry: 'arlo', lighthouse: 'wick', heartwood: 'linden' };
+for (const voice of ['0', '1']) test(`speaker ${voice}: the names of spells are enough for a rapid cast, and never cast another`, async () => {
+  for (const level of [0, 0.05]) {
+    await noise(level);
+    let retries = 0;
+    for (const [id, character] of Object.entries(NAMES)) {
+      await page.evaluate(c => (window as W).playAs(c, true), character);
+      const { score, text } = await hear(`${voice}-name-${id}`);
+      if (score.kind === 'retry') retries++; else expect(score, `${id} heard "${text}"`).toMatchObject({ spell: id, rapid: true, great: false });
+    }
+    expect(retries, `noise ${level}`).toBeLessThanOrEqual(2);
+  }
+  await noise(0);
+  await page.evaluate(() => (window as W).playAs(null));
+});
+
 test('music at its very loudest, heard by the microphone while it steps back for a chant, changes no spell', async () => {
   const places = ['dragon', 'duel', 'kraken', 'roc', 'golem', 'titan', 'tree', 'training'];
   for (const [i, { file, spell, great }] of FULL.filter(f => f.file.startsWith(String(FULL.indexOf(f) % 2))).entries()) {

@@ -39,7 +39,7 @@ Nothing here can defeat you: health comes back at 3 a second.
 
 ### Duels
 
-Choose **Duel a shadow** on the title, pause or result screen to fight a wizard that the game plays. You choose whose shadow it is and how well it plays: Gentle, Fair or Fierce. With friends, choose **Each other** in the lobby. Two or three fight everyone for themselves. Four can also make pairs.
+Choose **Duel a shadow** on the title, pause or result screen to fight a wizard that the game plays. You choose whose shadow it is and how well it plays: Gentle, Fair or Fierce. **PvP** on the title screen finds another player for you, or invites a friend. With friends, choose **Each other** in the lobby. Two or three fight everyone for themselves. Four can also make pairs.
 
 - **Standing stones** stop spells and weapons. There are four, or three when three wizards fight, so everyone starts with the same cover.
 - **The star in the middle** makes you recharge 40% faster while only your side stands on it.
@@ -131,7 +131,7 @@ The elements win between 43 and 56%, and who stands on which side makes no diffe
 
 - **Duels are balanced by shadows, not people.** Between two fierce shadows Sable wins too often and Wick too seldom. `DUEL_WEAPON` and `SOFTER` in `duel.ts` are the numbers to change once people have played.
 - **Nobody can choose a place by hand.** The boss or the kind of play decides it.
-- **Friends only.** There is no list of open duels and no matching with strangers.
+- **Finding an opponent is first come, first served.** Nobody is matched by skill, and there is no ranking. `src/online/finder.ts` knows who waits. A room where someone waits says so every 10 seconds, so nothing has to be stored, and two who wait in different rooms are brought together.
 - **The match server has to be updated together with the game.** With an older one the game still works, but **Each other** does nothing, and what a place does in play doesn't happen online.
 - **The frame times come from one computer.** Phones were checked for layout, not for speed. A slow one lowers the quality by itself, as before.
 - **The dragon's tail** can sweep through scenery at the edge when it charges.

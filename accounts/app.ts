@@ -1,3 +1,4 @@
+import { readCasts } from '../src/casting/rapid.js';
 import { SPECIAL, readTuning } from '../src/game/specials.js';
 import { RIGHT_IDS, type Right } from '../src/online/rights.js';
 import type { Query, Row } from './db.js';
@@ -93,7 +94,7 @@ export function createApp({ query, secret, cost = COST }: Options): (request: Re
   /** What a player gets to know about their own account. Nothing here says that there is more than one kind of admin. */
   async function about({ id, name, role, rights }: Pick<Me, 'id' | 'name' | 'role' | 'rights'>) {
     const [save, specials] = await Promise.all([
-      one('select found, run, build, settings from saves where account = $1', [id]),
+      one('select found, run, casts, build, settings from saves where account = $1', [id]),
       role === 'player' ? [] : query('select character, tuning from specials where account = $1', [id]),
     ]);
     return { id, name, admin: role !== 'player', can: [...rightsOf({ role, rights }), ...(role === 'super' ? ['admins', 'characters'] : [])], specials: specials.map(s => ({ character: s.character, tuning: readTuning(s.tuning) })), save: save ?? null };
@@ -124,11 +125,11 @@ export function createApp({ query, secret, cost = COST }: Options): (request: Re
       `${by(action.right)}, done as (${action.sql}),
        gone as (delete from sessions where $3 in ('block', 'sign out') and account in (select id from done)),
        freed as (update specials set account = null where $3 = 'dismiss' and account in (select id from done)),
-       noted as (insert into log (admin, what, whom, hidden) select me.name, $3, done.name, ${action.hidden ?? `done.role <> 'player'`} from done, me)
+       noted as (insert into log (admin, what, whom, hidden) select me.name, $3, done.name, me.role = 'super' or ${action.hidden ?? `done.role <> 'player'`} from done, me)
        select name from done`, code ? [whom, me.id, what, hash(code)] : [whom, me.id, what]);
     if (done) return { name: done.name, code };
     const now = await one('select role, blocked from accounts where id = $1', [whom]);
-    if (!now) throw new No(404, 'That player no longer exists.');
+    if (!now || now.role === 'super') throw new No(404, 'That player no longer exists.');
     if (now.role !== 'player' && me.role !== 'super') throw new No(403, ADMINS_ONLY);
     throw new No(409, now.blocked ? 'Unblock them first.' : 'That is how it is already.');
   }
@@ -181,14 +182,15 @@ export function createApp({ query, secret, cost = COST }: Options): (request: Re
     }],
 
     'PUT /save': ['player', async c => {
-      const { found, run, build, settings } = c.body;
+      const { found, run, casts, build, settings } = c.body;
       if (!Array.isArray(found) || found.length > 100 || !found.every(f => typeof f === 'string' && /^[a-z-]{1,24}$/.test(f))) throw new No(400, 'That progress can’t be read.');
       const plain = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) && JSON.stringify(v).length < 2000 ? JSON.stringify(v) : null);
       return { save: await one(
-        `insert into saves values ($1, $2::text[], $3, $4::jsonb, $5::jsonb)
+        `insert into saves (account, found, run, build, settings, casts) values ($1, $2::text[], $3, $4::jsonb, $5::jsonb, $6::jsonb)
          on conflict (account) do update set found = array(select distinct unnest(saves.found || excluded.found) order by 1), run = least(saves.run, excluded.run),
-           build = coalesce(excluded.build, saves.build), settings = coalesce(excluded.settings, saves.settings), saved = now()
-         returning found, run, build, settings`, [c.me.id, found, typeof run === 'number' && run > 0 && run < 600 ? run : null, plain(build), plain(settings)]) };
+           build = coalesce(excluded.build, saves.build), settings = coalesce(excluded.settings, saves.settings), saved = now(),
+           casts = (select coalesce(jsonb_object_agg(k, greatest((saves.casts->>k)::int, (excluded.casts->>k)::int)), '{}') from jsonb_object_keys(saves.casts || excluded.casts) k)
+         returning found, run, casts, build, settings`, [c.me.id, found, typeof run === 'number' && run > 0 && run < 600 ? run : null, plain(build), plain(settings), JSON.stringify(readCasts(casts))]) };
     }],
     'POST /password': ['player', async c => {
       const password = newPassword(c.body.password, c.me.name);
@@ -229,7 +231,9 @@ export function createApp({ query, secret, cost = COST }: Options): (request: Re
     'GET /admin/players': ['admin', async c => {
       const find = (c.url.searchParams.get('find') ?? '').toLowerCase().slice(0, 14).replace(/[\\%_]/g, '\\$&'), after = (c.url.searchParams.get('after') ?? '').toLowerCase().slice(0, 14);
       const name = c.url.searchParams.get('name')?.toLowerCase().slice(0, 14) ?? null, admins = c.url.searchParams.has('admins');
-      const rows = await query(`select id, name, role, rights, blocked, created, seen from accounts where name_key like $1 and name_key > $2 and ($3::text is null or name_key = $3) and (not $4 or role <> 'player') order by name_key limit ${PAGE + 1}`, [`%${find}%`, after, name, admins]);
+      // The super admin is in no list, except in their own terminal, which asks for everyone.
+      const everyone = c.me.role === 'super' && c.url.searchParams.has('everyone');
+      const rows = await query(`select id, name, role, rights, blocked, created, seen from accounts where name_key like $1 and name_key > $2 and ($3::text is null or name_key = $3) and (not $4 or role <> 'player') and ($5 or role <> 'super') order by name_key limit ${PAGE + 1}`, [`%${find}%`, after, name, admins, everyone]);
       return { players: rows.slice(0, PAGE).map(({ role, rights, ...p }) => ({ ...p, admin: role !== 'player', you: p.id === c.me.id, ...(c.me.role === 'super' && { rights: rightsOf({ role, rights }) }) })), more: rows.length > PAGE };
     }],
     'POST /admin/players': ['admin', async c => change(c.me, id(c.body.id), text(c.body.what, 'action'))],
@@ -239,14 +243,14 @@ export function createApp({ query, secret, cost = COST }: Options): (request: Re
       if (now.length > LONGEST_NOTICE) throw new No(400, `A notice can have ${LONGEST_NOTICE} characters at most.`);
       await query(
         `with old as (delete from notice where $1 = ''), put as (insert into notice (text) select $1 where $1 <> '' on conflict (one) do update set text = excluded.text, changed = now())
-         insert into log (admin, what) values ($2, $3)`, [now, c.me.name, now ? 'post notice' : 'take down notice']);
+         insert into log (admin, what, hidden) values ($2, $3, $4)`, [now, c.me.name, now ? 'post notice' : 'take down notice', c.me.role === 'super']);
       return { text: now };
     }],
     'GET /admin/about': ['admin', async c => {
       need(c, 'notice', 'log');
       const sees = c.me.rights.includes('log'), [totals, log, notice] = await Promise.all([
-        sees && one(`select count(*)::int as players, count(*) filter (where seen > now() - interval '7 days')::int as week, count(*) filter (where created > now() - interval '7 days')::int as new, count(*) filter (where blocked)::int as blocked, count(*) filter (where role <> 'player')::int as admins from accounts`),
-        sees && query(`select at, admin, what, whom from log where not hidden or $1 order by id desc limit ${LOG_LINES}`, [c.me.role === 'super']),
+        sees && one(`select count(*)::int as players, count(*) filter (where seen > now() - interval '7 days')::int as week, count(*) filter (where created > now() - interval '7 days')::int as new, count(*) filter (where blocked)::int as blocked, count(*) filter (where role <> 'player')::int as admins from accounts where role <> 'super'`),
+        sees && query(`select at, admin, what, whom from log where $1 or not hidden and not exists (select from accounts where role = 'super' and name_key in (lower(log.admin), lower(log.whom))) order by id desc limit ${LOG_LINES}`, [c.me.role === 'super']),
         one('select text from notice'),
       ]);
       return { ...(sees && { totals, log }), notice: notice?.text ?? '' };

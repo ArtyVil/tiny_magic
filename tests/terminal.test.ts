@@ -67,9 +67,10 @@ test('an ordinary admin never hears of what only the super admin can type', asyn
     expect(help).not.toMatch(new RegExp(`^${word}`, 'm'));
   }
   expect([help, await ann.type('admins'), await ann.type('show Boss'), await ann.type('rights Boss'), await ann.type('log')].join()).not.toMatch(/super|Rights:|changed what/);
-  for (const line of ['block Boss', 'reset Boss', 'appoint Boss']) expect(await ann.type(line)).toBe('Admins can’t change other admins.');
-  await ann.type('delete Boss');
-  expect(await ann.type('Boss')).toBe('Admins can’t change other admins.');
+  for (const line of ['show Boss', 'block Boss', 'reset Boss', 'appoint Boss', 'delete Boss']) expect(await ann.type(line)).toMatch(/^Nobody is called Boss\./);
+  expect([await ann.type('players'), await ann.type('admins'), await ann.type('log 100')].join()).not.toContain('Boss');
+  await person('Amy', 'admin');
+  expect(await ann.type('block Amy')).toBe('Admins can’t change other admins.');
   expect((await row('Boss')).role).toBe('super');
 });
 

@@ -70,7 +70,7 @@ This is the only way to become the super admin, and it works once. After that th
 | Post a notice, see totals and the log | | what they are allowed | ✓ |
 | Give special characters to admins and change their powers | | | ✓ |
 
-The server checks this for every request, whatever the page shows. The game never tells anyone but the super admin that the role exists, and other admins see that account as one of theirs. The code and this page are public on GitHub, though, so anyone who reads them can learn that there is such a role. They can't learn who has it.
+The server checks this for every request, whatever the page shows. The game never tells anyone but the super admin that the role exists. That account is in no list, count or log that others can see, and to other admins there is nobody by that name. Only the super admin's own terminal lists it. **Play with friends** doesn't fill in its name either. The code and this page are public on GitHub, though, so anyone who reads them can learn that there is such a role. They can't learn who has it.
 
 **A player forgot their password and lost their code:** open **Admin page**, find them, and choose **Make a reset code**. It works once, for a day. Make sure first that you are talking to the right person.
 
@@ -124,7 +124,7 @@ With friends, the match server asks the game's site whether the character really
 
 ## What is saved
 
-The changed spells you found, your character and elements, your best lantern run, and your settings. Graphics quality and touch controls stay on each device. The game writes to the browser first and sends it a moment later, so it never waits. The first time you sign in, what you did as a guest moves into the account: found spells are added together and the faster run wins.
+The changed spells you found, how often each spell has worked (for the rapid cast), your character and elements, your best lantern run, and your settings. Graphics quality and touch controls stay on each device. The game writes to the browser first and sends it a moment later, so it never waits. The first time you sign in, what you did as a guest moves into the account: found spells and casts are added together and the faster run wins.
 
 ## Full screen
 
@@ -140,7 +140,7 @@ The changed spells you found, your character and elements, your best lantern run
 |---|---|
 | `api/index.ts` | The one function on Vercel, which answers everything under `/api` |
 | `accounts/app.ts` | Every address, and who may use it |
-| `accounts/migrations/` | The tables. To change them, add a file with the next number, such as `003_….sql`, never edit an old one, and run `npm run accounts:migrate` before you publish |
+| `accounts/migrations/` | The tables. To change them, add a file with the next number, such as `004_….sql`, never edit an old one, and run `npm run accounts:migrate` before you publish |
 | `src/online/account.ts` | Signing in and saving, on the game's side |
 | `src/ui/account-menu.ts`, `src/ui/admin-menu.ts` | The pages |
 | `src/ui/terminal.ts` | What can be typed in the terminal |

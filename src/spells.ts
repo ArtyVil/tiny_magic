@@ -131,6 +131,6 @@ export const elementsOf = (kind: SpellKind): ElementId[] => MADE_OF.get(kind) ??
 
 export const nameOf = (kind: SpellKind): string => MIX_NAMES[kind as MixId] ?? castOf(kind as CastId).name;
 
-/** The words to listen for, given the spells a wizard has. */
-export const wordsFor = (spells: readonly Castable[]): string[] => [...new Set([...spells.flatMap(s => s.chant), 'great'])];
+/** The words to listen for, given the spells a wizard has, and `more`. */
+export const wordsFor = (spells: readonly Castable[], more: readonly string[] = []): string[] => [...new Set([...spells.flatMap(s => s.chant), 'great', ...more])];
 export const VOCAB: string[] = wordsFor(SPELLS);

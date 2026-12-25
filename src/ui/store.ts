@@ -1,10 +1,11 @@
+import { readCasts, type Casts } from '../casting/rapid';
 import { readBuild, type Build } from '../game/loadout';
 import type { Tuning } from '../game/specials';
 import { MIX_IDS, type MixId } from '../spells';
 
 export interface Settings { volume: number; /** The music, and the sounds of the place itself. */ music: number; around: number; mouse: number; shake: number; flashes: boolean; quality: 'auto' | 0 | 1 | 2 | 3; largeText: boolean; /** Touch controls: on a phone by default. */ touch: 'auto' | 'on' | 'off' }
-/** `found` is the mixed spells this player has made, `build` the character and elements they chose last, and `run` their best lantern run in seconds. */
-export interface Saved { settings: Settings; found: MixId[]; build: Build | null; run: number | null }
+/** `found` is the mixed spells this player has made, `build` the character and elements they chose last, `run` their best lantern run in seconds, and `casts` how often each spell has worked. */
+export interface Saved { settings: Settings; found: MixId[]; build: Build | null; run: number | null; casts: Casts }
 
 const KEY = 'tiny-magic', NAME_KEY = 'tiny-magic-name', PLACE_KEY = 'tiny-magic-place', ACCOUNT_KEY = 'tiny-magic-account';
 export const DEFAULTS: Settings = { volume: 0.6, music: 0.6, around: 0.6, mouse: 1, shake: 1, flashes: true, quality: 'auto', largeText: false, touch: 'auto' };
@@ -26,7 +27,7 @@ export function loadStore(storage = browserStorage(), account?: string): Saved {
 
 /** Reads what was saved here or with an account. Anything missing or damaged falls back to its default. */
 export function readSaved(v: unknown): Saved {
-  const data = v as { settings?: Partial<Record<keyof Settings, unknown>>; found?: unknown; build?: unknown; run?: unknown } | null;
+  const data = v as { settings?: Partial<Record<keyof Settings, unknown>>; found?: unknown; build?: unknown; run?: unknown; casts?: unknown } | null;
   const s = data?.settings ?? {}, d = DEFAULTS;
   const number = (v: unknown, low: number, high: number, normal: number) =>
     (typeof v === 'number' && Number.isFinite(v) ? Math.min(high, Math.max(low, v)) : normal);
@@ -42,6 +43,7 @@ export function readSaved(v: unknown): Saved {
     found: MIX_IDS.filter(m => found.includes(m)),
     build: readBuild(data?.build),
     run: typeof data?.run === 'number' && data.run > 0 && data.run < 600 ? data.run : null,
+    casts: readCasts(data?.casts),
   };
 }
 

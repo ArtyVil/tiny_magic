@@ -109,13 +109,13 @@ export class Terminal {
 
   private async find(name?: string): Promise<Found> {
     if (!name) throw new Stop('Say whose name.');
-    const [found] = (await this.ask('GET', `/admin/players?name=${encodeURIComponent(name)}`)).players;
+    const [found] = (await this.ask('GET', `/admin/players?everyone&name=${encodeURIComponent(name)}`)).players;
     if (!found) throw new Stop(`Nobody is called ${name}. To search, type players and part of the name.`);
     return found;
   }
 
   private async list(query: string): Promise<string[]> {
-    const { players, more } = await this.ask('GET', `/admin/players?${query}`) as { players: Found[]; more: boolean };
+    const { players, more } = await this.ask('GET', `/admin/players?everyone&${query}`) as { players: Found[]; more: boolean };
     if (!players.length) return ['Nobody by that name.'];
     return [...players.map(p => `${p.name}${p.you ? ' (you)' : ''}: ${p.admin ? 'admin' : 'player'}${p.blocked ? ', blocked' : ''}, last on ${DATE.format(new Date(p.seen))}${p.admin && p.rights ? `. Rights: ${listed(p.rights)}` : ''}`), ...(more ? ['There are more. Type part of a name after players.'] : [])];
   }

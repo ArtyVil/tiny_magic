@@ -1,3 +1,4 @@
+import { RAPID_AT } from '../casting/rapid';
 import type { Player, World } from '../game/world';
 import { CODE_LENGTH, NAME_LENGTH, readCode } from '../online/messages';
 import { BOSSES } from '../game/bosses';
@@ -70,13 +71,16 @@ export interface Actions {
   status(): { boss: BossId; practice: boolean; /** The other wizard's name in a duel. */ rival: string | null; bossHp: number; bossMax: number; hp: number; maxHp: number; seconds: number };
   allowMicrophone(): Promise<boolean>;
   change(settings: Settings): void;
-  /** Joins friends, or starts a new game without a code. Gives back what went wrong, or null. */
-  join(name: string, code: string | null): Promise<string | null>;
+  /** Joins friends, or starts a new game without a code: to `find` an opponent, or a `duel` with a friend. Gives back what went wrong, or null. */
+  join(name: string, code: string | null, how?: Pvp): Promise<string | null>;
+  /** Leaves this opponent for another. */
+  another(): void;
   ready(): void;
   leave(): void;
 }
+export type Pvp = 'find' | 'duel';
 /** The game with friends, as the lobby shows it. */
-export interface Lobby { code: string; link: string; players: Player[]; me: number; ready: number[]; starting: number | null; boss: BossId; duel: number | null }
+export interface Lobby { code: string; quick: boolean; link: string; players: Player[]; me: number; ready: number[]; starting: number | null; boss: BossId; duel: number | null }
 /** Which wizard a shadow is, or anyone, and how well it plays. */
 export interface ShadowChoice { skill: ShadowSkill; character: CharacterId | null }
 type Name = 'title' | 'shadow' | 'friends' | 'lobby' | 'menu' | 'pause' | 'microphone' | 'result' | 'book' | 'settings' | 'credits' | 'bosses' | 'character' | 'account' | 'admin';
@@ -186,45 +190,51 @@ export class Screens {
       el('h1', {}, 'Tiny ', el('br'), 'Magic'),
       el('p', {}, 'Speak a chant or draw a rune. The better you cast it, the likelier it is to work.'),
       this.notice,
-      el('div', { class: 'row' }, button('Start practice', () => this.ready('Practise as', practise), true), button('Skip to the fight', () => this.ready('Fight as', fight)), this.online && button('Play with friends', () => this.friends())),
+      el('div', { class: 'row' }, button('Start practice', () => this.ready('Practise as', practise), true), button('Skip to the fight', () => this.ready('Fight as', fight)), this.online && button('Play with friends', () => this.friends()), this.online && button('PvP', () => this.friends('', '', true))),
       this.playing('Choose', () => this.title()),
       el('div', { class: 'row' }, button('Choose a boss', () => this.bossMenu()), button('Duel a shadow', () => this.shadowMenu()), button('Spellbook', () => this.book()), button('Settings', () => this.settings()), button('Credits', () => this.credits())),
     ), el('div', { class: 'row corner' }, this.full, this.who));
     this.show('title', screen);
   }
 
-  /** Starts a game with friends or joins one. `code` comes from a link, and `problem` says why the last try ended. */
-  friends(code = '', problem = ''): void {
-    const name = el('input', { type: 'text', id: 'name', maxlength: NAME_LENGTH, autocomplete: 'off', spellcheck: 'false', value: loadName() || (this.account.kept?.name ?? '') });
+  /** Starts a game with friends or joins one. `code` comes from a link, and `problem` says why the last try ended. With `pvp`, it is about fighting each other, and an opponent can be found. */
+  friends(code = '', problem = '', pvp = false): void {
+    const { kept } = this.account, own = kept?.name ?? '', secret = !!kept?.can.includes('admins'); // that one name is for nobody else to see
+    const known = [loadName(), own].find(n => n && !(secret && n.toLowerCase() === own.toLowerCase())) ?? '';
+    const name = el('input', { type: 'text', id: 'name', maxlength: NAME_LENGTH, autocomplete: 'off', spellcheck: 'false', value: known });
     const typed = el('input', { type: 'text', id: 'code', class: 'code', maxlength: CODE_LENGTH + 2, autocomplete: 'off', spellcheck: 'false', value: code });
     const status = el('p', { role: 'status' }, problem);
     let busy = false;
-    const go = async (joining: boolean) => {
+    const go = async (joining: boolean, how?: Pvp) => {
       if (busy) return;
       const read = joining ? readCode(typed.value) : null;
       if (joining && !read) { status.textContent = `A code is ${CODE_LENGTH} letters, with no vowels.`; typed.focus(); return; }
-      if (!this.saved.build && !this.plain) return this.character(joining ? 'Join as' : 'Play as', () => { this.show('friends', screen); void enter(read); });
-      await enter(read);
+      if (!this.saved.build && !this.plain) return this.character(joining ? 'Join as' : 'Play as', () => { this.show('friends', screen); void enter(read, how); });
+      await enter(read, how);
     };
-    const enter = async (read: string | null) => {
+    const enter = async (read: string | null, how?: Pvp) => {
       const joining = read !== null;
       busy = true;
-      status.textContent = joining ? 'Joining…' : 'Starting a game…';
-      const trouble = await this.act.join(name.value, read);
+      status.textContent = joining ? 'Joining…' : how === 'find' ? 'Looking for an opponent…' : 'Starting a game…';
+      const trouble = await this.act.join(name.value, read, how);
       busy = false;
       if (trouble) status.textContent = trouble;
     };
     const row = (label: string, input: HTMLElement) => el('div', { class: 'setting' }, el('label', { for: input.id }, label), input);
     const form = el('form', { onsubmit: e => { e.preventDefault(); void go(typed.value.trim() !== ''); } },
       row('Your name', name), row('A friend’s code', typed), status,
-      el('div', { class: 'row' }, el('button', { type: 'submit', class: code ? 'main' : '' }, 'Join'), button('Start a new game', () => void go(false), !code), button('Back', () => this.title())));
-    const screen = this.panel('Play with friends', el('p', {}, 'Two to four wizards fight a boss together, or each other. Start a game and send the code, or join with a friend’s.'), form);
+      pvp ? el('div', { class: 'row' }, button('Find an opponent', () => void go(false, 'find'), true), button('Invite a friend', () => void go(false, 'duel')), el('button', { type: 'submit' }, 'Join'), button('Back', () => this.title()))
+        : el('div', { class: 'row' }, el('button', { type: 'submit', class: code ? 'main' : '' }, 'Join'), button('Start a new game', () => void go(false), !code), button('Back', () => this.title())));
+    const about = pvp ? 'Fight another player, one against one. Find anyone who is looking for an opponent too, or invite a friend. Whoever you meet sees your name.'
+      : 'Two to four wizards fight a boss together, or each other. Start a game and send the code, or join with a friend’s.';
+    const screen = this.panel(pvp ? 'PvP' : 'Play with friends', el('p', {}, about), form);
     this.show('friends', screen);
     if (!name.value) name.focus();
   }
 
   private readonly members = el('ul', { class: 'members', 'data-testid': 'members' });
   private readonly waiting = el('p', { role: 'status' });
+  private readonly another = button('Find another opponent', () => this.act.another());
   private readonly bosses = el('div', { class: 'row picks', role: 'group', 'aria-label': 'Who to fight' });
   /** For a duel between four: who fights with whom. */
   private readonly sides = el('div', { class: 'row picks', role: 'group', 'aria-label': 'Sides' });
@@ -235,17 +245,19 @@ export class Screens {
       try { await navigator.clipboard.writeText(game.link); copy.textContent = 'Copied'; } catch { link.hidden = false; link.select(); }
     });
     const link = el('input', { type: 'text', readonly: true, hidden: true, value: game.link, 'aria-label': 'Link to this game' });
-    this.show('lobby', this.panel('Your game',
-      el('p', {}, 'Friends can join with this code or the link.'),
-      el('div', { class: 'invite' }, el('strong', { class: 'code', 'data-testid': 'code' }, game.code), copy, link),
+    this.show('lobby', this.panel(game.quick ? 'PvP' : 'Your game',
+      el('p', {}, game.quick ? 'You fight whoever is looking for an opponent too. Say that you are ready, and practise until they are.' : 'Friends can join with this code or the link.'),
+      !game.quick && el('div', { class: 'invite' }, el('strong', { class: 'code', 'data-testid': 'code' }, game.code), copy, link),
       this.members, this.bosses, this.sides, this.waiting,
       el('div', { class: 'row' }, button('I’m ready', this.act.ready, true), button('Practise first', this.act.resume)),
-      el('div', { class: 'row' }, !this.plain && button('Change character', () => this.character('Play as', () => this.lobby(game))), button('Spellbook', () => this.book()), button('Settings', () => this.settings()), button('Leave the game', this.act.leave))));
+      el('div', { class: 'row' }, game.quick && this.another, !this.plain && button('Change character', () => this.character('Play as', () => this.lobby(game))), button('Spellbook', () => this.book()), button('Settings', () => this.settings()), button('Leave the game', this.act.leave))));
     this.update(game);
   }
 
   /** Keeps the open lobby up to date. */
-  update({ players, me, ready, starting, boss, duel }: Lobby): void {
+  update({ players, me, ready, starting, boss, duel, quick }: Lobby): void {
+    this.bosses.hidden = quick; // it is always one against one
+    this.another.hidden = players.length < 2;
     const pick = (id: string, label: string, on: boolean, act: () => void) => el('button', { type: 'button', class: on ? 'chosen' : '', 'aria-pressed': String(on), 'data-testid': id, onclick: act }, label);
     const shown = `${boss} ${duel}`;
     if (this.bosses.dataset.now !== shown) {
@@ -268,7 +280,7 @@ export class Screens {
       this.members.dataset.now = now;
       this.members.replaceChildren(...players.map(p => el('li', {}, el('b', { class: 'dot', style: `background:${robeColor(p.slot)}` }), el('span', {}, `${p.name}${p.id === me ? ' (you)' : ''}`, who(p) && el('em', {}, who(p))), el('small', {}, about(p)))));
     }
-    const others = players.some(p => p.id !== me && !p.away), text = others ? 'The fight starts when everyone is ready.' : waitingFor(players, me, { ready, starting });
+    const others = players.some(p => p.id !== me && !p.away), text = others ? (quick ? 'The duel starts when you are both ready.' : 'The fight starts when everyone is ready.') : quick ? 'Looking for an opponent…' : waitingFor(players, me, { ready, starting, quick });
     if (this.waiting.textContent !== text) this.waiting.textContent = text;
   }
 
@@ -325,7 +337,7 @@ export class Screens {
       return b;
     };
     const panel = this.panel('Spellbook',
-      el('p', {}, 'Say the chant, or draw the rune in one stroke. Start with “great”, or draw taller than half the screen, for a stronger spell that takes a second longer.'),
+      el('p', {}, `Say the chant, or draw the rune in one stroke. Start with “great”, or draw taller than half the screen, for a stronger spell that takes a second longer. Once a spell has worked ${RAPID_AT} times, its name is enough.`),
       el('div', { class: 'row tabs', role: 'tablist' }, tab('elements', 'Spells'), tab('characters', 'Characters'), tab('traits', 'Elements'), tab('bosses', 'Bosses'), tab('places', 'Places'), tab('mixes', 'Changed spells')),
       body, el('div', { class: 'row' }, button('Close', () => this.back(), true)));
     panel.firstElementChild!.classList.add('wide');
@@ -341,9 +353,9 @@ export class Screens {
 
   /** One spell with its rune, chant, and what it does and costs with the build that is chosen. */
   private entry(s: Castable, more: string[] = []): HTMLElement {
-    const l = this.saved.build && loadout(kitOf(this.saved.build)), known = l?.cost[s.id] !== undefined;
+    const l = this.saved.build && loadout(kitOf(this.saved.build)), known = l?.cost[s.id] !== undefined, left = RAPID_AT - (this.saved.casts[s.id] ?? 0);
     return el('li', { style: `--spell:${cssColor(s.id)}` }, runeIcon(s.rune),
-      el('span', {}, el('b', {}, s.name), ` ${s.chant.join(' ')}`, el('small', {}, SPECS[s.id].text), ...more.map(text => el('small', {}, text)),
+      el('span', {}, el('b', {}, s.name), ` ${s.chant.join(' ')}`, el('small', {}, SPECS[s.id].text), el('small', { class: 'rapid' }, left > 0 ? `Rapid cast after ${left} more ${left === 1 ? 'cast' : 'casts'} that work${left === 1 ? 's' : ''}.` : `Rapid cast: just say “${s.name.toLowerCase()}”.`), ...more.map(text => el('small', {}, text)),
         !this.plain && el('small', { class: 'numbers' }, `${KIND_NAMES[SPECS[s.id].kind]}. ${numbers(s.id, known ? l : null)}.`)));
   }
 
