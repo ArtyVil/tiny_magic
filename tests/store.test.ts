@@ -8,7 +8,7 @@ function storage(value?: string): Storage {
 const empty = { settings: DEFAULTS, found: [], build: null, run: null };
 
 test('what is saved comes back', () => {
-  const s = storage(), data = { settings: { volume: 0.2, mouse: 1.5, shake: 0, flashes: false, quality: 2 as const, largeText: true, touch: 'on' as const }, found: ['steam' as const, 'hail' as const], build: null, run: 14.2 };
+  const s = storage(), data = { settings: { volume: 0.2, music: 0.4, around: 0, mouse: 1.5, shake: 0, flashes: false, quality: 2 as const, largeText: true, touch: 'on' as const }, found: ['steam' as const, 'hail' as const], build: null, run: 14.2 };
   saveStore(data, s);
   expect(loadStore(s)).toEqual(data);
 });

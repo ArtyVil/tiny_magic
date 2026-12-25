@@ -14,7 +14,8 @@ import type { StrikeKind } from './game/weapons';
 import { cast, createDuel, createWorld, refusal, setKit, step, type CastResult, type GameEvent, type Input, type Refused, type World } from './game/world';
 import { Match, type Trouble } from './online/match';
 import { SPELLS, wordsFor, type CastId, type Castable, type MixId, type SpellKind } from './spells';
-import { playSound, setQuiet, setVolume, startSound, type SoundName } from './ui/sound';
+import { playScene, playSound, setQuiet, setVolume, startSound, type SoundName } from './sound/effects';
+import { sceneOf } from './sound/mood';
 import { Hud } from './ui/hud';
 import { Screens, type ShadowChoice } from './ui/screens';
 import { loadPlace, loadStore, saveName, savePlace, saveStore, type Settings } from './ui/store';
@@ -108,7 +109,7 @@ function applySettings(s: Settings) {
   controls.speed = s.mouse;
   view.shake = s.shake;
   hud.flashes = s.flashes;
-  setVolume(s.volume);
+  setVolume(s.volume, s.music, s.around);
   quality = new QualityControl(2);
   setQuality(s.quality === 'auto' ? 2 : s.quality);
   document.documentElement.classList.toggle('large', s.largeText);
@@ -386,12 +387,14 @@ function frame(now: number) {
   hud.root.hidden = atTitle || !!choosing;
   pad.root.hidden = !pad.enabled || screens.open !== null;
   voice.root.hidden = screens.open !== null && screens.open !== 'title' && screens.open !== 'pause' && screens.open !== 'lobby';
+  playScene(sceneOf(w, game.run.running, screens.open !== null, !match));
   view.draw(w, controls.aim, controls.pitch, dt);
   hud.update(w, controls.strokeSoFar(), dt, game.waiting, match && { code: match.code, ready: match.ready, starting: match.starting, lost: match.lost, project: (x, y, z) => view.project(x, y, z) }, game.run);
   requestAnimationFrame(frame);
 }
 
 window.addEventListener('resize', () => view.resize());
+for (const act of ['pointerup', 'keydown']) window.addEventListener(act, startSound, true); // the first one lets the music begin, on the title too
 applySettings(saved.settings);
 screens.title();
 if (SERVER) {

@@ -128,6 +128,10 @@ What is used up comes back after a while, or at once when a spell of the right e
 
 How the places and duels work, how they were built and what was measured is in [docs/environments.md](docs/environments.md).
 
+### Music and background sounds
+
+Every place has its own music and its own sounds around you, such as birds, lava or waves. The music is calm in practice, fuller in a fight, and fullest and faster when it gets dangerous. It almost stops while you chant, so the microphone hears you. **Settings** has a slider for each. All of it is made in code, and [docs/sound.md](docs/sound.md) says how to change a tune or write a new one.
+
 ## Run it
 
 You need [Node.js](https://nodejs.org) 22 or newer.
@@ -195,7 +199,7 @@ npm run check
 This builds the game into `dist/` and checks its size. Upload everything in `dist/` to any static host.
 
 - The address must start with `https://`. Browsers block the microphone otherwise.
-- No file is over 25 MB, the limit on some free hosts. The whole game is about 43 MB, and the first load is under 1 MB.
+- No file is over 25 MB, the limit on some free hosts. The whole game is about 43 MB, and the first load is about 1.2 MB.
 
 ### Publish the match server
 

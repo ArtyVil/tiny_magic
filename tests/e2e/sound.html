@@ -1,0 +1,83 @@
+<!doctype html>
+<base href="/" />
+<title>Sound test</title>
+<script type="module">
+  import { Band } from '/src/sound/instruments.ts';
+  import { hertz } from '/src/sound/notes.ts';
+  import { Score } from '/src/sound/score.ts';
+  import { AMBIENCE } from '/src/sound/ambience.ts';
+  import { PIECES } from '/src/sound/pieces.ts';
+
+  /** The same numbers in the same order every time. */
+  const steady = (seed = 7) => () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };
+
+  /** Works out what a place sounds like, faster than it plays. `scenes` is what it changes to, and after how many seconds. */
+  window.render = async ({ place, seconds = 20, level = 1, music = 1, around = 1, stir = 0, muffled = false, then = [] }) => {
+    const context = new OfflineAudioContext(2, 48000 * seconds, 48000), score = new Score(context, context.destination, steady(), Infinity);
+    let scene = { place, level, stir, muffled }, busy = 0;
+    score.level(music, around);
+    const step = () => {
+      for (const { at, ...change } of then) if (context.currentTime >= at) scene = { ...scene, ...change };
+      const from = performance.now();
+      score.step(scene);
+      busy = Math.max(busy, performance.now() - from);
+    };
+    for (let t = 0.4; t < seconds; t += 0.4) void context.suspend(t).then(() => { step(); return context.resume(); });
+    step();
+    const from = performance.now(), sound = await context.startRendering();
+    window.sound = sound;
+    return { took: (performance.now() - from) / 1000 / seconds, busy, ...measure(sound) };
+  };
+
+  /** How loud it seems (in LUFS, as broadcasters measure it), its peak, and how its strength is spread over low, middle and high. */
+  function measure(sound, from = 1) {
+    const rate = sound.sampleRate, n = sound.length, skip = from * rate, bands = [[0, 150], [150, 600], [600, 2500], [2500, 7000], [7000, 20000]];
+    const biquad = (x, b0, b1, b2, a1, a2) => { const y = new Float32Array(x.length); let x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (let i = 0; i < x.length; i++) { const v = b0 * x[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x[i]; y2 = y1; y1 = v; y[i] = v; } return y; };
+    let power = 0, peak = 0, broken = false;
+    const parts = [], seconds = Math.floor((n - skip) / rate), each = new Float64Array(seconds);
+    for (const c of [0, 1]) {
+      const d = sound.getChannelData(c);
+      for (const v of d) { if (!Number.isFinite(v)) broken = true; peak = Math.max(peak, Math.abs(v)); }
+      const k = biquad(biquad(d, 1.53512485958697, -2.69169618940638, 1.19839281085285, -1.69065929318241, 0.73248077421585), 1, -2, 1, -1.99004745483398, 0.99007225036621);
+      for (let i = skip; i < n; i++) { power += k[i] ** 2; const s = Math.floor((i - skip) / rate); if (s < seconds) each[s] += k[i] ** 2 / rate; }
+      parts.push(d);
+    }
+    const lufs = p => -0.691 + 10 * Math.log10(p || 1e-12), left = parts[0], right = parts[1];
+    let l = 0, r = 0, lr = 0;
+    for (let i = skip; i < n; i += 7) { l += left[i] ** 2; r += right[i] ** 2; lr += left[i] * right[i]; }
+    const spread = new Float64Array(bands.length), size = 4096, re = new Float64Array(size), im = new Float64Array(size);
+    for (let at = skip; at + size < n; at += size * 4) {
+      for (let i = 0; i < size; i++) { re[i] = left[at + i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / size)); im[i] = 0; }
+      fft(re, im);
+      for (let i = 1; i < size / 2; i++) { const f = (i * rate) / size, b = bands.findIndex(([a, z]) => f >= a && f < z); if (b >= 0) spread[b] += re[i] ** 2 + im[i] ** 2; }
+    }
+    const all = spread.reduce((s, v) => s + v, 0) || 1;
+    return { lufs: lufs(power / (n - skip)), peak, broken, quietest: lufs(Math.min(...each)), loudest: lufs(Math.max(...each)), balance: r ? l / r : 0, alike: lr / Math.sqrt(l * r || 1), bands: [...spread].map(v => Math.round((v / all) * 1000) / 10) };
+  }
+  window.measure = measure;
+  function fft(re, im) {
+    const n = re.length;
+    for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } }
+    for (let len = 2; len <= n; len <<= 1) for (let i = 0; i < n; i += len) for (let k = 0; k < len / 2; k++) {
+      const a = (-2 * Math.PI * k) / len, c = Math.cos(a), s = Math.sin(a), x = re[i + k + len / 2] * c - im[i + k + len / 2] * s, y = re[i + k + len / 2] * s + im[i + k + len / 2] * c;
+      re[i + k + len / 2] = re[i + k] - x; im[i + k + len / 2] = im[i + k] - y; re[i + k] += x; im[i + k] += y;
+    }
+  }
+  /** How far off an instrument plays a note, in hundredths of a half tone. */
+  window.outOfTune = async (name, midi) => {
+    const size = 65536, context = new OfflineAudioContext(1, size, 48000), re = new Float64Array(size), im = new Float64Array(size), f = hertz(midi), bin = 48000 / size;
+    new Band(context, steady()).play(name, midi, 0, 1.3, 1, 0, context.destination);
+    const d = (await context.startRendering()).getChannelData(0);
+    for (let i = 0; i < size; i++) re[i] = d[i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / size));
+    fft(re, im);
+    const power = i => Math.log(re[i] ** 2 + im[i] ** 2 + 1e-20);
+    let best = Math.round(f * 0.94 / bin);
+    for (let i = best; i <= f * 1.06 / bin; i++) if (power(i) > power(best)) best = i;
+    const [a, b, c] = [power(best - 1), power(best), power(best + 1)];
+    return 1200 * Math.log2(((best + (a - c) / (2 * (a - 2 * b + c))) * bin) / f);
+  };
+  window.fft = fft;
+  window.places = Object.keys(PIECES);
+  window.AMBIENCE = AMBIENCE;
+  window.ready = true;
+</script>

@@ -4,6 +4,7 @@
 <script type="module">
   import { Listener } from '/src/voice/listener.ts';
   import { scoreChant } from '/src/casting/chant.ts';
+  import { Score } from '/src/sound/score.ts';
   import { SPELLS, signaturesOf, wordsFor } from '/src/spells.ts';
 
   // Stands in for the microphone: plays a recording, mixed with steady noise.
@@ -16,10 +17,26 @@
     if (window.deny) throw new DOMException('no', window.deny);
     out = sound.createMediaStreamDestination();
     noise?.connect(out);
+    window.leak?.connect(out);
     tracks = out.stream.getTracks();
     return out.stream;
   };
   window.unplug = () => tracks[0].dispatchEvent(new Event('ended'));
+  let score, scene, playing;
+  /** Lets the music and the sounds of a place into the microphone, as loud as speakers would play them. */
+  window.setMusic = (place, music, around) => {
+    clearInterval(playing);
+    score?.level(0, 0);
+    if (!place) return;
+    if (!score) {
+      window.leak = sound.createGain();
+      score = new Score(sound, window.leak);
+      if (out) window.leak.connect(out);
+    }
+    score.level(music, around);
+    scene = { place, level: 2, stir: 1, muffled: false };
+    playing = setInterval(() => score.step(scene), 50);
+  };
   window.setNoise = level => {
     noise?.disconnect();
     noise = null;

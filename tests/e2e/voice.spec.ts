@@ -45,6 +45,17 @@ for (const [name, level] of [['quiet', 0], ['moderate noise', 0.05]] as const) f
     expect((await hear(`${voice}-chat`)).score.kind).toBe('retry');
   });
 
+test('music at its very loudest, heard by the microphone while it steps back for a chant, changes no spell', async () => {
+  const places = ['dragon', 'duel', 'kraken', 'roc', 'golem', 'titan', 'tree', 'training'];
+  for (const [i, { file, spell, great }] of FULL.filter(f => f.file.startsWith(String(FULL.indexOf(f) % 2))).entries()) {
+    await page.evaluate(place => (window as W).setMusic(place, 1.4 * 0.06, 3 * 0.06), places[i % places.length]); // every slider at the top, and speakers right beside the microphone
+    const h = await hear(file);
+    expect(h.score, `${file} heard "${h.text}"`).toMatchObject({ kind: 'judged', spell, great });
+    expect((h.score as { quality: number }).quality, `${file} heard "${h.text}"`).toBeGreaterThanOrEqual(0.9);
+  }
+  await page.evaluate(() => (window as W).setMusic(null));
+});
+
 for (const voice of ['0', '1']) test(`loud noise, speaker ${voice}: a chant works or is a free retry, never a punishment`, async () => {
   await noise(0.2);
   for (const { file, spell } of FULL.filter(f => f.file.startsWith(voice))) {

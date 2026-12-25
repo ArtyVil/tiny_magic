@@ -1,14 +1,11 @@
 import type { Outcome } from '../casting/odds';
 import type { StrikeKind } from '../game/weapons';
 import type { SpellKind } from '../spells';
+import { hiss, playLayers, tone, type Layer } from './layers';
+import { Score, type Scene } from './score';
 
 export type SoundName = SpellKind | StrikeKind | Outcome | 'retry' | 'warn' | 'hit' | 'win' | 'lose' | 'slam' | 'dodge' | 'blocked' | 'explode' | 'thud' | 'roar' | 'breath'
   | 'roots' | 'breach' | 'planted' | 'trampled' | 'tide' | 'zap' | 'attuned' | 'cooling' | 'tap' | 'aligned';
-
-/** One layer of a sound: a tone or filtered noise that slides from one pitch to another. Times are in seconds. */
-interface Layer { wave: OscillatorType | 'noise'; from: number; to?: number; time: number; at?: number; loud?: number; rise?: number }
-const tone = (wave: OscillatorType, from: number, to: number, time: number, at = 0, loud = 0.3): Layer => ({ wave, from, to, time, at, loud });
-const hiss = (from: number, to: number, time: number, at = 0, loud = 0.5, rise = 0.01): Layer => ({ wave: 'noise', from, to, time, at, loud, rise });
 
 const BOOM = [hiss(900, 70, 0.7, 0, 0.9), tone('sine', 120, 35, 0.6, 0, 0.7)];
 const GUST = hiss(300, 1600, 0.7, 0, 0.6, 0.2);
@@ -111,57 +108,63 @@ const SOUNDS: Record<SoundName, Layer[]> = {
   thud: [tone('sine', 150, 60, 0.18, 0, 0.5), hiss(500, 150, 0.12, 0, 0.4)],
 };
 
-let context: AudioContext | null = null, out: GainNode, noise: AudioBuffer, volume = 0.6, quiet = false;
+/** How loud the music and the surroundings are next to the spells, with their sliders at 1. */
+const MUSIC = 1.4, AROUND = 3;
+/** The loudest anything may get, in decibels, and what the browser then adds by itself, which is taken off again. */
+const CEILING = -5, ADDED = 0.6 * (CEILING - CEILING / 20);
+/** What has to be heard over the music, how far the music steps back for it, and for how long. */
+const OVER_MUSIC: Partial<Record<SoundName, [left: number, seconds: number]>> = { warn: [0.5, 0.7], roar: [0.35, 1.4], breath: [0.5, 1], tide: [0.5, 1.8], win: [0.06, 1.5], lose: [0.06, 1.8] };
+
+let context: AudioContext | null = null, out: GainNode, behind: GainNode, back: GainNode, score: Score, loud = { volume: 0.6, music: 0.6, around: 0.6 }, quiet = false;
 
 /** Turns sound on. Browsers allow it only after a click or key press. */
 export function startSound(): void {
   if (!context) {
     try { context = new AudioContext(); } catch { return; }
     out = context.createGain();
-    out.connect(context.createDynamicsCompressor()).connect(context.destination);
-    noise = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
-    const samples = noise.getChannelData(0);
-    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    const limit = context.createDynamicsCompressor(), even = context.createGain();
+    limit.threshold.value = CEILING;
+    limit.knee.value = 0;
+    limit.ratio.value = 20;
+    limit.attack.value = 0.002;
+    limit.release.value = 0.12;
+    even.gain.value = 10 ** (ADDED / 20);
+    limit.connect(even).connect(context.destination);
+    out.connect(context.createDynamicsCompressor()).connect(limit);
+    behind = context.createGain();
+    back = context.createGain();
+    back.connect(behind).connect(limit); // past the first compressor, which would make the music pump with every spell
+    score = new Score(context, back);
     level();
   }
-  void context.resume();
+  if (context.state !== 'running') void context.resume();
 }
-export function setVolume(v: number): void { volume = v; level(); }
+/** Everything, and then the music and the sounds of a place by themselves. Each is from 0 to 1. */
+export function setVolume(volume: number, music: number, around: number): void { loud = { volume, music, around }; level(); }
 /** Turns the game down while the player speaks, so the microphone hears them and not the speakers. */
 export function setQuiet(on: boolean): void { if (quiet !== on) { quiet = on; level(); } }
 
 function level() {
-  if (context) out.gain.setTargetAtTime(volume ** 2 * (quiet ? 0.15 : 1), context.currentTime, 0.03);
+  if (!context) return;
+  const now = context.currentTime, all = loud.volume ** 2;
+  out.gain.setTargetAtTime(all * (quiet ? 0.15 : 1), now, 0.03);
+  behind.gain.setTargetAtTime(document.hidden ? 0 : all * (quiet ? 0.06 : 1), now, quiet ? 0.03 : 0.15); // nobody wants music from a tab they can't see
+  score.level(loud.music ** 2 * MUSIC, loud.around ** 2 * AROUND);
+}
+
+/** Goes on with the music and the sounds of the place on screen. Call this for every picture. */
+export function playScene(now: Scene): void {
+  if (context?.state === 'running' && loud.volume && (loud.music || loud.around)) score.step(now);
 }
 
 export function playSound(name: SoundName): void {
-  if (!context || context.state !== 'running' || !volume) return;
-  for (const { wave, from, to = from, time, at = 0, loud = 0.3, rise = 0.01 } of SOUNDS[name]) {
-    const start = context.currentTime + at, end = start + time, gain = context.createGain();
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(loud, start + rise);
-    gain.gain.exponentialRampToValueAtTime(0.0001, end);
-    gain.connect(out);
-    let source: AudioScheduledSourceNode, pitch: AudioParam;
-    if (wave === 'noise') {
-      const s = context.createBufferSource(), filter = context.createBiquadFilter();
-      s.buffer = noise;
-      s.loop = true;
-      filter.type = 'bandpass';
-      filter.Q.value = 0.8;
-      s.connect(filter).connect(gain);
-      source = s;
-      pitch = filter.frequency;
-    } else {
-      const s = context.createOscillator();
-      s.type = wave;
-      s.connect(gain);
-      source = s;
-      pitch = s.frequency;
-    }
-    pitch.setValueAtTime(from, start);
-    pitch.exponentialRampToValueAtTime(to, end);
-    source.start(start);
-    source.stop(end);
-  }
+  if (!context || context.state !== 'running' || !loud.volume) return;
+  playLayers(context, out, SOUNDS[name]);
+  const over = OVER_MUSIC[name], now = context.currentTime;
+  if (!over) return;
+  back.gain.cancelScheduledValues(now);
+  back.gain.setTargetAtTime(over[0], now, 0.04);
+  back.gain.setTargetAtTime(1, now + over[1], 0.5);
 }
+
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', level);

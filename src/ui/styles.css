@@ -172,7 +172,7 @@ a { color: var(--lamp); }
 .panel p + p { margin-top: 0.6rem; }
 .panel .row + p { margin-top: 1rem; }
 
-.setting { display: grid; grid-template-columns: 1fr 13rem; align-items: center; gap: 1rem; padding: 0.42rem 0; }
+.setting { display: grid; grid-template-columns: 1fr min(13rem, 48%); align-items: center; gap: 1rem; padding: 0.42rem 0; }
 .setting input[type='range'] { width: 100%; accent-color: var(--lamp); }
 .setting input[type='checkbox'] { width: 1.4rem; height: 1.4rem; accent-color: var(--lamp); }
 

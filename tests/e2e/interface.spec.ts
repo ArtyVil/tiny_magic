@@ -223,6 +223,17 @@ test('settings take effect and are remembered, using only the keyboard', async (
   expect(await now()).toEqual(after);
 });
 
+for (const large of [false, true])
+  test(`every setting fits on a phone held upright${large ? ' with larger text' : ''}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(largeText => localStorage.setItem('tiny-magic', JSON.stringify({ settings: { largeText, touch: 'on' } })), large);
+    await open(page);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const panel = page.getByRole('dialog', { name: 'Settings' });
+    await expect(panel.locator('.setting')).toHaveCount(9);
+    expect(await panel.evaluate(p => { const { right } = p.getBoundingClientRect(); return [...p.querySelectorAll('.setting > *')].filter(e => e.getBoundingClientRect().right > right - 20 || e.scrollWidth > e.clientWidth + 1 && e.tagName === 'LABEL').map(e => e.id || e.textContent); })).toEqual([]);
+  });
+
 test('keyboard focus stays inside an open menu', async ({ page }) => {
   await open(page);
   await page.getByRole('button', { name: 'Settings' }).click();

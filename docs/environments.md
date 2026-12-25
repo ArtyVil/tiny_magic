@@ -13,7 +13,7 @@ The eight places of the game, what each does in play, how they are built, what w
 | **The Elder Roots** | Ancient tree | A clearing under roots as thick as towers, with star wells and rune stones |
 | **The Drowned Rotunda** | Tide kraken | A sunken ring of arches with hooded statues, and a ruined city beyond |
 
-Each is announced by name with its one rule when it begins. The Spellbook has a **Places** tab with all of them, and each boss card says what its place is good for.
+Each is announced by name with its one rule when it begins, and has its own music and background sounds, which are in [sound.md](sound.md). The Spellbook has a **Places** tab with all of them, and each boss card says what its place is good for.
 
 ## What they do in play
 
@@ -78,6 +78,7 @@ Choose **Duel a shadow** on the title, pause or result screen to fight a wizard 
 1. Add its name to `PlaceId`, and what stands in it to `THINGS` in `places.ts`. Anything with `solid` is walked around by wizards and bosses, stops shots unless it is `low`, and blocks nothing else.
 2. Give it a view: a class with a `root`, an `air`, and a `draw` that shows what is spent. Put it in `PLACE_VIEWS` in `src/view/places/index.ts`.
 3. Give it a name, a story and tips in `place-text.ts`.
+4. Give it music and background sounds, as [sound.md](sound.md) says.
 
 `tests/places.test.ts` then checks that its things are inside the circle, far enough apart to walk between, and off the starting places.
 
@@ -92,7 +93,7 @@ Choose **Duel a shadow** on the title, pause or result screen to fight a wizard 
 
 ## Assets
 
-There are none to download, license or load: no pictures, models or sounds were added. Every place is made of shapes in code when it is first needed, like the characters and bosses. The nineteen reference pictures were used for direction only, and nothing in them is copied or included. The new moments use sounds the game already made.
+There are none to download, license or load: no pictures, models or recordings were added. Every place is made of shapes in code when it is first needed, like the characters and bosses. The nineteen reference pictures were used for direction only, and nothing in them is copied or included. Music and background sounds are made in code too.
 
 ## What was measured
 
@@ -113,7 +114,7 @@ On a laptop with Intel Iris Xe graphics, at 1280 by 720 and medium quality.
 - Many windows on one computer feel it more. With six open at once, a browser test took 45 seconds instead of 35. One at a time, it took 18 seconds before and after. So keep `workers: 1` in `playwright.config.ts`: with two, a few tests can run out of time.
 - Making a place takes 65 to 145 ms, and starting a fight stops the picture for 0.15 to 0.27 seconds, once, behind the click.
 - Only this place and the one before it are kept in memory.
-- The game's code is 1.1 MB, or 340 kB as it is sent.
+- The game's code is 1.1 MB, or 350 kB as it is sent.
 
 **Bosses.** `npm run balance` plays every build against every boss. The columns made the golem a little easier, so it has 290 health instead of 280. It is beaten in 85 to 99% of fights by the character, against 82 to 99% before. The other five are within one point of where they were. The simulated wizards don't go looking for pools, braziers, rods or wells, so for a player who does, those fights are easier than the numbers say.
 
@@ -129,7 +130,6 @@ The elements win between 43 and 56%, and who stands on which side makes no diffe
 ## Limits that remain
 
 - **Duels are balanced by shadows, not people.** Between two fierce shadows Sable wins too often and Wick too seldom. `DUEL_WEAPON` and `SOFTER` in `duel.ts` are the numbers to change once people have played.
-- **No music, and no sounds of the places themselves,** such as wind or water.
 - **Nobody can choose a place by hand.** The boss or the kind of play decides it.
 - **Friends only.** There is no list of open duels and no matching with strangers.
 - **The match server has to be updated together with the game.** With an older one the game still works, but **Each other** does nothing, and what a place does in play doesn't happen online.

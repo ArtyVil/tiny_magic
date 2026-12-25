@@ -436,7 +436,7 @@ export class Screens {
       input.id = id;
       return el('div', { class: 'setting' }, el('label', { for: id }, label), input);
     };
-    const slider = (key: 'volume' | 'mouse' | 'shake', low: number, high: number) => {
+    const slider = (key: 'volume' | 'music' | 'around' | 'mouse' | 'shake', low: number, high: number) => {
       const input = el('input', { type: 'range', min: low, max: high, step: 0.05, value: s[key] });
       input.oninput = () => { s[key] = input.valueAsNumber; changed(); };
       return input;
@@ -453,7 +453,8 @@ export class Screens {
     touch.onchange = () => { s.touch = touch.value as Settings['touch']; changed(); };
     quality.onchange = () => { s.quality = quality.value === 'auto' ? 'auto' : (Number(quality.value) as Settings['quality']); changed(); };
     this.sub('settings', this.panel('Settings',
-      row('Volume', 'volume', slider('volume', 0, 1)), row('Mouse speed', 'mouse', slider('mouse', ...MOUSE_RANGE)),
+      row('Volume', 'volume', slider('volume', 0, 1)), row('Music', 'music', slider('music', 0, 1)), row('Background sounds', 'around', slider('around', 0, 1)),
+      row('Mouse speed', 'mouse', slider('mouse', ...MOUSE_RANGE)),
       row('Screen shake', 'shake', slider('shake', 0, 1)), row('Full-screen flashes', 'flashes', tick('flashes')),
       row('Larger text', 'large', tick('largeText')), row('Graphics quality', 'quality', quality), row('Touch controls', 'touch', touch),
       el('div', { class: 'row' }, button('Close', () => this.back(), true))));
@@ -463,7 +464,7 @@ export class Screens {
     this.sub('credits', this.panel('Credits',
       el('p', {}, 'Speech is read on your computer by vosk-browser (Apache 2.0, changed to keep its model in memory) with the Vosk small US English model (Apache 2.0) by Alpha Cephei.'),
       el('p', {}, '3D graphics use Three.js (MIT). The typeface is Grandstander (SIL Open Font License).'),
-      el('p', {}, 'The islands, characters, spells and sounds were made for this game.'),
+      el('p', {}, 'The islands, characters, spells, music and sounds were made for this game.'),
       el('p', {}, el('a', { href: 'credits.txt', target: '_blank', rel: 'noopener' }, 'Full licences')),
       el('div', { class: 'row' }, button('Close', () => this.back(), true))));
   }

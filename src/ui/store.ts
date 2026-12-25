@@ -1,12 +1,12 @@
 import { readBuild, type Build } from '../game/loadout';
 import { MIX_IDS, type MixId } from '../spells';
 
-export interface Settings { volume: number; mouse: number; shake: number; flashes: boolean; quality: 'auto' | 0 | 1 | 2 | 3; largeText: boolean; /** Touch controls: on a phone by default. */ touch: 'auto' | 'on' | 'off' }
+export interface Settings { volume: number; /** The music, and the sounds of the place itself. */ music: number; around: number; mouse: number; shake: number; flashes: boolean; quality: 'auto' | 0 | 1 | 2 | 3; largeText: boolean; /** Touch controls: on a phone by default. */ touch: 'auto' | 'on' | 'off' }
 /** `found` is the mixed spells this player has made, `build` the character and elements they chose last, and `run` their best lantern run in seconds. */
 export interface Saved { settings: Settings; found: MixId[]; build: Build | null; run: number | null }
 
 const KEY = 'tiny-magic', NAME_KEY = 'tiny-magic-name', PLACE_KEY = 'tiny-magic-place';
-export const DEFAULTS: Settings = { volume: 0.6, mouse: 1, shake: 1, flashes: true, quality: 'auto', largeText: false, touch: 'auto' };
+export const DEFAULTS: Settings = { volume: 0.6, music: 0.6, around: 0.6, mouse: 1, shake: 1, flashes: true, quality: 'auto', largeText: false, touch: 'auto' };
 export const MOUSE_RANGE = [0.2, 3] as const;
 
 /** The browser may refuse even to hand over its storage. */
@@ -25,7 +25,7 @@ export function loadStore(storage = browserStorage()): Saved {
   const found = Array.isArray(data?.found) ? (data.found as unknown[]) : [];
   return {
     settings: {
-      volume: number(s.volume, 0, 1, d.volume), mouse: number(s.mouse, ...MOUSE_RANGE, d.mouse), shake: number(s.shake, 0, 1, d.shake),
+      volume: number(s.volume, 0, 1, d.volume), music: number(s.music, 0, 1, d.music), around: number(s.around, 0, 1, d.around), mouse: number(s.mouse, ...MOUSE_RANGE, d.mouse), shake: number(s.shake, 0, 1, d.shake),
       flashes: yes(s.flashes, d.flashes), largeText: yes(s.largeText, d.largeText),
       touch: s.touch === 'on' || s.touch === 'off' ? s.touch : 'auto',
       quality: ([0, 1, 2, 3] as unknown[]).includes(s.quality) ? (s.quality as Settings['quality']) : 'auto',
