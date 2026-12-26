@@ -126,7 +126,7 @@ Each boss, practice and duels have a place of their own, with one thing in it th
 
 What is used up comes back after a while, or at once when a spell of the right element touches it: Water for the pools, Fire for the braziers, Lightning for the rods and Nature for the wells.
 
-The places answer to what you do. Grass bends and burns, the ground keeps footprints, soot and frost for a while, and jars, crates and pumpkins can be shoved, blown away and smashed. None of it changes the fight. **Settings** has a slider for how much the screen shakes, which also calms the camera.
+The whole game is drawn like a painted storybook: one warm sun, blue-violet shade, ink lines, leafy trees and great clouds. The places answer to what you do. Grass bends and burns, the ground keeps footprints, soot and frost for a while, and jars, crates and pumpkins can be shoved, blown away and smashed. None of it changes the fight. **Settings** has a slider for how much the screen shakes, which also calms the camera.
 
 How the places and duels work, how they were built and what was measured is in [docs/environments.md](docs/environments.md). How the picture, the physics and the camera work is in [docs/graphics.md](docs/graphics.md).
 

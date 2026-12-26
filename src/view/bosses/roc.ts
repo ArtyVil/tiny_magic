@@ -36,7 +36,7 @@ export class RocView implements BossView {
   constructor() {
     this.body = this.made.root;
     this.skin = this.made.skin;
-    this.skin.color.setHex(0x37343f);
+    this.skin.color.setHex(0x48427a);
     const pale = new THREE.Color(0xe8e2dc), gold = new THREE.Color(0xf2ae38), light = new THREE.Color(0xffe690);
     this.plumes = new Strands(9, WIDE.length, 4, this.down, (i, t, round, to) => { to.copy(pale).multiplyScalar((0.55 + 1.7 * t * t) * (i % 2 ? 0.75 : 1) * (round > 0.4 && round < 0.9 ? 0.7 : 1)); });
     this.veins = new Strands(9, WIDE.length, 3, this.shine, (_, t, __, to) => { to.copy(gold).lerp(light, t); });

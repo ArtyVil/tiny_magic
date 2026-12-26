@@ -3,7 +3,7 @@ import { shine } from './shine';
 
 const MOST = 4000;
 
-/** Up to 4,000 soft dots drawn in one go. Those alive are kept together at the front, so the rest cost nothing. When they run out, others are replaced in turn. */
+/** Up to 4,000 dabs of paint drawn in one go, each with a bright middle and a deeper edge. Those alive are kept together at the front, so the rest cost nothing. When they run out, others are replaced in turn. */
 export class Particles {
   readonly points: THREE.Points;
   /** Share of the particles to show, from 0 to 1. Lower is faster. */
@@ -37,7 +37,8 @@ export class Particles {
         void main() {
           float d = length(gl_PointCoord - 0.5) * 2.0;
           if (d > 1.0) discard;
-          gl_FragColor = vec4(paint.rgb, paint.a * (1.0 - d * d));
+          float wide = 0.34 + 0.44 * min(1.0, paint.a * 1.4), out1 = 1.0 - smoothstep(wide - 0.1, wide, d), core = 1.0 - smoothstep(wide * 0.58, wide * 0.68, d);
+          gl_FragColor = vec4(mix(paint.rgb * mix(paint.rgb, vec3(0.62, 0.76, 1.0), 0.35) * 0.9, paint.rgb, core), out1 * min(0.88, paint.a * 1.7));
           #include <colorspace_fragment>
         }`,
     }));

@@ -4,6 +4,19 @@ How the picture is made, what in it answers to the fight, and how it stays fast.
 
 The benchmark was [Bruno Simon's site](https://bruno-simon.com/). It was looked at while it ran, and its [code](https://github.com/brunosimon/folio-2025) is open. What we learnt from it, and what we left out, is in [the design](superpowers/specs/2026-12-25-living-world-design.md). No code, model, picture or sound of his is in this game.
 
+## The painted look
+
+Everything follows five pictures of painted fantasy places. What was taken from them, and what must not be, is in [art/design-contract.md](art/design-contract.md), and the colours are in [art/DESIGN.md](art/DESIGN.md).
+
+- **Light stops in a step.** A side is lit or in shade, with a short edge between. `brush.ts` does this for every surface at once.
+- **Shade is blue-violet, never grey.** Each place has its own in `grade.shade` of its `air`.
+- **Ink.** `picture.ts` draws a dark line where the depth jumps, and a thinner one along corners. Far things have none, so distance stays soft.
+- **Leaves are cards** with leaves cut out of them, set round a ball and lit as if they were the ball. Ivy, bushes, firs and flowers are made the same way.
+- **Clouds** are painted once into a picture when the game starts, and drift.
+- **Magic** has a bright middle and a deeper edge (`look.ts`), sparks are dabs of paint, and whirls are brush strokes with pointed ends (`swirl`).
+- **Warnings** are hot red-orange with an ink edge in every place (`warnings.ts`). The titan's are violet, because the rings of its safe fires are red.
+- **Menus** are navy stone with gold edges and the same step of light. Text over the game has an ink edge.
+
 ## What changed
 
 **Light and colour**
@@ -40,6 +53,8 @@ What didn't change: damage, ranges, timings, health, what can be walked on, and 
 | File in `src/view` | What it does |
 |---|---|
 | `picture.ts` | Draws the scene into a buffer that can hold more than white, then the glow, the grade, the spreading ring, and smoother edges |
+| `brush.ts` | The step between light and shade |
+| `warnings.ts` | The colour and shapes of every warning on the ground |
 | `shine.ts` | Makes a colour brighter than white |
 | `forces.ts` | Turns what happens in the game into pushes, blasts, winds and marks |
 | `tumble.ts` | Bodies that fall, roll, bump, spin and come to rest |
@@ -73,30 +88,29 @@ What didn't change: damage, ranges, timings, health, what can be walked on, and 
 
 ## What was measured
 
-On a laptop with Intel Iris Xe graphics, at 1280 by 720 and medium quality. Both versions were measured the same evening with the same script, twice, once in each order. The numbers are the least and the most of four directions to look in. Quality was fixed, because on **Automatic** the game may lower it halfway and look faster than it is.
+On a laptop with Intel Iris Xe graphics, at 1280 by 720 and medium quality. Both versions, before and after the painted look, were measured in turns with the same script. The numbers are the least and the most of four directions to look in. The laptop is not always equally fast, so compare the two columns more than single numbers. Quality was fixed, because on **Automatic** the game may lower it halfway and look faster than it is.
 
 | Place | One frame before | One frame now | Triangles | Draws, with shadows and glow |
 |---|---|---|---|---|
-| Circle of Blades | 4.4 to 5.2 ms | 4.5 to 7.6 ms | 67,000 | 97 |
-| Rune Garden | 4.1 to 5.3 ms | 8.2 to 10.7 ms | 115,000 | 104 |
-| Buried Hall | 4.6 to 6.2 ms | 6.5 to 8.3 ms | 80,000 | 84 |
-| Elder's Bones | 4.2 to 5.3 ms | 5.8 to 7.3 ms | 71,000 | 83 |
-| Last Hearth | 4.4 to 5.7 ms | 6.6 to 7.9 ms | 73,000 | 84 |
-| Broken Stair | 4.3 to 5.9 ms | 6.2 to 8.0 ms | 78,000 | 84 |
-| Elder Roots | 5.3 to 7.3 ms | 8.8 to 12.0 ms | 124,000 | 100 |
-| Drowned Rotunda | 4.9 to 6.9 ms | 8.0 to 9.4 ms | 104,000 | 88 |
+| Circle of Blades | 6.0 to 7.3 ms | 9.3 to 10.0 ms | 119,000 | 98 |
+| Rune Garden | 6.7 to 7.6 ms | 9.0 to 9.8 ms | 155,000 | 108 |
+| Buried Hall | 4.3 to 4.8 ms | 6.2 to 7.4 ms | 169,000 | 86 |
+| Elder's Bones | 4.7 to 5.6 ms | 7.1 to 7.3 ms | 115,000 | 83 |
+| Last Hearth | 3.9 to 4.4 ms | 6.0 to 6.8 ms | 112,000 | 85 |
+| Broken Stair | 5.3 to 5.5 ms | 6.9 to 7.6 ms | 122,000 | 85 |
+| Elder Roots | 7.1 to 7.6 ms | 8.4 to 9.7 ms | 114,000 | 101 |
+| Drowned Rotunda | 5.8 to 6.0 ms | 7.5 to 8.2 ms | 116,000 | 89 |
 
-- 60 frames a second leaves 16.7 ms, so every place keeps to it. The aim was 9 ms. The two places with grass miss it, and so does the Drowned Rotunda by a little.
-- At the lowest quality a frame takes 2.0 to 2.3 ms, against 1.7 to 2.1 before.
-- **Starting a fight:** the first frame took 190 to 316 ms. In a place that was expected it now takes 13 to 40 ms.
-- **Making a place** takes 25 to 55% less time than before. The Circle of Blades went from 82 to 54 ms, and Elder Roots from 207 to 152 ms.
-- **First load:** 1.30 MB. Nothing was added to download.
+- 60 frames a second leaves 16.7 ms, so every place keeps to it. On a slower day the same laptop needed up to 13 ms, and once 17.7 ms in the Drowned Rotunda.
+- At the lowest quality, in a window of 800 by 450, the game kept 60 frames a second.
+- **Starting a fight:** in a place that was expected the first frame takes 23 to 58 ms, as before the painted look. In one that wasn't it takes 270 to 610 ms, about 0.1 seconds longer than before.
+- **First load:** 1.35 MB. Nothing was added to download.
 
 ## Limits that remain
 
 - **Grass is the dearest thing in the picture.** On a computer much slower than the laptop above, the Rune Garden and Elder Roots will be the first where **Automatic** lowers the quality.
 - **The frame times come from one laptop.** Phones were checked for layout, not for speed. A slow computer lowers the quality by itself: fewer blades, leaves and points, then no shadows.
-- **A place that wasn't expected still stops the picture** for 0.15 to 0.3 seconds, once. The first fight is expected after a moment on the title, a boss after a moment on its card. So it happens to whoever is quicker than that, and when going back to a place from long before. Making a place in small steps would fix it.
+- **A place that wasn't expected still stops the picture** for 0.3 to 0.6 seconds, once. The first fight is expected after a moment on the title, a boss after a moment on its card. So it happens to whoever is quicker than that, and when going back to a place from long before. Making a place in small steps would fix it.
 - **Loose things are not shared.** A jar that a friend breaks may still stand on your screen. Sharing them would cost the match server messages for something that decides nothing.
 - **Loose things are simple.** They don't stack well, and a very fast one can pass through a thin stone.
 - **The ground remembers a square of 36 by 36**, a little more than the arena. The hills outside don't.

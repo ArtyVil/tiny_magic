@@ -5,16 +5,21 @@ import { curve, dice, horn, hue, plain, rock, shaded, swirl, topped, tube, type 
 import type { Air } from './air';
 import { arch, bowl, flatLine, fronds, jar, paved, ringOf, rubble, rune, soil } from './builders';
 import { drift, shaft, under } from './flow';
+import { ivy } from './village';
+import type { Greens } from './leaves';
+import { cliff, PALE_ROCK } from './rocks';
+import { garland, GILT, HALL } from './gothic';
 import { lay, near, rising, Site, things, toward, type Lamp, type PlaceView, type Seen } from './kit';
 import { brick, cutout, ground, hills, loft, sector, shape, slab, turned, type Flat } from './shapes';
 
 const { PI, sin, cos, hypot, abs, min, max } = Math;
 const AIR: Air = {
-  top: 0x3fc4cc, middle: 0x156a8c, horizon: 0x1b4f86, below: 0x0a2448, sun: 0xd8fff0, sunAt: [0.1, 1, -0.25], sunSize: 0,
-  cloud: 0x4fc8cc, clouds: 0.46, cloudSize: 0.7, fog: 0x1f6a92, near: 20, far: 92, light: 0xd4fff0, bright: 2.5, fill: 0xb4a8ff, filling: 1.0, sky: 0x74ccd8, ground: 0x4a5f9c, around: 1.75,
-  grade: { shade: 0x1a3fb0, tint: 0.55, rich: 1.12, glow: 0.8, ring: 0x8afff0 },
+  top: 0xa8f0ff, middle: 0x3ca4ec, horizon: 0x2c80dc, below: 0x1c50b0, sun: 0xf4ffff, sunAt: [0.1, 1, -0.25], sunSize: 0,
+  cloud: 0x9ce4fc, clouds: 0.3, fog: 0x3c94e4, near: 26, far: 120, light: 0xf4fce0, bright: 2.8, fill: 0xc4ccff, filling: 1.2, sky: 0x9cd0ff, ground: 0x5070b8, around: 1.7,
+  grade: { shade: 0x2038a8, tint: 0.55, rich: 1.06, glow: 0.8, ring: 0x8afff0 },
 };
-const STONE: [number, number, number] = [0x2f5a70, 0x6da0a8, 0xc4e4d0], GOLD = 0xf0cc68, PEARL = 0xc8fff0, CORAL = 0xf47a62, PLINTHS = thingsOf({ place: 'kraken', seats: 1 });
+const GOLD = 0xffd05c, PEARL = 0xd8fff8, CORAL = 0xff6c5c, PLINTHS = thingsOf({ place: 'kraken', seats: 1 });
+const WEED: Greens = [0x186c6c, 0x4cb464, 0xe0f46c], KELP: Greens = [0x145c78, 0x2c9c84, 0x9ce080];
 const BAYS = 14, FAR = 21.4, SCHOOL = 46;
 /** The statues that hold the lights, by the pier they stand at. */
 const KEEPERS = [0, 2, 4, 6, 8, 10, 12].map(i => ((i + 0.5) / BAYS) * PI * 2 + PI / BAYS);
@@ -48,7 +53,7 @@ export class Rotunda implements PlaceView {
     this.fish.castShadow = this.fish.receiveShadow = false;
     // One old whale goes round far out.
     this.whale = things(1, clay => {
-      const skin: Paint = (p, to) => { to.copy(hue(p.out.y > -0.25 ? 0x3a6a9c : 0xa8d4dc)).multiplyScalar(0.84 + p.chance * 0.24 + p.out.y * 0.16); }, ring = (z: number, w: number, h: number, y = 0): Spot[] => Array.from({ length: 10 }, (_, i) => { const a = (i / 10) * PI * 2; return [sin(a) * w, y + cos(a) * h, z]; });
+      const skin: Paint = (p, to) => { to.copy(hue(p.out.y > -0.25 ? 0x3c70c4 : 0xc4ecff)).multiplyScalar(0.84 + p.chance * 0.24 + p.out.y * 0.16); }, ring = (z: number, w: number, h: number, y = 0): Spot[] => Array.from({ length: 10 }, (_, i) => { const a = (i / 10) * PI * 2; return [sin(a) * w, y + cos(a) * h, z]; });
       clay.add('', loft([ring(10, 0.1, 0.1, 0.4), ring(9.2, 2, 1.5, 0.3), ring(6, 3.1, 2.7), ring(1, 3.2, 2.9), ring(-4, 2.2, 2.1, 0.3), ring(-9, 0.9, 0.9, 0.9), ring(-12, 0.4, 0.35, 1.3)].map(r => [...r].reverse()), true), skin);
       for (const s of [-1, 1]) {
         clay.add('', cutout([[0, 0], [2.6, 0.9], [5.2, -0.6], [4.4, -1.4], [1.4, -1.6]].map(([x, y]): [number, number] => [s * x, y]), 0.3, 0.1), skin, { at: [0, 1.3, -12], turn: [PI / 2 - 0.1, 0, 0] });
@@ -56,13 +61,13 @@ export class Rotunda implements PlaceView {
       }
     });
     this.whale.castShadow = this.whale.receiveShadow = false;
-    this.root.add(under('water', [0x0c4a6a, 0x2aa8b4, 0xc8fff0], -0.15, 19), this.fish, this.whale, shaft([1.5, 30, -5], [0, 0, 0], 4.2, 7.4, 0xc8fff0, 0.34), shaft([-9, 26, -16], [-10, 0, -8], 0.8, 1.9, 0xc8fff0, 0.24),
-      drift({ kind: 'bubble', count: 170, colors: [0xd8fff8, 0x9ff0f0], high: 15, wide: 46, speed: 0.8, size: 1.3 }), drift({ kind: 'mote', count: 130, colors: [0xa8fff0, 0xffffff], high: 11, wide: 40, size: 0.6 }));
+    this.root.add(under('water', [0x0b46a8, 0x1f9be6, 0xffffff], -0.15, 19), this.fish, this.whale, shaft([1.5, 30, -5], [0, 0, 0], 4.2, 7.4, 0xc8fff0, 0.34), shaft([-9, 26, -16], [-10, 0, -8], 0.8, 1.9, 0xc8fff0, 0.24),
+      drift({ kind: 'bubble', count: 170, colors: [0xd8fff8, 0x9ff0f0], high: 15, wide: 46, speed: 0.8, size: 1.3 }), drift({ kind: 'mote', count: 130, colors: [0xe4fff8, 0xffffff], high: 11, wide: 40, size: 0.6 }));
   }
 
   private floor(site: Site, lamps: Lamp[]) {
-    const pale = near(paved([0x9cc4bc, 0xaad0c4, 0x8fb8b4, 0xb8dacb], { vary: 0.12, dim: 16 }), lamps), teal = near(paved([0x2f8590, 0x379198, 0x287886], { vary: 0.16, edge: 1.3, dim: 16 }), lamps), deep = near(paved([0x1f4a72, 0x25547e], { edge: 1.4, dim: 16 }), lamps), gold = near(paved([0xd8b45c, 0xe4c26c], { vary: 0.1, dim: 16 }), lamps), roll = dice(3);
-    site.add('floor', turned([[24, -0.17], [0, -0.16]], 28), plain(0x174a66, 0.1));
+    const pale = near(paved([0xa0bce0, 0xacc8e6, 0x94b0da, 0xb8d0e8], { vary: 0.12, dim: 16 }), lamps), teal = near(paved([0x4c98d0, 0x58a4d8, 0x408cc8], { vary: 0.16, edge: 1.3, dim: 16 }), lamps), deep = near(paved([0x3c60b4, 0x446abc], { edge: 1.4, dim: 16 }), lamps), gold = near(paved([0xf0bc54, 0xf8cc68], { vary: 0.1, dim: 16 }), lamps), roll = dice(3);
+    site.add('floor', turned([[24, -0.17], [0, -0.16]], 28), plain(0x1c54b4, 0.1));
     // In the middle, small tiles, and on them the beast that the hall was built to please.
     site.add('floor', turned([[1.1, -0.1], [1.1, 0], [0, 0]], 16), deep);
     for (let i = 0, r = 1.13; i < 7; i++, r += 0.56) ringOf(site, r, r + 0.54, 10 + i * 5, i === 6 ? gold : i % 2 ? deep : teal, i + 2, { gap: 0.016, cut: 0.02, bumps: 0.006, loose: 0.2 });
@@ -89,7 +94,7 @@ export class Rotunda implements PlaceView {
     for (let i = 0; i < 20; i++) { const a = (i / 20) * PI * 2, at: Spot = [sin(a) * 11.52, 0.012, cos(a) * 11.52]; site.add('floor', flatLine(i % 5 ? swirl(0, 0, 0.62, 1.5, 0, 1) : rune((['wave', 'cup', 'spiral', 'circle'] as RuneId[])[i / 5], 1.3), i % 5 ? 0.14 : 0.13), i % 5 ? crest : plain(GOLD), { at, turn: [0, a + PI, 0] }); }
     // The three platforms, which the tide does not reach.
     PLINTHS.forEach(({ x, z, r, up = 0 }, n) => site.group({ at: [x, 0, z], turn: [0, Math.atan2(x, z) + PI, 0] }, () => {
-      site.add('tall', turned([[r + 0.16, -0.05], [r + 0.16, 0.14], [r + 0.08, 0.2], [r + 0.02, up - 0.06], [r - 0.06, up]], 24), near(shaded(0x3f7484, 0x8cbcb8, 0xdcf0dc, 0.12), lamps));
+      site.add('tall', turned([[r + 0.16, -0.05], [r + 0.16, 0.14], [r + 0.08, 0.2], [r + 0.02, up - 0.06], [r - 0.06, up]], 24), near(shaded(0x5c7cc4, 0xb0ccf0, 0xffffff, 0.1), lamps));
       for (let i = 0; i < 12; i++) site.add('floor', slab(sector(r * 0.52, r - 0.07, (i / 12) * PI * 2, ((i + 1) / 12) * PI * 2, 2), { top: up, gap: 0.02, cut: 0.03, deep: 0.1 }), i % 2 ? pale : teal);
       site.add('floor', turned([[r * 0.52, up - 0.05], [r * 0.5, up], [0, up]], 16), deep);
       site.add('glow', turned([[r + 0.1, up - 0.2], [r + 0.1, up - 0.13]], 24), plain(0x8ffff0));
@@ -97,14 +102,14 @@ export class Rotunda implements PlaceView {
       site.add('glow', flatLine(rune((['wave', 'cup', 'circle'] as RuneId[])[n], 1.35), 0.14), plain(0xd8fff4), { at: [0, up + 0.012, 0] });
     }));
     // Sand and weed have come in at the edges.
-    const sand = near(soil(0x4f8a92, 0xb8d4b8, { size: 2, dim: 22, steep: 0x3a6a78 }), lamps);
+    const sand = near(soil(0x8cc4d4, 0xf4ecc8, { size: 2, dim: 40, steep: 0x7ca4d0 }), lamps);
     site.add('floor', ground(12.4, 26, (x, z) => { const r = hypot(x, z); return hills(x * 2.1, z * 2.1, 5) * 0.2 - 0.17 + max(0, r - 15) * 0.09; }, 9, 64), sand);
-    for (let i = 0; i < 26; i++) { const a = (i / 26) * PI * 2 + roll() * 0.18, r = 15.6 + roll() * 1.9; if (i % 3 === 0) coral(site, 'tall', [sin(a) * r, 0.1, cos(a) * r], 0.8 + roll() * 0.7, i, near(plain([CORAL, 0xffa85c, 0xc46ad8, 0xff86a8][i % 4], 0.3), lamps)); else if (i % 3 === 1) weed(site, [sin(a) * r, 0, cos(a) * r], 1 + roll() * 1.2, i); else fronds(site, 'leaf', [sin(a) * r, 0.05, cos(a) * r], 0.9, 8, shaded(0x7a3f9c, 0xc070d0, 0xffb8e8), i, { up: 1.3, droop: 0.5, wide: 0.1 }); }
-    for (const [i, [a, r]] of ([[0.86, 15.9], [0.95, 16.3], [-1.75, 15.8], [2.5, 16.1], [-2.6, 15.9], [-2.52, 16.5]] as Flat[]).entries()) site.add('tall', jar(1.2 + (i % 2) * 0.4, 0.46), near(shaded(0x7a4438, 0xc07a5c, 0xf0b88c, 0.18), lamps), { at: [sin(a) * r, 0.16, cos(a) * r], turn: i % 3 === 2 ? [1.45, i, 0] : [0.05, i, 0.05] });
+    for (let i = 0; i < 26; i++) { const a = (i / 26) * PI * 2 + roll() * 0.18, r = 15.6 + roll() * 1.9; if (i % 3 === 0) coral(site, 'tall', [sin(a) * r, 0.1, cos(a) * r], 0.8 + roll() * 0.7, i, near(plain([CORAL, 0xffa85c, 0xc46ad8, 0xff86a8][i % 4], 0.3), lamps)); else if (i % 3 === 1) weed(site, [sin(a) * r, 0, cos(a) * r], 1 + roll() * 1.2, i); else fronds(site, 'leaf', [sin(a) * r, 0.05, cos(a) * r], 0.9, 8, shaded(0x8c3cb4, 0xdc74dc, 0xffc4ec), i, { up: 1.3, droop: 0.5, wide: 0.1 }); }
+    for (const [i, [a, r]] of ([[0.86, 15.9], [0.95, 16.3], [-1.75, 15.8], [2.5, 16.1], [-2.6, 15.9], [-2.52, 16.5]] as Flat[]).entries()) site.add('tall', jar(1.2 + (i % 2) * 0.4, 0.46), near(shaded(0x9c4448, 0xe0805c, 0xffc88c, 0.18), lamps), { at: [sin(a) * r, 0.16, cos(a) * r], turn: i % 3 === 2 ? [1.45, i, 0] : [0.05, i, 0.05] });
   }
 
   private hall(site: Site, lamps: Lamp[]) {
-    const stone: Paint = near(rising(shaded(...STONE, 0.18), -0.5, 6, 0.66), lamps), trim: Paint = near(shaded(0x4a7c8c, 0x98c4bc, 0xe8f8e0, 0.14), lamps), gold = near(shaded(0x9a7430, 0xe0b850, 0xfff0b0, 0.18), lamps), moss = topped(stone, 0x3a8a6c, 0x7cc88c, 0.74, 0.5), roll = dice(19);
+    const stone: Paint = near(rising(HALL, -0.5, 5, 0.8), lamps), trim: Paint = near(shaded(0x5c80c4, 0xb0d0f4, 0xffffff, 0.1), lamps), gold = near(GILT, lamps), moss = topped(stone, 0x3ca864, 0xb8e45c, 0.74, 0.5), roll = dice(19);
     for (let i = 0; i < BAYS; i++) {
       const a = ((i + 0.5) / BAYS) * PI * 2, ruined = i === 4 || i === 10;
       site.group({ at: [sin(a) * FAR, -0.2, cos(a) * FAR], turn: [0, a, 0] }, () => {
@@ -115,20 +120,23 @@ export class Rotunda implements PlaceView {
         // The frieze: waves in gold on a dark band.
         if (!ruined) {
           site.add('far', brick(9.7, 1.0, 2.5, 0.1), stone, { at: [0, top - 0.15, 0] });
-          site.add('far', brick(9.7, 1.5, 2.2, 0.06), near(plain(0x1f5674, 0.14), lamps), { at: [0, top + 0.85, 0] });
+          site.add('far', brick(9.7, 1.5, 2.2, 0.06), near(plain(0x3450a8, 0.12), lamps), { at: [0, top + 0.85, 0] });
           for (let k = -1; k <= 1; k++) site.add('far', flatLine(swirl(k * 3, 0, 0.6, 1.5, 0, 1), 0.16), plain(GOLD, 0.14), { at: [0, top + 1.6, -1.14], turn: [-PI / 2, 0, 0] });
           site.add('far', brick(9.9, 0.7, 2.9, 0.12), trim, { at: [0, top + 2.35, 0] });
+          for (const y of [0.78, 2.3]) site.add('far', brick(9.8, 0.14, 2.6, 0.02), gold, { at: [0, top + y, 0] });
+          if (i % 2) garland(site, [-4.2, top + 3.1, -1.1], [4.2, top + 3.1, -1.1], { fat: 0.8, hang: 2.6, out: [0, 0.4, -1], greens: i % 4 === 1 ? WEED : KELP, seed: i, leaf: 0.46 });
+          else ivy(site, [{ at: [i % 4 ? 3.6 : -3.6, 5.4, -1.3], r: 1.1, out: [0, 0.3, -1], hang: 2.2 }], WEED, i, 0.4);
         }
       });
       // A rib of the dome goes up from each pier, to the ring round the hole.
       const b = (i / BAYS) * PI * 2, at = (r: number, y: number): Spot => [sin(b) * r, y, cos(b) * r];
       if (![4, 5, 10, 11].includes(i)) site.add('far', tube(curve(at(FAR + 0.6, 12), at(20, 18), at(15.4, 23.6), at(9.6, 27), at(6, 28)), { radius: t => 0.95 - t * 0.35, sides: 5, rings: 11 }), stone);
       else site.add('far', tube(curve(at(FAR + 0.6, 12), at(21, 15), at(19.4, 18.6)), { radius: t => 0.95 - t * 0.2, sides: 5, rings: 4 }), stone);
-      if (![3, 4, 5, 9, 10, 11].includes(i)) { const c = ((i + 1) / BAYS) * PI * 2, rows = [[FAR + 1, 12.4], [20.5, 18.2], [16, 23.6], [10, 27.2], [6.2, 28.2]] as Flat[]; site.add('far', loft(rows.slice(0, i % 4 === 1 ? 3 : 5).map(([r, y]) => [b, (b + c) / 2, c].map((d): Spot => [sin(d) * r, y, cos(d) * r]).reverse())), near(rising(plain(0x3a7488, 0.24), 8, 28, 1.2), lamps)); }
+      if (![3, 4, 5, 9, 10, 11].includes(i)) { const c = ((i + 1) / BAYS) * PI * 2, rows = [[FAR + 1, 12.4], [20.5, 18.2], [16, 23.6], [10, 27.2], [6.2, 28.2]] as Flat[]; site.add('far', loft(rows.slice(0, i % 4 === 1 ? 3 : 5).map(([r, y]) => [b, (b + c) / 2, c].map((d): Spot => [sin(d) * r, y, cos(d) * r]).reverse())), near(rising(plain(0x5488d4, 0.2), 8, 28, 1.2), lamps)); }
     }
     for (let i = 0; i < 18; i++) if (i % 6 !== 4) { const a = (i / 18) * PI * 2; site.add('far', brick(2.1, 1.1, 1.4, 0.14), trim, { at: [sin(a) * 5.9, 27.6, cos(a) * 5.9], turn: [0, a, 0] }); }
     // The keepers, in robes and hoods, each with a lamp in both hands.
-    const robe = near(shaded(0x2f5f78, 0x7cb0b4, 0xd4ecd8, 0.18), lamps), dark = plain(0x0e2438, 0.2);
+    const robe = near(shaded(0x5068b8, 0x9cb8ec, 0xf0faff, 0.16), lamps), dark = plain(0x18245c, 0.2);
     KEEPERS.forEach((a, n) => site.group({ at: [sin(a) * 18.9, -0.05, cos(a) * 18.9], turn: [0, a + PI, 0], size: 1.12 }, () => {
       const broken = n === 5;
       site.add('tall', brick(2.5, 0.7, 2.5, 0.12), stone);
@@ -142,17 +150,17 @@ export class Rotunda implements PlaceView {
       site.add('glow', rock(0.34, 0.34, 0.34, 6, 20, 2), shaded(0x5fd8cc, PEARL, 0xffffff), { at: [0, 3.5, 1.2] });
     }));
     for (const [i, a] of [((4 + 0.5) / BAYS) * PI * 2, ((10 + 0.5) / BAYS) * PI * 2].entries()) { rubble(site, 'tall', [sin(a) * 17.4, 0, cos(a) * 17.4], 1.8, 8, 0.85, moss, i + 5, 0.15); site.add('far', brick(5.4, 1.2, 1.9, 0.14), moss, { at: [sin(a) * 19.6, 0.4, cos(a) * 19.6], turn: [0.3, a + 0.5, 0.24] }); }
-    for (let i = 0; i < 22; i++) { const a = roll() * PI * 2, r = 19.4 + roll() * 1.2, y = 9.6 + roll() * 0.6; site.add('far', tube(curve([sin(a) * r, y, cos(a) * r], [sin(a) * (r - 0.3), y - 1.4, cos(a) * (r - 0.3)], [sin(a + 0.02) * r, y - 2 - roll() * 2.6, cos(a + 0.02) * r]), { radius: t => 0.1 * (1 - t * 0.7), sides: 3, rings: 4 }), plain(0x2f8a70, 0.3)); }
+    for (let i = 0; i < 22; i++) { const a = roll() * PI * 2, r = 19.4 + roll() * 1.2, y = 9.6 + roll() * 0.6; site.add('far', tube(curve([sin(a) * r, y, cos(a) * r], [sin(a) * (r - 0.3), y - 1.4, cos(a) * (r - 0.3)], [sin(a + 0.02) * r, y - 2 - roll() * 2.6, cos(a + 0.02) * r]), { radius: t => 0.1 * (1 - t * 0.7), sides: 3, rings: 4 }), plain(0x4cb064, 0.3)); }
   }
 
   /** What is outside: a drowned town, a wreck, and gardens of coral and weed. */
   private sea(site: Site) {
-    const roll = dice(51), sand = soil(0x3a7f90, 0x9cc8b8, { size: 6, dim: 999, steep: 0x2f6478 }), high = (x: number, z: number) => -0.4 + (hypot(x, z) - 24) * 0.05 + hills(x * 0.7, z * 0.7, 4) * 2.2 * min(1, (hypot(x, z) - 24) / 14), stone = topped(shaded(0x1f4a66, 0x4c8494, 0x9cccc4, 0.2), 0x3a8a7c, 0x74bc9c, 0.74, 0.5);
+    const roll = dice(51), sand = soil(0x74b8dc, 0xe8ecd0, { size: 6, dim: 999, steep: 0x5c90d0 }), high = (x: number, z: number) => -0.4 + (hypot(x, z) - 24) * 0.05 + hills(x * 0.7, z * 0.7, 4) * 2.2 * min(1, (hypot(x, z) - 24) / 14), stone = topped(shaded(0x4070c4, 0x7cb4ec, 0xd4f4ff, 0.16), 0x4cb884, 0xb4e87c, 0.74, 0.5);
     site.add('far', ground(25, 110, high, 9, 48), sand);
     for (let i = 0; i < 44; i++) {
       const a = roll() * PI * 2, r = 25.5 + roll() * 20, x = sin(a) * r, z = cos(a) * r, y = high(x, z) - 0.2;
       if (i % 3 === 0) coral(site, 'far', [x, y, z], 2.2 + roll() * 2.6, i + 40, plain([CORAL, 0xffa85c, 0xc46ad8, 0xff86a8, 0x7a6af0][i % 5], 0.3));
-      else if (i % 3 === 1) site.add('far', rock(1.6 + roll() * 2, 1.2 + roll() * 2.4, 1.5 + roll() * 1.6, i, 16, 3), stone, { at: [x, y + 0.5, z], turn: [0, i, 0] });
+      else if (i % 3 === 1) cliff(site, 'far', [x, y, z], { wide: 2.4 + roll() * 1.6, high: 2 + roll() * 4, seed: i, stone: { ...PALE_ROCK, side: 0x9cbcec, shade: 0x6484cc, cap: 0x4cb884, capLight: 0xb4e87c }, many: 7, ledge: 1.4, grows: i % 2 ? WEED : KELP });
       else for (let k = 0; k < 3; k++) weed(site, [x + (roll() - 0.5) * 3, y, z + (roll() - 0.5) * 3], 5 + roll() * 7, i * 3 + k, 'far');
     }
     // Towers and temples of the town, where the water turns blue.
@@ -170,7 +178,7 @@ export class Rotunda implements PlaceView {
       });
     });
     // A ship lies on its side behind the arches.
-    const wood = topped(shaded(0x2f3c50, 0x5c6c70, 0x9ca894, 0.24), 0x3a8a7c, 0x74bc9c, 0.8, 0.4);
+    const wood = topped(shaded(0x5c4c80, 0xa88490, 0xf0ccac, 0.22), 0x4cb884, 0xb4e87c, 0.8, 0.4);
     site.group({ at: [31, 0.4, -25], turn: [0.12, 0.7, 0.42], size: 1.15 }, () => {
       const hull = (t: number, s: number): Spot => { const w = 3.6 * sin(min(1, t * 1.35 + 0.1) * PI * 0.62) * (t > 0.85 ? 1 - (t - 0.85) * 5 : 1), a = (s - 0.5) * PI * 0.92; return [sin(a) * w, 3.6 - cos(a) * 3.6 + abs(t - 0.45) * 2.4, (t - 0.5) * 19]; };
       for (let n = 0; n < 9; n++) { const t = n / 8; site.add('far', tube(curve(...[0, 0.17, 0.33, 0.5, 0.67, 0.83, 1].map(s => hull(t, s))), { radius: () => 0.24, sides: 4, rings: 9 }), wood); }
@@ -205,7 +213,7 @@ function weed(site: Site, at: Spot, high: number, seed: number, layer: 'leaf' | 
     for (const s of [-1, 1]) spots.push(a[0], a[1], a[2], a[0] + s * dx * l - dz * l * 0.24, a[1] + l * 0.8, a[2] + s * dz * l + dx * l * 0.24, a[0] + s * dx * l * 1.1, a[1] + l * 1.5, a[2] + s * dz * l * 1.1);
     ts.push(...Array(12).fill((t0 + t1) / 2));
   }
-  const paint: Paint = (p, to) => { to.copy(hue(0x1f6a5c)).lerp(hue(0x7cd88c), p.t * 0.8 + p.chance * 0.2); };
+  const paint: Paint = (p, to) => { to.copy(hue(0x1c7c64)).lerp(hue(0xbcec64), p.t * 0.8 + p.chance * 0.2); };
   site.add(layer, shape(spots, ts), paint, { at }, 0.12 * high ** 0.7);
 }
 const wedgeOf = (near: number, far: number, from: number, to: number, deep: number) => cutout([[sin(from) * near, cos(from) * near], [sin(from) * far, cos(from) * far], [sin(to) * far, cos(to) * far], [sin(to) * near, cos(to) * near]], deep, 0.06);

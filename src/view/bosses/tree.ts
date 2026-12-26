@@ -6,9 +6,10 @@ import { boulder, flat, mesh } from '../models';
 import type { SpellView } from '../spell-view';
 import { clamp01, ease, groundMark, settle, type BossFrame, type BossView } from './boss';
 import { Clay, blade, crack, crystal, curve, dice, horn, lerp, lit, loop, plain, rock, shaded, swirl, topped, tube, type Line, type Paint, type Spot } from './clay';
+import { DANGER, edged, warning } from '../warnings';
 
 const { sin, cos, PI, max, min, abs } = Math;
-const BARK = shaded(0x33241a, 0x6e4f36, 0xad8a5e, 0.35), MOSSY = topped(BARK, 0x4f6b2c, 0x86a344, 0.45, 0.6), OLD = shaded(0x4a433e, 0x8d8377, 0xd2c8b6, 0.35), CLAW = shaded(0x5c4430, 0xa48459, 0xe2cc9c), DEEP = plain(0x1d140f);
+const BARK = shaded(0x4a2c44, 0x9a6442, 0xe2b070, 0.3), MOSSY = topped(BARK, 0x3c8a3c, 0xb8dc48, 0.45, 0.6), OLD = shaded(0x605878, 0xb4a898, 0xf4e8cc, 0.3), CLAW = shaded(0x74505c, 0xc89c64, 0xfae0a8), DEEP = plain(0x2c1c38);
 /** Painted pale, because the light in it changes its colour. */
 const LIGHT = plain(0xffffff, 0.12), SOFT = plain(0xb9d8a8, 0.3), LEAF = shaded(0x6f7a68, 0xc2ccb4, 0xffffff, 0.45);
 
@@ -40,8 +41,8 @@ export class TreeView implements BossView {
 
     // Marks for the root lanes: the whole lane at once, and a fill that runs out along it as the roots come.
     for (let i = 0; i < MOST_LANES; i++) {
-      const strip = () => new THREE.PlaneGeometry(LANE_HALF * 2, LANE_LENGTH).rotateX(-PI / 2).translate(0, 0, -LANE_LENGTH / 2);
-      const group = new THREE.Group(), whole = groundMark(strip(), 0xd8ff5a), fill = groundMark(strip(), 0xffd23a);
+      const strip = () => edged(new THREE.PlaneGeometry(LANE_HALF * 2, LANE_LENGTH, 8, 40), 8, 40).rotateX(-PI / 2).translate(0, 0, -LANE_LENGTH / 2);
+      const group = new THREE.Group(), whole = warning(strip(), 0xffa40a), fill = warning(strip(), DANGER.tree);
       whole.position.y = 0.06;
       fill.position.y = 0.075;
       group.add(whole, fill);
@@ -126,9 +127,9 @@ export class TreeView implements BossView {
       if (!group.visible) return;
       group.position.set(g.x, 0, g.z);
       group.rotation.y = -ways[i];
-      whole.material.opacity = 0.2 + warned * 0.2;
+      whole.material.opacity = 0.35 + warned * 0.25;
       fill.scale.z = max(0.01, warned);
-      fill.material.opacity = 0.35;
+      fill.material.opacity = 0.65;
     });
     const b = this.burst;
     if (g.attack === 'roots' && g.state === 'attack' && b.at > WARNING.roots / 2) {

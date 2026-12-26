@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import './brush';
 import type { Quality } from './quality';
 
 /** How a place colours what is seen in it: what its darks lean to, and how strong its colours and its glow are. */
@@ -27,7 +28,7 @@ const UP = `uniform sampler2D from; uniform vec2 dot1; uniform float share; vary
   void main() { vec3 c = vec3(0.0);
     for (int i = 0; i < 4; i++) { float s = i < 2 ? -1.0 : 1.0, u = i % 2 == 0 ? -1.0 : 1.0; c += texture2D(from, at + dot1 * vec2(s, u) * 0.75).rgb * 2.0 + texture2D(from, at + dot1 * (i % 2 == 0 ? vec2(s * 1.5, 0.0) : vec2(0.0, s * 1.5))).rgb; }
     gl_FragColor = vec4(c / 12.0 * share, 1.0); }`;
-const LAST = `uniform sampler2D now, soft, was; uniform vec3 shade, ring, eye, feet; uniform mat4 back; uniform vec2 dot1; uniform float tint, rich, glow, edge, plain, time; varying vec2 at;
+const LAST = `uniform sampler2D now, soft, was, deep; uniform vec3 ink; uniform vec2 lens, line1; uniform float inked; uniform vec3 shade, ring, eye, feet; uniform mat4 back; uniform vec2 dot1; uniform float tint, rich, glow, edge, plain, time; varying vec2 at;
   float grain(vec2 p) { return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.55); }
   float cloudy(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(grain(i), grain(i + vec2(1, 0)), f.x), mix(grain(i + vec2(0, 1)), grain(i + 1.0), f.x), f.y); }
   /** Finds which way an edge runs through this dot, and blends along it. Bright colours count as white, or their edges would stay hard. */
@@ -43,8 +44,22 @@ const LAST = `uniform sampler2D now, soft, was; uniform vec3 shade, ring, eye, f
     float l = light(wide);
     return l < low || l > high ? near : wide;
   }
+  /** One divided by how far away it is. That is even across a flat face, so whatever isn't even is an edge. */
+  float near1(vec2 p) { return 1.0 - texture2D(deep, p).r * lens.x; }
+  /** How sharply the shape bends between three dots in a row, from -1 where an edge stands out to 1 where two faces meet in a corner, and how far it falls away. */
+  vec2 bent(float a, float b, float c) { float left = (b - a) * lens.y / b, right = (c - b) * lens.y / b; return vec2((right - left) / sqrt((1.0 + left * left) * (1.0 + right * right)), max(b - a, b - c) / b); }
+  /** Draws a dark line round things and in deep corners, and a light one on edges that stand out. */
+  vec3 drawn(vec3 c) {
+    float m = near1(at);
+    if (m < lens.x * 0.00001 + 1.0 - lens.x + 0.0000005) return c; // the sky
+    vec2 x = bent(near1(at - vec2(line1.x, 0.0)), m, near1(at + vec2(line1.x, 0.0))), y = bent(near1(at - vec2(0.0, line1.y)), m, near1(at + vec2(0.0, line1.y)));
+    float far = 0.1 / m, edge = smoothstep(0.02, 0.06, max(x.y, y.y)), corner = smoothstep(0.35, 0.8, max(x.x, y.x)), ridge = smoothstep(0.35, 0.8, max(-x.x, -y.x)) * (1.0 - edge);
+    float much = inked * smoothstep(120.0, 25.0, far) * (1.0 - smoothstep(0.9, 1.4, max(c.r, max(c.g, c.b))));
+    c *= 1.0 + ridge * 0.35 * much;
+    return mix(c, ink + c * 0.12, max(edge * 0.85, corner * 0.5) * much);
+  }
   void main() {
-    vec3 c = smoothed() + texture2D(soft, at).rgb * glow;
+    vec3 c = drawn(smoothed()) + texture2D(soft, at).rgb * glow;
     if (plain < 1.0) c = mix(texture2D(was, at).rgb, c, plain);
     else if (edge < ${WHOLE.toFixed(2)}) {
       // Where the line of sight meets the ground, or how far above the horizon it goes.
@@ -85,7 +100,7 @@ export class Picture {
   private readonly up = pass(UP, { from: null, dot1: new THREE.Vector2(), share: 1 }, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendEquation: THREE.AddEquation });
   private readonly copy = pass('uniform sampler2D from, soft; uniform float glow; varying vec2 at; void main() { gl_FragColor = texture2D(from, at) + texture2D(soft, at) * glow; }', { from: null, soft: null, glow: 0 });
   private readonly last = pass(LAST, {
-    now: null, soft: null, was: null, shade: new THREE.Color(), ring: new THREE.Color(), eye: new THREE.Vector3(), feet: new THREE.Vector3(), back: new THREE.Matrix4(), dot1: new THREE.Vector2(), tint: 0, rich: 1, glow: 0, edge: WHOLE, plain: 1, time: 0,
+    now: null, soft: null, was: null, deep: null, ink: new THREE.Color(0x1c1b3a), lens: new THREE.Vector2(), line1: new THREE.Vector2(), inked: 1, shade: new THREE.Color(), ring: new THREE.Color(), eye: new THREE.Vector3(), feet: new THREE.Vector3(), back: new THREE.Matrix4(), dot1: new THREE.Vector2(), tint: 0, rich: 1, glow: 0, edge: WHOLE, plain: 1, time: 0,
   });
   private readonly size = new THREE.Vector2();
   private glowing = true;
@@ -107,7 +122,7 @@ export class Picture {
   private buffer(width: number, height: number, samples = 0, depthBuffer = false) {
     // Three small numbers for each colour. Four larger ones look the same and took a third longer for the whole picture.
     const kind = this.small ? { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat } : { type: THREE.UnsignedByteType, format: THREE.RGBAFormat };
-    return new THREE.WebGLRenderTarget(width, height, { ...kind, samples, depthBuffer, resolveDepthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
+    return new THREE.WebGLRenderTarget(width, height, { ...kind, samples, depthBuffer, resolveDepthBuffer: depthBuffer, depthTexture: depthBuffer ? new THREE.DepthTexture(width, height, THREE.UnsignedIntType) : null, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
   }
 
   /** Whether a new place is still spreading. */
@@ -177,6 +192,9 @@ export class Picture {
     u.soft.value = soft[0].texture;
     u.was.value = this.was?.texture ?? null;
     u.dot1.value.set(1 / this.scene.width, 1 / this.scene.height);
+    u.deep.value = this.scene.depthTexture;
+    u.lens.value.set(1 - camera.near / camera.far, this.scene.height / (2 * Math.tan((camera.fov * Math.PI) / 360)));
+    u.line1.value.set(1 / this.scene.width, 1 / this.scene.height);
     u.shade.value.setHex(grade.shade);
     u.ring.value.setHex(grade.ring);
     u.eye.value.copy(camera.position);

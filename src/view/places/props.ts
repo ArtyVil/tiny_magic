@@ -67,31 +67,31 @@ const shell: Loose = {
   count: 5, mould: barrel([[0.05, -0.2], [0.2, -0.05], [0.12, 0.12], [0.04, 0.24]], 0.7), knock: 'clay', vary: 0.4, lies: true,
   make: clay => { for (let i = 0; i < 6; i++) { const t = i / 6; clay.add('', turned([[0.21 * (1 - t) + 0.02, 0], [0.17 * (1 - t) + 0.02, 0.055], [0.12 * (1 - t), 0.08]], 8, i * 0.5), picked(i % 2 ? [0xf0b8a0, 0xe89a88] : [0xfff0dc, 0xf6dcc0]), { at: [0.02 * i, -0.16 + i * 0.07, 0] }); } clay.add('', turned([[0, -0.03], [0.12, -0.02], [0.21, 0]], 8), plain(0xf8c8b0), { at: [0, -0.16, 0] }); },
 };
-const prism: Loose = { count: 6, mould: barrel([[0.24, -0.26], [0.24, 0.26]], 2, 6), knock: 'pebble', vary: 0.35, make: clay => { clay.add('', turned([[0.22, -0.26], [0.25, -0.22], [0.25, 0.22], [0.21, 0.26], [0, 0.26]], 6), shaded(0x2c2252, 0x5c4a94, 0xa08ad8)); clay.add('', turned([[0, -0.26], [0.22, -0.26]], 6), plain(0x2c2252)); } };
+const prism: Loose = { count: 6, mould: barrel([[0.24, -0.26], [0.24, 0.26]], 2, 6), knock: 'pebble', vary: 0.35, make: clay => { clay.add('', turned([[0.22, -0.26], [0.25, -0.22], [0.25, 0.22], [0.21, 0.26], [0, 0.26]], 6), shaded(0x5c5498, 0xbc9cac, 0xf4dcb8)); clay.add('', turned([[0, -0.26], [0.22, -0.26]], 6), plain(0x5c5498)); } };
 const ice: Loose = { count: 5, mould: box(0.5, 0.44, 0.46, 1), knock: 'ice', vary: 0.4, breaks: { hard: 7, colors: [0xbfeaff, 0x8fd0f4, 0xeafaff] }, make: clay => { clay.add('', brick(0.5, 0.44, 0.46, 0.05), shaded(0x4a90c8, 0x8fd0f4, 0xeafaff)); } };
-const gem: Loose = { count: 4, mould: barrel([[0.05, -0.24], [0.13, -0.05], [0.12, 0.08], [0.03, 0.28]], 0.8, 6), knock: 'ice', vary: 0.5, lies: true, make: clay => { clay.add('', crystal(0.52, 0.13, 4), shaded(0x3a1420, 0x7a2434, 0xe0604a), { at: [0, -0.24, 0] }); clay.add('', turned([[0, -0.26], [0.13, -0.22]], 6), plain(0x3a1420)); } };
+const gem: Loose = { count: 4, mould: barrel([[0.05, -0.24], [0.13, -0.05], [0.12, 0.08], [0.03, 0.28]], 0.8, 6), knock: 'ice', vary: 0.5, lies: true, make: clay => { clay.add('', crystal(0.52, 0.13, 4), shaded(0x8c2c4c, 0xe0483c, 0xffb060), { at: [0, -0.24, 0] }); clay.add('', turned([[0, -0.26], [0.13, -0.22]], 6), plain(0x8c2c4c)); } };
 
 const CLAY = [0xc4683c, 0xe08a54, 0x9a4a2c];
 /** The loose things of each place. All are knee-high at most, so that they never hide a wizard, a spell or a warning. */
 const LOOSE: Record<PlaceId, Loose[]> = {
   training: [pumpkin, crate(4, 0.5), pot(4, 0.2, 0.44, [[0.2, 0x8f4a2e], [0.5, 0xc4683c], [0.62, 0xf0d8a8], [1, 0xc4683c]], CLAY)],
-  duel: [stones(7, 0.26, 0x3c4058, 0x7a829c, 0xb4bcd0), pot(5, 0.19, 0.46, [[0.3, 0x3a3f58], [0.45, 0xe8b45a], [0.6, 0x4a5270], [1, 0x5c6684]], [0x4a5270, 0xe8b45a, 0x3a3f58])],
-  golem: [pot(6, 0.22, 0.54, [[0.25, 0xb86a3a], [0.42, 0x3f9c94], [0.6, 0xe9cf9c], [1, 0xb86a3a]], [0xb86a3a, 0xe9cf9c, 0x3f9c94]), pot(4, 0.26, 0.36, [[0.4, 0xa9552f], [0.6, 0xf0c27c], [1, 0xa9552f]], [0xa9552f, 0xf0c27c]), stones(4, 0.24, 0x7a5038, 0xb88458, 0xe8bc88)],
+  duel: [stones(7, 0.26, 0x5c70b0, 0x9aacd4, 0xe4ecf8), pot(5, 0.19, 0.46, [[0.3, 0x3f64c4], [0.45, 0xffc85a], [0.6, 0xf4f0e4], [1, 0x3f64c4]], [0x3f64c4, 0xffc85a, 0xf4f0e4])],
+  golem: [pot(6, 0.22, 0.54, [[0.25, 0x3c58b8], [0.42, 0xf4f0e4], [0.6, 0xffc85a], [1, 0x3c58b8]], [0x3c58b8, 0xf4f0e4, 0xffc85a]), pot(4, 0.26, 0.36, [[0.4, 0xb03c4c], [0.6, 0xffd880], [1, 0xb03c4c]], [0xb03c4c, 0xffd880]), stones(4, 0.24, 0x3a4c8e, 0x7c98d0, 0xd4e6ff)],
   dragon: [skull, bone, gem],
-  titan: [log(6, 0.13, 0.7, [0x3a2a2c, 0x6a4c40, 0xb8c8d8], 0xd8b080), ice, pearl(4, 0.22, 0x8ab4e0, 0xdceaf8, 0xffffff, 'soft')],
-  roc: [prism, pearl(3, 0.2, 0xb87a24, 0xf0b840, 0xfff0a8, 'ice'), log(4, 0.06, 0.8, [0x3c2c3a, 0x74563e, 0xa88860], 0xcaa878)],
-  tree: [acorn, mushroom, log(4, 0.14, 0.7, [0x35302c, 0x6e5640, 0x8fae58], 0xd0aa74)],
-  kraken: [pot(5, 0.2, 0.6, [[0.3, 0xc87a5a], [0.45, 0x2a5a78], [0.62, 0xf0cc68], [1, 0xc87a5a]], [0xc87a5a, 0xf0cc68, 0x2a5a78]), shell, pearl(4, 0.16, 0x9ab8d0, 0xe0f4f4, 0xffffff, 'ice')],
+  titan: [log(6, 0.13, 0.7, [0x4a3048, 0x94604c, 0xe4ecf8], 0xf0c890), ice, pearl(4, 0.22, 0x8ab4e0, 0xdceaf8, 0xffffff, 'soft')],
+  roc: [prism, pearl(3, 0.2, 0xb87a24, 0xf0b840, 0xfff0a8, 'ice'), log(4, 0.06, 0.8, [0x5a3440, 0xa87054, 0xe8b880], 0xf0d0a0)],
+  tree: [acorn, mushroom, log(4, 0.14, 0.7, [0x5c3c5c, 0xb07c5c, 0x9ccc4c], 0xf0c888)],
+  kraken: [pot(5, 0.2, 0.6, [[0.3, 0xe0805c], [0.45, 0x3458b0], [0.62, 0xffd05c], [1, 0xe0805c]], [0xe0805c, 0xffd05c, 0x3458b0]), shell, pearl(4, 0.16, 0x9ab8d0, 0xe0f4f4, 0xffffff, 'ice')],
 };
 /** What lies on the ground of each place. */
 export const LYING: Record<PlaceId, Lying> = {
-  training: { count: 260, colors: [0xf2b632, 0xe8792c, 0xc4413a, 0xf6cf6a, 0xb0662c], size: 0.2, near: 3.4, far: 15 },
-  duel: { count: 150, colors: [0x3c3a4c, 0x5a5468, 0x8a5a48, 0xc8743c], size: 0.12, near: 2.6, far: 14.4, sinks: 0.7, light: 1.2 },
-  golem: { count: 170, colors: [0xb89a5a, 0x8a8a4a, 0xd8b878, 0xa8743c], size: 0.2, long: 2.6, near: 4, far: 15, sinks: 1 },
-  dragon: { count: 220, colors: [0x5c4a58, 0x3c3040, 0x8a7480, 0xa04a30], size: 0.12, near: 2, far: 15, sinks: 0.6, light: 1.3 },
+  training: { count: 260, colors: [0xffffff, 0xffc0d8, 0xf4ec54, 0x9cd84c, 0xffe89a], size: 0.2, near: 3.4, far: 15 },
+  duel: { count: 150, colors: [0xf4f04c, 0x9cd84c, 0xffffff, 0x6cb83c], size: 0.12, near: 2.6, far: 14.4, sinks: 0.7, light: 1.2 },
+  golem: { count: 170, colors: [0xf4f04c, 0xffd85a, 0x9cd04c, 0xffffff], size: 0.2, long: 2.6, near: 4, far: 15, sinks: 1 },
+  dragon: { count: 220, colors: [0x9cd84c, 0xf4ec54, 0xe8d0b0, 0xffa050], size: 0.12, near: 2, far: 15, sinks: 0.6, light: 1.3 },
   titan: { count: 240, colors: [0xffffff, 0xdcecfa, 0xc4def4], size: 0.11, long: 0.9, near: 3, far: 15, sinks: 0.8, light: 1.2 },
-  roc: { count: 170, colors: [0x2c2440, 0x4a3c6c, 0xffcf5c, 0x8a74c8], size: 0.22, long: 3.2, near: 3, far: 14.6, sinks: 0.6, light: 1.3 },
-  tree: { count: 280, colors: [0xe8762c, 0xffb84a, 0xc0402c, 0xffd46a, 0x8f5a2c], size: 0.2, near: 3, far: 15 },
+  roc: { count: 170, colors: [0xffffff, 0xffcf5c, 0x8c7ce0, 0x9cd84c], size: 0.22, long: 3.2, near: 3, far: 14.6, sinks: 0.6, light: 1.3 },
+  tree: { count: 220, colors: [0xffffff, 0xf4ec54, 0xffb4d0, 0x9cd84c, 0xc8e054], size: 0.2, near: 3, far: 15 },
   kraken: { count: 150, colors: [0x2f8a78, 0x5cb88a, 0xf4907a, 0xd8f0d8], size: 0.15, long: 2, near: 3, far: 15, sinks: 0.25, light: 0.7 },
 };
 
@@ -116,7 +116,7 @@ export class Props {
   private quiet = true;
 
   constructor(land: Land) {
-    const sea = land.place === 'kraken', roll = dice(land.place.length * 31 + land.place.charCodeAt(1)), taken: [number, number][] = [[0, 7], [0, -7], [0, -4], [0, 0], [2.6, 7], [-2.6, 7], [5.2, 7]];
+    const sea = land.place === 'kraken', roll = dice(land.place.length * 31 + land.place.charCodeAt(1)), taken: [number, number][] = [[0, 12.4], [0, 11], [0, 7], [0, -7], [0, -4], [0, 0], [2.6, 7], [-2.6, 7], [5.2, 7]];
     this.world = new Tumble(sea ? { gravity: 0.32, drag: 1.1 } : {});
     this.world.solids = this.solid(land);
     for (const kind of LOOSE[land.place]) {

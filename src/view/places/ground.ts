@@ -27,9 +27,17 @@ export const WIND = `
     vec2 d = p - gust.xy; float far = length(d) + 0.001;
     return d / far * gust.w * smoothstep(2.6, 0.0, abs(far - gust.z));
   }`;
-const NOISE = `
+export const NOISE = `
   float grain(vec2 p) { return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.55); }
   float cloudy(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(grain(i), grain(i + vec2(1, 0)), f.x), mix(grain(i + vec2(0, 1)), grain(i + 1.0), f.x), f.y); }`;
+
+/** Broad brush strokes, for a surface that knows its `spot`: patches a little lighter or darker, with an edge you can see. `size` is how many there are to a step. */
+export const STROKES = (size: number, much: number): string => `{
+    vec2 p = vec2(spot.x + spot.z * 0.7, spot.y * 1.5 + spot.z * 0.6 - spot.x * 0.5) * ${size.toFixed(2)};
+    p += 0.5 * vec2(cloudy(p * 1.7), cloudy(p * 1.7 + 9.0));
+    float a = cloudy(p * vec2(0.8, 2.1)), b = cloudy(p * vec2(2.3, 1.1) + 5.0);
+    diffuseColor.rgb *= 1.0 + ${much.toFixed(2)} * (smoothstep(0.56, 0.62, a) - smoothstep(0.42, 0.36, b) * 1.1);
+  }`;
 
 type Shader = { uniforms: Record<string, THREE.IUniform>; vertexShader: string; fragmentShader: string };
 /** Makes a lit surface into ground that shows marks. `soft` is 1 where feet sink in, such as grass or snow. */
@@ -43,7 +51,8 @@ export function floored(s: Shader): void {
     float rough = cloudy(spot.xz * 2.7), fine = grain(floor(spot.xz * 22.0));`)
     .replace('#include <color_fragment>', `#include <color_fragment>
       // Tiny differences, so that a large flat face isn't one colour.
-      diffuseColor.rgb *= 0.95 + 0.06 * rough + (0.05 + 0.05 * yields) * (fine - 0.5);
+      diffuseColor.rgb *= 0.95 + 0.06 * rough + 0.05 * yields * (fine - 0.5);
+      ${STROKES(0.55, 0.055)}
       if (left.r + left.g + left.b > 0.003) {
         // The side of a print that looks at the sun is lighter, and the other darker.
         float slope = left.r - texture2D(marks, at + vec2(0.0022, -0.003)).r;

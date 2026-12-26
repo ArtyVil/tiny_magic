@@ -1,17 +1,17 @@
 # Places to play in
 
-The eight places of the game, what each does in play, how they are built, what was measured, and what is left. Why they look and work this way is in [the design](superpowers/specs/2026-12-25-environments-design.md).
+The eight places of the game, what each does in play, how they are built, what was measured, and what is left. Why they work this way is in [the design](superpowers/specs/2026-12-25-environments-design.md). How they are painted is in [art/DESIGN.md](art/DESIGN.md).
 
 | Place | For | What is there |
 |---|---|---|
-| **The Rune Garden** | Practice | An autumn birch wood with carved stone rings, a round house and an airship moored in vines |
-| **The Circle of Blades** | Duels | A round platform in an amber sky, among giant swords and floating carved stones |
-| **The Buried Hall** | Stone golem | A desert temple half full of sand, with painted columns and a gate the shape of the golem |
-| **The Elder's Bones** | Fire dragon | A floor cracked by lava, with the skeleton of a far bigger dragon curled around it |
-| **The Last Hearth** | Frost titan | A frozen altar in the snow under northern lights, with the lit windows of a village below |
-| **The Broken Stair** | Storm roc | Violet basalt over a storm, with a spiral stair in pieces and the roc's nest |
-| **The Elder Roots** | Ancient tree | A clearing under roots as thick as towers, with star wells and rune stones |
-| **The Drowned Rotunda** | Tide kraken | A sunken ring of arches with hooded statues, and a ruined city beyond |
+| **The Rune Garden** | Practice | A meadow with round trees and a willow, windmills, a timber house and two carved stone rings |
+| **The Circle of Blades** | Duels | A green island high in a blue sky, among giant swords in ivy and floating islands with villages |
+| **The Buried Hall** | Stone golem | A ruined hall of blue stone with gold edges, tall windows, ivy, a red carpet and a hole where the golem came in |
+| **The Elder's Bones** | Fire dragon | A floor cracked by lava in a green valley of layered cliffs and waterfalls, with the skeleton of a far bigger dragon |
+| **The Last Hearth** | Frost titan | A frozen altar in the snow, with cliffs of round blocks, a cave with a blue pool, white firs and a village |
+| **The Broken Stair** | Storm roc | Pale stones on violet basalt above the clouds, with a stair in pieces, green islands and the roc's nest |
+| **The Elder Roots** | Ancient tree | A bright clearing under roots as thick as towers, with hanging leaves, blue wells and rune stones |
+| **The Drowned Rotunda** | Tide kraken | A sunken ring of navy and gold arches in weed, with hooded statues, and a ruined city beyond |
 
 Each is announced by name with its one rule when it begins, and has its own music and background sounds, which are in [sound.md](sound.md). The Spellbook has a **Places** tab with all of them, and each boss card says what its place is good for.
 
@@ -69,7 +69,7 @@ Choose **Duel a shadow** on the title, pause or result screen to fight a wizard 
 | The lantern run | `src/game/lanterns.ts` |
 | Names, stories and tips | `src/ui/place-text.ts` |
 | How each place looks | `src/view/places/`: `garden`, `blades`, `hall`, `bones`, `hearth`, `stair`, `roots`, `rotunda` |
-| What they are made with | `src/view/places/`: `kit` (joins shapes, see-through surfaces), `shapes`, `builders` (arches, trees, columns and so on), `flow` (lava, water, flames, dust), `air` (sky, fog, light and the grade of the picture), `ground` (the wind, and what the ground remembers), `meadow` (grass), `litter` (leaves), `props` (loose things) |
+| What they are made with | `src/view/places/`: `kit` (joins shapes, see-through surfaces), `shapes`, `builders` (arches, trees, columns and so on), `rocks` (cliffs, islands, boulders, icicles), `village` (houses and mills), `gothic` (pointed arches, windows, chandeliers, ivy), `leaves` (crowns, ivy and flowers), `clouds`, `flow` (lava, water, flames, dust), `air` (sky, fog, light and the grade of the picture), `ground` (the wind, and what the ground remembers), `meadow` (grass), `litter` (leaves), `props` (loose things) |
 
 `World.land` holds the state of the place. It is only numbers and names, because the match server sends it to everyone. The view reads it and never changes it.
 
@@ -93,7 +93,7 @@ Choose **Duel a shadow** on the title, pause or result screen to fight a wizard 
 
 ## Assets
 
-There are none to download, license or load: no pictures, models or recordings were added. Every place is made of shapes in code when it is first needed, like the characters and bosses. The nineteen reference pictures were used for direction only, and nothing in them is copied or included. Music and background sounds are made in code too.
+There are none to download, license or load: no pictures, models or recordings were added. Every place is made of shapes in code when it is first needed, like the characters and bosses. The nineteen reference pictures, and the five that the painted look follows, were used for direction only, and nothing in them is copied or included. Music and background sounds are made in code too.
 
 ## What was measured
 

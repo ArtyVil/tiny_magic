@@ -5,9 +5,10 @@ import { ARENA_RADIUS, type GameEvent } from '../../game/world';
 import { elementsOf, type SpellKind } from '../../spells';
 import { clamp01, ease, groundMark, settle, type BossFrame, type BossView } from './boss';
 import { Clay, Strands, blend, crack, crystal, curve, dice, fin, horn, loop, maze, plain, plate, rock, shaded, topped, tube, woven, type Line, type Paint, type Spot } from './clay';
+import { DANGER, inkRing, warning } from '../warnings';
 
 const { sin, cos, PI, max, min, abs, floor, round, asin } = Math;
-const HIDE = shaded(0x0e2038, 0x214e72, 0x5a9cba, 0.3), PALE = shaded(0x4e6a66, 0x93b0a2, 0xd8e6d0, 0.25), SHELL = shaded(0x0d1018, 0x252b38, 0x58657a, 0.35), WEB = blend([[0, 0x12324a], [0.55, 0x2c7a92], [1, 0x8fe0dc]]), CORAL = shaded(0x2a1620, 0x5b3440, 0x9a6a68, 0.35), BONE = plain(0xe6efe2);
+const HIDE = shaded(0x142a6c, 0x2a6cac, 0x78c8e0, 0.3), PALE = shaded(0x50789c, 0xa4d0bc, 0xecf6d8, 0.25), SHELL = shaded(0x181c48, 0x343e70, 0x7488b4, 0.35), WEB = blend([[0, 0x14408c], [0.55, 0x2c98c0], [1, 0xa4f4e4]]), CORAL = shaded(0x54204c, 0xa84c60, 0xec9878, 0.35), BONE = plain(0xe6efe2);
 const VEIN = plain(0x46c8ff, 0.2), EMBER = blend([[0, 0xffa050], [1, 0xff3a1a]], 0);
 const ARMS = 7, LINKS = 17, LINK = 0.31, LOCKS = 7, SEA = ARENA_RADIUS + 1.45, DEEP = 0.5, UNDER = 8.6, LEAP_SECONDS = 0.75;
 const WATER = new THREE.Color(0x1f9ab4), ICE = new THREE.Color(0xe6f8ff), SPARK = new THREE.Color(0xfff6a0);
@@ -37,7 +38,7 @@ export class KrakenView implements BossView {
   private readonly foam = groundMark(new THREE.RingGeometry(2.75, 3.0, 32).rotateX(-PI / 2), 0xc8fff6, 0.6);
   /** Where it will come up: a ring that follows its prey and turns white when it stops. */
   private readonly ring = new THREE.Group();
-  private readonly ringEdge = groundMark(new THREE.RingGeometry(BREACH_RADIUS - 0.25, BREACH_RADIUS, 48).rotateX(-PI / 2), 0x4ff0e0, 0.9);
+  private readonly ringEdge = warning(inkRing(BREACH_RADIUS), DANGER.kraken, 0.95);
   private readonly ringFill = groundMark(new THREE.CircleGeometry(BREACH_RADIUS, 40).rotateX(-PI / 2), 0x0b3a52, 0.6);
   private readonly sea: THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhongMaterial>;
   private readonly brim: THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhongMaterial>;
@@ -137,9 +138,9 @@ export class KrakenView implements BossView {
     if (g.spot) {
       const locked = g.timer <= BREACH_LOCK;
       this.ring.position.set(g.spot.x, y + 0.08, g.spot.z);
-      this.ringEdge.material.color.setHex(locked ? 0xffffff : 0x4ff0e0);
+      this.ringEdge.material.color.setHex(locked ? 0xfff0c0 : DANGER.kraken);
       this.ringFill.scale.setScalar(max(0.1, warned));
-      this.ringFill.material.color.setHex(locked ? 0x2fd8e8 : 0x0b3a52);
+      this.ringFill.material.color.setHex(locked ? DANGER.kraken : 0x101c58);
       if (!paused && this.ring.visible) spells.scatter(g.spot.x, y + 0.2, g.spot.z, (locked ? 160 : 60) * dt, { colors: [0xc8fff6, 0x6fd8f0], width: BREACH_RADIUS * 1.5, speed: 1.6, size: 0.2, life: 0.6, pull: -3 });
     }
     if (!paused && !won && g.attack === 'breath' && striking) {

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 /** Colours that several things share. Spells have their own, and so does each place. */
-export const COLORS = { rock: 0x6f6488, skin: 0xf0c3a0, wood: 0x7a4d3b, straw: 0xd9ae5f, golemGlow: 0xff6a3d } as const;
+export const COLORS = { rock: 0x8c86b4, skin: 0xf0c3a0, wood: 0xa05a3c, straw: 0xf0c456, golemGlow: 0xff6a3d } as const;
 /** What each place in a team wears on its cape, sash and gems. */
 export const ROBES = [0xe0742a, 0x3f66d6, 0xc23f74, 0x2a9d8f];
 

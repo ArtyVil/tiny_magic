@@ -3,7 +3,8 @@ import { RUNE_SHAPES } from '../../casting/rune';
 import type { RuneId } from '../../spells';
 import { clamp, crystal, dice, hue, plain, rock, shaded, step, tube, curve, type Line, type Paint, type Put, type Spot } from '../bosses/clay';
 import { rising, soft, type Layer, type Site } from './kit';
-import { cutout, hills, inset, sector, shape, slab, turned, wedge, brick, type Flat } from './shapes';
+import { puff, shades, type Card, type Greens, type Sprig } from './leaves';
+import { cutout, hills, sector, shape, slab, turned, wedge, brick, type Flat } from './shapes';
 
 const { PI, sin, cos, max, min, hypot, abs } = Math;
 
@@ -49,35 +50,6 @@ export function flatLine(points: Line, wide: number): THREE.BufferGeometry {
 
 // ---- Rock ----
 
-/** The rough underside of a floating piece of land, from its edge down to a point. */
-export function crag(far: number, deep: number, seed: number, { rows = 7, sides = 26, top = -0.4, lean = 0 } = {}): THREE.BufferGeometry {
-  const roll = dice(seed), bumps = Array.from({ length: (rows + 1) * sides }, () => roll()), spots: number[] = [], ts: number[] = [];
-  const at = (n: number, s: number): Spot => {
-    const t = n / rows, k = s % sides, b = bumps[n * sides + k], a = (k / sides) * PI * 2, r = n === rows ? 0 : far * (1 - t) ** 0.72 * (n ? 0.78 + b * 0.4 : 1) * (1 - 0.1 * (n % 2));
-    return [sin(a) * r + lean * t * t * far, top - deep * (t ** 0.9 + (n && n < rows ? (b - 0.5) * 0.12 : 0)), cos(a) * r];
-  };
-  for (let n = 0; n < rows; n++) for (let s = 0; s < sides; s++) {
-    const [a, b, c, d] = [at(n, s), at(n, s + 1), at(n + 1, s + 1), at(n + 1, s)];
-    spots.push(...a, ...d, ...c, ...a, ...c, ...b);
-    ts.push(1 - n / rows, 1 - (n + 1) / rows, 1 - (n + 1) / rows, 1 - n / rows, 1 - (n + 1) / rows, 1 - n / rows);
-  }
-  return shape(spots, ts);
-}
-/** A mountain or a cliff with a flat top, standing on the origin. `steep` is how wide its top is, as a share. */
-export function mesa(far: number, high: number, seed: number, { rows = 6, sides = 13, steep = 0.6 } = {}): THREE.BufferGeometry {
-  const roll = dice(seed), bumps = Array.from({ length: (rows + 1) * sides }, () => roll()), folds = Array.from({ length: sides }, () => 0.8 + roll() * 0.4), spots: number[] = [], ts: number[] = [];
-  const at = (n: number, s: number): Spot => {
-    const t = n / rows, k = s % sides, b = bumps[n * sides + k], a = ((k + 0.3 * (n % 2)) / sides) * PI * 2, ledge = n % 2 ? 1.05 : 0.95, r = far * (1 - (1 - steep) * t ** 0.7) * folds[k] * (0.88 + b * 0.24) * ledge;
-    return [sin(a) * r, high * (t + (n && n < rows ? (b - 0.5) * 0.08 : n ? b * 0.05 : 0)), cos(a) * r];
-  };
-  for (let n = 0; n < rows; n++) for (let s = 0; s < sides; s++) {
-    const [a, b, c, d] = [at(n, s), at(n, s + 1), at(n + 1, s + 1), at(n + 1, s)], [t0, t1] = [n / rows, (n + 1) / rows];
-    spots.push(...a, ...b, ...c, ...a, ...c, ...d);
-    ts.push(t0, t0, t1, t0, t1, t1);
-    if (n === rows - 1) { spots.push(...d, ...c, 0, high * 1.03, 0); ts.push(1, 1, 1); }
-  }
-  return shape(spots, ts);
-}
 /** A round pillar painted in bands. Each band is [how high it reaches as a share, its colour], and `wide` gives its thickness along the way. */
 export function pillar(high: number, wide: (t: number) => number, bands: [number, number][], sides = 12): { shape: THREE.BufferGeometry; paint: Paint } {
   const cuts = [...new Set([0, ...bands.map(b => b[0]), ...Array.from({ length: 7 }, (_, i) => i / 6)])].sort((a, b) => a - b);
@@ -198,29 +170,10 @@ export function cottage(site: Site, layer: Layer, { wide, deep, high, steep = 1.
 
 // ---- Things that grow ----
 
-/** A clump of leaves: a cut shape with loose leaves round it, so that its edge isn't smooth. */
-export function clump(site: Site, at: Spot, size: number, colors: [dark: number, middle: number, light: number], seed: number, { leaves = 14, flat = 0.75, layer = 'leaf' as Layer, corners = 16, leaf = 0, above = false } = {}): void {
-  const roll = dice(seed), [dark, middle, light] = colors;
-  // Leaves that are looked up at have the light behind them.
-  const paint: Paint = (p, to) => { const k = clamp((above ? 0.42 - p.out.y * 0.16 : p.out.y * 0.45 + 0.45) + (p.chance - 0.5) * (above ? 0.9 : 0.5)); if (k < 0.5) to.copy(hue(dark)).lerp(hue(middle), k * 2); else to.copy(hue(middle)).lerp(hue(light), k * 2 - 1); };
-  site.add(layer, rock(size, size * flat, size * 0.95, seed, corners, 2.2), paint, { at, turn: [0, roll() * 6, 0] }, 0.07 * size);
-  if (!leaves) return;
-  const middleOf = at[1];
-  const spots: number[] = [], ts: number[] = [], v = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
-  for (let i = 0; i < leaves; i++) {
-    const up = 1 - 1.6 * roll(), turn = roll() * PI * 2, r = Math.sqrt(1 - min(1, up * up)), long = (leaf || size * 0.36) * (0.72 + roll() * 0.56);
-    v.set(cos(turn) * r * size, up * size * flat, sin(turn) * r * size).multiplyScalar(0.9 + roll() * 0.16);
-    a.set(roll() - 0.5, roll() - 0.5, roll() - 0.5).normalize().multiplyScalar(long);
-    b.set(roll() - 0.5, roll() - 0.5, roll() - 0.5).cross(a).normalize().multiplyScalar(long * 0.42);
-    const p = v.toArray(), q: Spot = [v.x + a.x * 0.5 + b.x, v.y + a.y * 0.5 + b.y, v.z + a.z * 0.5 + b.z], s: Spot = [v.x + a.x * 0.5 - b.x, v.y + a.y * 0.5 - b.y, v.z + a.z * 0.5 - b.z], e: Spot = [v.x + a.x, v.y + a.y, v.z + a.z];
-    spots.push(...p, ...q, ...e, ...p, ...e, ...s);
-    ts.push(...Array(6).fill(1));
-  }
-  const loose = site.add(layer, shape(spots, ts), (p, to) => { const k = p.chance * 0.55 + (p.out.y * 0.5 + 0.5) * 0.1 + (p.at.y - middleOf) / (size * flat) * 0.28 + 0.18; if (k < 0.4) to.copy(hue(dark)).lerp(hue(middle), max(0, k) / 0.4); else to.copy(hue(middle)).lerp(hue(light), min(1, (k - 0.4) / 0.5)); }, { at }, -0.1 * size), { position, normal } = loose.attributes;
-  const heart = new THREE.Vector3();
-  for (let i = 0; i < position.count; i++) heart.add(v.fromBufferAttribute(position, i));
-  heart.divideScalar(position.count);
-  for (let i = 0; i < position.count; i++) { v.fromBufferAttribute(position, i).sub(heart); v.y /= flat; v.normalize(); normal.setXYZ(i, v.x, v.y, v.z); }
+/** A round clump of leaves with a dark heart, so that nothing shows through it. */
+export function clump(site: Site, at: Spot, size: number, colors: Greens, seed: number, { leaves = 40, flat = 0.78, leaf = 0, of, kind }: { leaves?: number; flat?: number; leaf?: number; of?: { at: Spot; size: number }; kind?: Sprig } = {}): void {
+  site.add('far', rock(size * 0.66, size * flat * 0.6, size * 0.66, seed, 10, 2.1), plain(colors[0], 0.1), { at });
+  site.leaves(puff(at, size, colors, seed, { many: leaves, flat, leaf, of, kind }));
 }
 /** Grass or reeds: thin blades that bend. */
 export function tuft(site: Site, [x, y, z]: Spot, high: number, count: number, colors: number[], seed: number, layer: Layer = 'leaf', spread = 0.35): void {
@@ -233,14 +186,6 @@ export function tuft(site: Site, [x, y, z]: Spot, high: number, count: number, c
   }
   site.add(layer, shape(spots, ts), (p, to) => { to.copy(hue(colors[min(colors.length - 1, Math.floor(p.chance * colors.length))])).multiplyScalar(0.6 + p.t * 0.55); }, { at: [x, y, z] }, 0.14 * high);
 }
-/** A floating piece of land far away, with something on it. */
-export function isle(site: Site, at: Spot, size: number, top: Paint, under: Paint, seed: number, on?: () => void): void {
-  site.group({ at }, () => {
-    site.add('far', slab(inset(sector(0, size, 0, PI * 2, 9).slice(0, -2), 0), { top: 0, gap: 0, cut: size * 0.06, deep: size * 0.2 }), top);
-    site.add('far', crag(size, size * 1.5, seed, { rows: 5, sides: 11, top: -size * 0.12 }), under);
-    on?.();
-  });
-}
 export { rising };
 export type { Put };
 /** Turns numbers for a place on the ground into ones that don't repeat, for paint that changes over a surface. */
@@ -250,26 +195,22 @@ export const soil = (dark: number, light: number, { size = 1, dim = 16, steep = 
   to.copy(hue(dark)).lerp(hue(light), clamp(mottle(p.at.x, p.at.z, size) * 0.8 + p.t * 0.3 - 0.05)).lerp(hue(steep), step(0.92, 0.6, p.out.y));
   to.multiplyScalar(1 - 0.3 * step(dim, dim + 9, hypot(p.at.x, p.at.z)));
 });
-export interface Birch { high?: number; leaves: [number, number, number]; seed: number; lean?: Flat; layer?: Layer; rich?: number }
-/** A birch: a pale trunk with dark marks, and leaves in clumps that start well above anyone's head. */
-export function birch(site: Site, at: Spot, { high = 9, leaves, seed, lean = [0, 0], layer = 'tall', rich = 1 }: Birch): void {
-  const roll = dice(seed), bark: Paint = (p, to) => { to.copy(hue(0x6f6a72)).lerp(hue(0xe9e2d6), step(0, 0.16, p.t)).multiplyScalar(0.82 + 0.2 * p.chance + (p.out.x + p.out.y) * 0.04); }, thick = high * 0.028 + 0.06;
-  const mid: Spot = [lean[0] * 0.35 + (roll() - 0.5) * 0.5, high * 0.45, lean[1] * 0.35 + (roll() - 0.5) * 0.5], top: Spot = [lean[0], high * 0.86, lean[1]], way = curve([0, -0.3, 0], mid, top);
-  const near = layer === 'tall', sway: Layer = near ? 'leaf' : layer;
-  site.group({ at, turn: [0, 0, 0] }, () => {
-    site.add(layer, tube(way, { radius: t => thick * (1 - t * 0.72) * (t < 0.06 ? 1.55 : 1), sides: near ? 7 : 5, rings: near ? 7 : 4 }), bark);
-    if (near) for (let i = 0; i < 8; i++) { // the marks
-      const t = 0.08 + i * 0.09 + roll() * 0.04, p = way.getPointAt(t), a = roll() * PI * 2, r = thick * (1 - t * 0.72) * 0.94;
-      site.add(layer, rock(thick * (0.5 + roll() * 0.4), 0.035 + roll() * 0.05, 0.05, seed + i, 7, 2.4), plain(0x3b3640), { at: [p.x + sin(a) * r, p.y, p.z + cos(a) * r], turn: [0, a, 0] });
+export interface Grown { high?: number; leaves: Greens; seed: number; lean?: Flat; layer?: Layer; /** How wide its crown is. */ rich?: number; bark?: [number, number, number]; kind?: Sprig; /** Where its lowest leaves start, as a share of its height. */ bare?: number }
+/** A round tree: a short crooked trunk that forks, and a crown of many small leaves, light on top and deep blue-green below. */
+export function tree(site: Site, at: Spot, { high = 9, leaves, seed, lean = [0, 0], layer = 'tall', rich = 1, bark: tones = [0x3a2436, 0x7a4a3c, 0xc08a58], kind, bare = 0.4 }: Grown): void {
+  const roll = dice(seed), near = layer === 'tall', bark = shaded(...tones, 0.2), thick = high * 0.034 + 0.08;
+  const mid: Spot = [lean[0] * 0.3 + (roll() - 0.5) * high * 0.09, high * 0.3, lean[1] * 0.3 + (roll() - 0.5) * high * 0.09], top: Spot = [lean[0], high * 0.72, lean[1]], way = curve([0, -0.3, 0], mid, top);
+  const wide = high * 0.36 * rich, tall = high * (1 - bare) / 2, of = { at: [lean[0], high * bare + tall, lean[1]] as Spot, size: tall * 1.05 };
+  site.group({ at }, () => {
+    site.add(layer, tube(way, { radius: t => thick * (1.05 - t * 0.6) * (t < 0.08 ? 1.7 : 1) * (1 + 0.1 * sin(t * 19 + seed)), sides: near ? 7 : 5, rings: near ? 7 : 4 }), bark);
+    if (near) for (let i = 0; i < 5; i++) { const a = i * 1.26 + roll() * 0.6, r = thick * (3 + roll() * 2.4); site.add(layer, tube(curve([sin(a) * thick * 0.6, 0.4, cos(a) * thick * 0.6], [sin(a) * r * 0.5, 0.12, cos(a) * r * 0.5], [sin(a + 0.4) * r, -0.14, cos(a + 0.4) * r]), { radius: t => thick * 0.6 * (1 - t * 0.7), sides: 4, rings: 3 }), bark); } // roots
+    const ring = near ? 6 : 4;
+    for (let i = 0; i < ring; i++) {
+      const a = (i / ring) * PI * 2 + roll() * 0.5, r = wide * (0.52 + roll() * 0.14), y = high * bare + tall * (0.5 + (i % 2) * 0.34 + roll() * 0.2), size = wide * (0.5 + roll() * 0.1), end: Spot = [lean[0] + sin(a) * r, y, lean[1] + cos(a) * r];
+      if (near) { const from = way.getPointAt(0.55 + (i % 3) * 0.12); site.add(layer, tube(curve(from.toArray() as Spot, [(from.x + end[0]) / 2, (from.y + end[1]) / 2 - high * 0.03, (from.z + end[2]) / 2], end), { radius: k => thick * 0.42 * (1 - k * 0.6), sides: 4, rings: 3 }), bark); }
+      clump(site, end, size, leaves, seed + i * 3, { leaves: near ? 62 : 26, of, kind, leaf: near ? size * 0.36 : size * 0.5 });
     }
-    if (near) for (let i = 0; i < 4; i++) { const a = roll() * 6, r = thick * (3.4 + roll() * 3); site.add(layer, tube(curve([sin(a) * thick * 0.5, 0.35, cos(a) * thick * 0.5], [sin(a) * r * 0.5, 0.1, cos(a) * r * 0.5], [sin(a + 0.4) * r, -0.12, cos(a + 0.4) * r]), { radius: t => thick * 0.5 * (1 - t * 0.7), sides: 4, rings: 3 }), bark); } // roots
-    const many = near ? 5 : 3;
-    for (let i = 0; i < many; i++) {
-      const t = 0.62 + (i / many) * 0.36, p = way.getPointAt(min(1, t)), a = i * 2.4 + roll(), r = high * (0.2 + roll() * 0.1) * (1.15 - t * 0.5), end: Spot = [p.x + sin(a) * r, p.y + high * (0.08 + roll() * 0.06), p.z + cos(a) * r];
-      if (near) site.add(layer, tube(curve(p.toArray() as Spot, [p.x + sin(a) * r * 0.5, p.y + high * 0.03, p.z + cos(a) * r * 0.5], end), { radius: k => thick * 0.34 * (1 - k * 0.6), sides: 4, rings: 3 }), bark);
-      clump(site, end, high * (0.13 + roll() * 0.05) * rich, leaves, seed + i * 3, { leaves: near ? 105 : 16, layer: sway, corners: near ? 18 : 12 });
-    }
-    clump(site, [top[0], high * 0.93, top[2]], high * 0.17 * rich, leaves, seed + 40, { leaves: near ? 125 : 20, layer: sway, corners: near ? 18 : 13 });
+    clump(site, [lean[0], high * bare + tall * 1.3, lean[1]], wide * 0.66, leaves, seed + 40, { leaves: near ? 105 : 40, of, kind, flat: tall * 0.72 / (wide * 0.66), leaf: near ? wide * 0.2 : wide * 0.3 });
   });
 }
 /** A ring of carved stones that stands on its edge, partly in the ground. It faces along z. */
@@ -304,17 +245,21 @@ export function wall(site: Site, layer: Layer, { long, block, high, deep, course
 }
 /** A clay jar. */
 export const jar = (high: number, wide: number): THREE.BufferGeometry => turned([[wide * 0.4, 0], [wide * 0.86, high * 0.24], [wide, high * 0.5], [wide * 0.74, high * 0.76], [wide * 0.4, high * 0.86], [wide * 0.52, high], [wide * 0.36, high * 0.99], [0, high * 0.8]], 9);
-/** A fir: rings of branches that get smaller, with snow on them or not. */
-export function fir(site: Site, layer: Layer, at: Spot, high: number, colors: [dark: number, middle: number, light: number], seed: number, tiers = 5): void {
-  // Dark at the edge of every ring of branches, and light, or white with snow, towards the trunk.
-  const roll = dice(seed), needles: Paint = (p, to) => { if (p.out.y < 0) to.copy(hue(colors[0])); else to.copy(hue(colors[1])).lerp(hue(colors[2]), clamp(p.t * 1.5 - 0.28 + (p.chance - 0.5) * 0.5)).multiplyScalar(0.92 + p.out.x * 0.12); };
-  site.group({ at, turn: [(roll() - 0.5) * 0.08, roll() * 6, (roll() - 0.5) * 0.08] }, () => {
-    site.add(layer, turned([[high * 0.045, -0.3], [high * 0.03, high * 0.4]], 5), plain(0x3d3040, 0.2));
-    for (let i = 0; i < tiers; i++) { const t = i / tiers, r = high * 0.27 * (1 - t * 0.82), y = high * (0.14 + t * 0.7), h = high * 0.3 * (1 - t * 0.35), n = 7; // a star, so that its edge is jagged
-      const spots: number[] = [], ts: number[] = [];
-      for (let s = 0; s < n * 2; s++) { const a = (s / (n * 2)) * PI * 2 + i, b = ((s + 1) / (n * 2)) * PI * 2 + i, p = s % 2 ? 0.66 : 1.06, q = s % 2 ? 1.06 : 0.66; spots.push(sin(a) * r * p, y - (p > 1 ? h * 0.14 : 0), cos(a) * r * p, sin(b) * r * q, y - (q > 1 ? h * 0.14 : 0), cos(b) * r * q, 0, y + h, 0, sin(b) * r * q, y - (q > 1 ? h * 0.14 : 0), cos(b) * r * q, sin(a) * r * p, y - (p > 1 ? h * 0.14 : 0), cos(a) * r * p, 0, y + h * 0.1, 0); ts.push(0, 0, 1, 0, 0, 0); }
-      site.add(layer, shape(spots, ts), needles);
+/** A fir: rings of needles that get smaller towards its tip, round a dark core. With pale colours it stands in frost. */
+export function fir(site: Site, layer: Layer, at: Spot, high: number, colors: Greens, seed: number, { rich = 1, tiers = 6 } = {}): void {
+  const roll = dice(seed + 70), cards: Card[] = [], heart: Spot = [0, high * 0.5, 0], round = high * 0.2 * rich;
+  site.group({ at, turn: [0, roll() * 6, 0] }, () => {
+    site.add(layer, turned([[high * 0.04, -0.4], [high * 0.028, high * 0.4]], 5), plain(0x5a3a48, 0.2));
+    site.add(layer, turned([[0, high * 0.12], [high * 0.17 * rich, high * 0.17], [high * 0.08 * rich, high * 0.55], [0, high * 0.94]], 7), plain(colors[0], 0.12));
+    for (let i = 0; i < tiers; i++) {
+      const t = i / tiers, r = high * 0.25 * rich * (1 - t * 0.88), y = high * (0.17 + t * 0.7), n = max(3, Math.round(10 * (1 - t * 0.72)));
+      for (let k = 0; k < n; k++) for (const [far, up, light] of [[1, 0, 0.3], [0.58, 0.05, 0]]) {
+        const a = ((k + roll() * 0.5) / n) * PI * 2 + i, spot: Spot = [sin(a) * r * far, y + high * (up - 0.035 * far), cos(a) * r * far];
+        cards.push({ at: spot, out: [sin(a), 0.5, cos(a)], color: shades(colors, clamp(0.12 + light + t * 0.25 + roll() * 0.42)), size: high * 0.1 * (1.3 - t * 0.72), kind: 'needle', heart, round, swing: 0.02, turn: (roll() - 0.5) * 0.5 });
+      }
     }
+    cards.push({ at: [0, high * 0.94, 0], out: [0, 1, 0.3], color: shades(colors, 0.9), size: high * 0.05, kind: 'needle', heart, round, swing: 0.02 });
+    site.leaves(cards);
   });
 }
 /** Fronds that fall outwards from a middle, for palms and ferns. */

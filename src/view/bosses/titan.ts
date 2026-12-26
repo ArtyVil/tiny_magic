@@ -4,8 +4,8 @@ import { Pace, ease, settle, type BossFrame, type BossView } from './boss';
 import { Clay, Strands, blend, crack, crystal, curve, dice, horn, icy, lit, loop, plain, plate, rock, shaded, swirl, tube, type Line, type Paint, type Spot } from './clay';
 
 const { sin, cos, PI, max } = Math;
-const STEEL = shaded(0x26405c, 0x52809f, 0xa6cde2), DEEP = shaded(0x182a40, 0x335370, 0x6590ad), ICE = icy(0x1c68a8, 0x58bfe8, 0xe9ffff), PALE = shaded(0x4f7f9f, 0x9cc9de, 0xeafaff);
-const GOLD = plain(0xe9b860, 0.3), HORN = blend([[0, 0x132136], [0.6, 0x2b4a68], [1, 0x9fd4ea]]), IRON = shaded(0x2c3036, 0x6d747c, 0xb9c1c6), LIGHT = blend([[0, 0x9ff6ff], [1, 0xffffff]], 0);
+const STEEL = shaded(0x284684, 0x5c98cc, 0xc4eafa), DEEP = shaded(0x1c2e6c, 0x3a66a4, 0x7cb4dc), ICE = icy(0x1c68a8, 0x58bfe8, 0xe9ffff), PALE = shaded(0x4f7f9f, 0x9cc9de, 0xeafaff);
+const GOLD = plain(0xe9b860, 0.3), HORN = blend([[0, 0x1c2a60], [0.6, 0x34609c], [1, 0xb4e6f8]]), IRON = shaded(0x2c3036, 0x6d747c, 0xb9c1c6), LIGHT = blend([[0, 0x9ff6ff], [1, 0xffffff]], 0);
 
 /** The frost titan: a horned giant of dark ice in broken plates, with a crown of great crystals growing from its back, claws of ice, and gold that binds it. About 6.6 units tall, facing -z. */
 export class TitanView implements BossView {

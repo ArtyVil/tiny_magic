@@ -1,14 +1,15 @@
 import * as THREE from 'three';
 import type { Spot } from '../bosses/clay';
 import type { Grade } from '../picture';
+import { paintClouds, SHEET } from './clouds';
 import { shared } from './kit';
 
 /** The sky, the light and the haze of a place. Changing them costs nothing, because it is the same lamps and the same sky every time. */
 export interface Air {
   top: number; middle: number; horizon: number; /** Below the edge of the land. */ below: number;
   sun: number; /** Where it stands, which is only where it is seen: shadows always fall the same way. */ sunAt: Spot; /** 0 hides it. */ sunSize: number;
-  /** Clouds: their colour, how many from 0 to 1, how large, and how much they turn round the middle of the sky. */
-  cloud: number; clouds: number; cloudSize?: number; swirl?: number;
+  /** Clouds: their colour in the light and in the shade, and how many from 0 to 1. */
+  cloud: number; cloudShade?: number; clouds: number;
   stars?: number; /** Bands of light that wave across a cold sky. */ aurora?: number; auroraColor?: number;
   fog: number; near: number; far: number;
   /** The colour and strength of the light that casts shadows, of the one from behind the camera, and of the sky and the ground. */
@@ -17,8 +18,8 @@ export interface Air {
 }
 
 const FRAGMENT = `
-  uniform vec3 top, middle, horizon, below, sun, sunAt, cloud, auroraColor;
-  uniform float sunSize, clouds, cloudSize, swirl, stars, aurora, time;
+  uniform vec3 top, middle, horizon, below, sun, sunAt, cloud, cloudShade, auroraColor; uniform sampler2D sheet;
+  uniform float sunSize, clouds, stars, aurora, time;
   varying vec3 way;
   float grain(vec2 p) { return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.55); }
   float soft(vec2 p) {
@@ -44,13 +45,20 @@ const FRAGMENT = `
       c += aurora * curtain * mix(auroraColor, top + 0.25, smoothstep(0.0, 0.3, high)) * smoothstep(2.6, 0.8, abs(a));
     }
     if (clouds > 0.0) {
-      vec2 at = w.xz / (abs(w.y) + 0.16) * 1.25 / cloudSize;
-      if (swirl != 0.0) { float turn = swirl / (0.35 + length(at)) + time * 0.05; at = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * at; }
-      at += vec2(time * 0.011, time * 0.004);
-      float n = soft(at * 1.1) * 0.55 + soft(at * 2.7 + 7.3) * 0.3 + soft(at * 6.1 + 2.1) * 0.15;
-      float thick = smoothstep(1.0 - clouds, 1.12 - clouds * 0.75, n + (w.y < 0.0 ? 0.12 : 0.0)), lit = smoothstep(0.35, 0.75, n) * (0.65 + 0.35 * max(s, 0.0));
-      vec3 paint = mix(mix(cloud, middle, 0.45), cloud + sun * day * 0.18 * pow(max(s, 0.0), 6.0), lit);
-      c = mix(c, w.y < 0.0 ? mix(paint, below, smoothstep(-0.1, -0.7, w.y) * 0.8) : paint, thick * 0.8 * smoothstep(0.0, 0.1, abs(w.y + 0.02)));
+      // Two halves of one painted sheet: heaps on the horizon, and what drifts above them, a little faster.
+      float a = atan(w.x, -w.z) / 3.14159265, up = asin(w.y);
+      vec2 low = vec2(a + time * 0.0004, (up - BANK) / TALL), high = vec2(a * 1.0 + 0.37 + time * 0.0009, (up - LOOSE) / TALL);
+      vec4 p = low.y > 0.0 && low.y < 1.0 ? texture2D(sheet, vec2(low.x, low.y * 0.5)) : vec4(0.0), q = high.y > 0.0 && high.y < 1.0 ? texture2D(sheet, vec2(high.x, high.y * 0.5 + 0.5)) : vec4(0.0);
+      q *= smoothstep(0.35, 0.7, clouds);
+      p *= smoothstep(0.0, 0.3, clouds);
+      p = q + p * (1.0 - q.a);
+      if (p.a > 0.004) {
+        vec2 t = p.rg / p.a;
+        // Three paints: shade, a middle and light, with short steps between.
+        vec3 paint = mix(cloudShade, mix(cloudShade, cloud, 0.62), smoothstep(0.24, 0.42, t.x));
+        paint = mix(paint, cloud + sun * day * 0.25 * pow(max(s, 0.0), 6.0), smoothstep(0.56, 0.74, t.x));
+        c = mix(c, mix(paint, c, t.y * 0.55), p.a);
+      }
     }
     c *= 1.0 + (grain(gl_FragCoord.xy * 0.37) - 0.5) * 0.03; // hides the steps between colours that are nearly the same
     gl_FragColor = vec4(c, 1.0);
@@ -66,17 +74,18 @@ export class Weather {
   private readonly around = new THREE.HemisphereLight(0xb9a5e8, 0x6b5a66, 1.9);
   private now: Air | null = null;
 
-  constructor(private readonly scene: THREE.Scene) {
+  constructor(private readonly scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
     const color = () => ({ value: new THREE.Color() }), number = () => ({ value: 0 });
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(180, 32, 20), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: {
-        top: color(), middle: color(), horizon: color(), below: color(), sun: color(), cloud: color(), auroraColor: color(), sunAt: { value: new THREE.Vector3(0, 0, -1) },
-        sunSize: number(), clouds: number(), cloudSize: { value: 1 }, swirl: number(), stars: number(), aurora: number(), time: shared.time,
+        top: color(), middle: color(), horizon: color(), below: color(), sun: color(), cloud: color(), cloudShade: color(), sheet: { value: null }, auroraColor: color(), sunAt: { value: new THREE.Vector3(0, 0, -1) },
+        sunSize: number(), clouds: number(), stars: number(), aurora: number(), time: shared.time,
       },
       vertexShader: 'varying vec3 way; void main() { way = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: FRAGMENT,
+      fragmentShader: FRAGMENT.replace('BANK', SHEET.bank.toFixed(2)).replace('LOOSE', SHEET.loose.toFixed(2)).replaceAll('TALL', SHEET.tall.toFixed(2)),
     }));
+    this.sky.material.uniforms.sheet.value = paintClouds(renderer).texture;
     this.sky.renderOrder = 5; // after everything solid, so that what is hidden is not painted
     scene.fog = new THREE.Fog(0xb0718f, 45, 170);
     this.sun.position.set(9, 14, -16);
@@ -90,8 +99,9 @@ export class Weather {
     const u = this.sky.material.uniforms, fog = this.scene.fog as THREE.Fog;
     for (const key of ['top', 'middle', 'horizon', 'below', 'sun', 'cloud'] as const) u[key].value.setHex(air[key]);
     u.auroraColor.value.setHex(air.auroraColor ?? 0x4affb0);
+    if (air.cloudShade === undefined) u.cloudShade.value.copy(u.cloud.value).lerp(u.middle.value, 0.6); else u.cloudShade.value.setHex(air.cloudShade);
     u.sunAt.value.set(...air.sunAt);
-    Object.entries({ sunSize: air.sunSize, clouds: air.clouds, cloudSize: air.cloudSize ?? 1, swirl: air.swirl ?? 0, stars: air.stars ?? 0, aurora: air.aurora ?? 0 }).forEach(([key, v]) => { u[key].value = v; });
+    Object.entries({ sunSize: air.sunSize, clouds: air.clouds, stars: air.stars ?? 0, aurora: air.aurora ?? 0 }).forEach(([key, v]) => { u[key].value = v; });
     fog.color.setHex(air.fog);
     Object.assign(fog, { near: air.near, far: air.far });
     this.sun.color.setHex(air.light);

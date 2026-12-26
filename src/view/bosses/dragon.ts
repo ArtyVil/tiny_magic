@@ -4,8 +4,8 @@ import { Pace, ease, limb, thread, type BossFrame, type BossView } from './boss'
 import { Clay, Strands, between, blade, blend, clamp, crack, crystal, curve, dice, fin, horn, hue, lerp, lit, plain, plate, rock, shaded, step, tube, type Body, type Paint, type Spot } from './clay';
 
 const { sin, cos, PI, max, min, floor } = Math;
-const CRIMSON = shaded(0x4f0d1a, 0x9c1a26, 0xd63a3a, 0.3), MAROON = shaded(0x1f0911, 0x3c111d, 0x641d2a), BLACK = shaded(0x120d13, 0x2b2229, 0x5b4a52), CREAM = shaded(0xb98a66, 0xebc9a2, 0xfdebcb);
-const GOLD = shaded(0x8f4a0e, 0xe89a2c, 0xffe08a, 0.45), HAIR = blend([[0, 0x2a0b15], [0.72, 0x5f1624], [1, 0xff7a22]]), EMBER = blend([[0, 0xffc24a], [1, 0xff4a12]], 0), HORN = blend([[0, 0x3a2a30], [0.55, 0x171116], [1, 0x0c090c]]), IVORY = plain(0xfff0d2);
+const CRIMSON = shaded(0x5c1040, 0xc02a34, 0xf6603c, 0.3), MAROON = shaded(0x341044, 0x641e50, 0x9c3450), BLACK = shaded(0x20183c, 0x3e3458, 0x786a8c), CREAM = shaded(0xc88474, 0xfcd6a4, 0xfff4d2);
+const GOLD = shaded(0x8f4a0e, 0xe89a2c, 0xffe08a, 0.45), HAIR = blend([[0, 0x3a1040], [0.68, 0x8c1e34], [1, 0xff8a28]]), EMBER = blend([[0, 0xffc24a], [1, 0xff4a12]], 0), HORN = blend([[0, 0x54406c], [0.55, 0x2c2448], [1, 0x1c1838]]), IVORY = plain(0xfff0d2);
 
 /** Its spine: this many joints, this far apart. The first is at its head and the last at the tip of its tail. */
 const JOINTS = 34, GAP = 0.85, LONG = (JOINTS - 1) * GAP, CHEST = 3.5, HIP = 14.2;

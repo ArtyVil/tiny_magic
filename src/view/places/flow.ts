@@ -11,10 +11,15 @@ const LOOKS: Record<Kind, string> = {
   lava: `vec2 q = p * 0.55; q += 0.7 * vec2(soft(q + time * 0.06), soft(q.yx - time * 0.05));
     float n = soft(q * 1.4) * 0.6 + soft(q * 3.3 + time * 0.1) * 0.4, seam = 1.0 - smoothstep(0.0, 0.17, abs(n - 0.5));
     c = mix(deep, bright, smoothstep(0.25, 0.75, n)); c = mix(c, hot, seam * (0.75 + 0.25 * sin(time * 1.7 + p.x)));`,
-  // Broad colour with thin moving lines of light.
-  water: `vec2 q = p * 0.8 + vec2(time * 0.05, 0.0); float a = soft(q + soft(q * 1.7 + time * 0.22) * 1.2), b = soft(q * 1.9 - time * 0.13 + 4.0);
-    float line = pow(1.0 - abs(a - b), 9.0);
-    c = mix(deep, bright, smoothstep(0.2, 0.9, a)) + hot * line * 0.55;`,
+  // Clear water over round stones, with white foam that branches and drifts.
+  water: `vec2 q = p + 0.05 * vec2(sin(p.y * 5.0 + time * 1.3), cos(p.x * 4.0 + time * 1.1)); vec3 bed = stones(q * 1.35);
+    c = mix(deep, bright, 0.25 + 0.55 * bed.z + 0.3 * smoothstep(0.1, 0.5, bed.y)); c = mix(deep * 0.75, c, smoothstep(0.02, 0.09, bed.y));
+    c = mix(c, deep, 0.45 * smoothstep(0.85, 0.2, rim)); c = mix(c, bright * 1.35 + 0.06, 0.35 * smoothstep(0.55, 0.62, soft(p * 0.8 + time * 0.12)));
+    vec2 f = p * 0.75 + vec2(time * 0.05, -time * 0.035); f += 0.9 * vec2(soft(f * 1.6), soft(f * 1.6 + 7.0)); float n = soft(f * 1.7), wide = 0.02 + 0.035 * soft(f * 3.1 + 3.0);
+    float foam = smoothstep(wide, wide * 0.45, abs(n - 0.5)) * smoothstep(0.42, 0.56, soft(p * 0.7 + time * 0.06 + 11.0));
+    foam = max(foam, smoothstep(0.93, 0.95, rim + 0.09 * soft(p * 3.0 + time * 0.3)) * 0.9);
+    vec2 g = p * 3.2 + vec2(time * 0.1, 0.0); foam = max(foam, step(0.93, grain(floor(g))) * smoothstep(0.2, 0.12, length((fract(g) - 0.5) * vec2(0.7, 1.5))));
+    c = mix(c, hot, foam);`,
   // Dark, with veins that flicker one after another.
   storm: `vec2 q = p * 0.6 + 0.6 * vec2(soft(p * 0.9), soft(p.yx * 0.9 + 3.0)); float beat = floor(time * 5.0), n = soft(q * 1.7);
     float vein = 1.0 - smoothstep(0.0, 0.08, abs(n - 0.5)), blink = step(0.62, grain(floor(p * 0.16) + beat * 0.13)) * (0.6 + 0.4 * sin(time * 40.0));
@@ -34,22 +39,29 @@ export function flowing(kind: Kind, deep: number, bright: number, hot: number, r
     uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), deep: { value: hue(deep).clone() }, bright: { value: hue(bright).clone() }, hot: { value: hue(hot).clone() }, rest: { value: hue(rest).clone() }, show: { value: 1 }, time: shared.time },
     vertexShader: `varying vec2 p;
       #include <fog_pars_vertex>
-      attribute float ready; varying float full;
+      attribute float ready; varying float full, rim;
       void main() {
+        rim = min(1.0, length(position.xz));
         #ifdef USE_INSTANCING
           vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0); full = ready; p = position.xz * length(instanceMatrix[0].xyz);
         #else
-          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); full = 1.0; p = position.xz;
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); full = 1.0; p = position.xz; rim = 0.0;
         #endif
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
-    fragmentShader: `uniform vec3 deep, bright, hot, rest; uniform float time, show; varying vec2 p; varying float full;
+    fragmentShader: `uniform vec3 deep, bright, hot, rest; uniform float time, show; varying vec2 p; varying float full, rim;
       #include <fog_pars_fragment>
       float grain(vec2 p) { return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.55); }
       float soft(vec2 p) {
         vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(grain(i), grain(i + vec2(1, 0)), f.x), mix(grain(i + vec2(0, 1)), grain(i + 1.0), f.x), f.y);
+      }
+      /** Round stones that touch: how near the middle of one is, how far its edge, and its own shade. */
+      vec3 stones(vec2 p) {
+        vec2 i = floor(p), f = fract(p); vec3 near = vec3(9.0, 9.0, 0.0);
+        for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 o = vec2(float(x), float(y)), h = vec2(grain(i + o), grain(i + o + 17.3)); float d = length(o + 0.15 + 0.7 * h - f); if (d < near.x) near = vec3(d, near.x, grain(i + o + 5.1)); else near.y = min(near.y, d); }
+        return vec3(near.x, near.y - near.x, near.z);
       }
       void main() {
         vec3 c;
@@ -230,5 +242,40 @@ export function shaft(at: Spot, to: Spot, near: number, far: number, color: numb
   mesh.position.copy(a).add(b).multiplyScalar(0.5);
   mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), a.sub(b).normalize());
   mesh.renderOrder = 7;
+  return mesh;
+}
+
+export interface Fall { /** The middle of its upper edge. */ at: Spot; wide: number; high: number; turn?: number; /** How far its foot stands out from its edge. */ out?: number }
+/** Water that falls over an edge: white threads on blue, with foam at the top, along both sides and where it lands. */
+export function falls(all: Fall[]): THREE.Mesh {
+  const at: number[] = [], way: number[] = [], rows = 7;
+  for (const { at: [x, y, z], wide, high, turn = 0, out = high * 0.12 } of all) {
+    const c = Math.cos(turn), s = Math.sin(turn), put = (u: number, t: number) => { const w = u * wide * (0.5 + 0.09 * t), f = out * (1 - (1 - t) ** 2.2); at.push(x + c * w + s * f, y - high * t ** 1.15, z - s * w + c * f); way.push(u * wide * 0.5 + x, t * high, u, t); };
+    for (let i = 0; i < rows; i++) for (const [u, k] of [[-1, 0], [-1, 1], [1, 1], [-1, 0], [1, 1], [1, 0]]) put(u, (i + k) / rows);
+  }
+  const mesh = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at, 3)).setAttribute('way', new THREE.Float32BufferAttribute(way, 4)), new THREE.ShaderMaterial({
+    fog: true, side: THREE.DoubleSide, uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), time: shared.time },
+    vertexShader: `varying vec4 w;
+      attribute vec4 way;
+      #include <fog_pars_vertex>
+      void main() { w = way; vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mvPosition;
+      #include <fog_vertex>
+      }`,
+    fragmentShader: `varying vec4 w; uniform float time;
+      #include <fog_pars_fragment>
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
+      float soft(vec2 p) { vec2 i = floor(p), f = fract(p); f *= f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + 1.0), f.x), f.y); }
+      void main() {
+        float down = w.y - time * 3.4, thread = soft(vec2(w.x * 3.2, down * 0.34)) * 0.62 + soft(vec2(w.x * 8.0, down * 0.6 + 7.0)) * 0.38;
+        float foam = smoothstep(0.8, 1.0, abs(w.z) + 0.16 * soft(vec2(w.x * 3.0, down))) + smoothstep(0.8, 1.02, w.w + 0.2 * soft(vec2(w.x * 2.0, down * 1.4))) + smoothstep(0.1, 0.0, w.w);
+        vec3 color = mix(vec3(0.03, 0.2, 0.62), vec3(0.16, 0.56, 0.95), smoothstep(0.3, 0.42, thread));
+        color = mix(color, vec3(0.62, 0.86, 1.0), smoothstep(0.54, 0.6, thread));
+        color = mix(color, vec3(1.0), clamp(smoothstep(0.66, 0.7, thread) + foam, 0.0, 1.0));
+        gl_FragColor = vec4(color, 1.0);
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+  }));
+  mesh.matrixAutoUpdate = false;
   return mesh;
 }

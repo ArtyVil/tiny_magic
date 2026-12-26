@@ -4,7 +4,7 @@ import { ACORN_EVERY, ACORN_FLIGHT, BLIZZARD_RADIUS, BLOOM_RADIUS, EXPLOSION, GA
 import { seenBy } from '../game/duel';
 import type { Player, World } from '../game/world';
 import { isSignature, type SpellKind } from '../spells';
-import { burst, circle, fadeEnds, part, solid, spread, UP, type Look } from './look';
+import { burst, circle, fadeEnds, part, solid, spread, swirl, UP, type Look } from './look';
 import { boulder } from './models';
 import { Particles } from './particles';
 import { shedSignature, signatureLook } from './signature-looks';
@@ -34,9 +34,12 @@ function build(kind: SpellKind, e: Effect, w: World): Look {
   const add = <T extends THREE.Object3D>(o: T) => { root.add(o); return o; };
   switch (kind) {
     case 'fire': {
-      const core = add(part(new THREE.IcosahedronGeometry(0.28, 1), 0xfff0b8, 1, 0, UP)), shell = add(part(new THREE.IcosahedronGeometry(0.45, 1), color, 0.6, 0, UP));
+      const core = add(part(new THREE.IcosahedronGeometry(0.28, 1), 0xfff0b8, 1, 0, UP)), shell = add(part(new THREE.IcosahedronGeometry(0.45, 2), 0xff5a14, 0.8, 0, UP));
+      core.renderOrder = 1; // its bright heart shows through
+      const tails = [[0.44, 1.7, 0xff5a14, 0.8], [0.26, 1.15, 0xffe07a, 1]].map(([r, long, tint, o]) => add(part(new THREE.ConeGeometry(r, long, 7, 3, true).rotateX(Math.PI / 2).translate(0, 0, long / 2), tint, o, 0, UP)));
       return { root, update(f, t) {
-        if (!f.stage) return void shell.scale.setScalar(1 + Math.sin(f.age * 40) * 0.15);
+        tails.forEach((tail, i) => { tail.visible = !f.stage; tail.scale.set(1, 1, 0.8 + Math.sin(f.age * 34 + i * 2) * 0.2); tail.rotation.z = f.age * 9; });
+        if (!f.stage) return void shell.scale.setScalar(1 + Math.sin(f.age * 40) * 0.1);
         const size = burst(t * 1.6) * EXPLOSION;
         shell.scale.setScalar(size / 0.45);
         core.scale.setScalar((size * 0.6) / 0.28);
@@ -58,7 +61,7 @@ function build(kind: SpellKind, e: Effect, w: World): Look {
       } };
     }
     case 'wind': case 'sandstorm': {
-      const arcs = spread(5).map(i => add(part(new THREE.TorusGeometry(1, 0.05 + 0.02 * (i % 2), 4, 18, Math.PI * 0.6).rotateX(Math.PI / 2).rotateY(Math.PI * 0.8), color, 0.8, 0, 0.5 + (i % 3) * 0.55)));
+      const arcs = spread(5).map(i => add(part(swirl(1, 0.05 + 0.02 * (i % 2), 4, 18, Math.PI * 0.6).rotateX(Math.PI / 2).rotateY(Math.PI * 0.8), color, 0.8, 0, 0.5 + (i % 3) * 0.55)));
       return { root, update(_, t) {
         arcs.forEach((arc, i) => {
           const far = Math.max(0.01, burst(t * 1.3 - i * 0.09) * (8 - i * 0.9));
@@ -118,7 +121,7 @@ function build(kind: SpellKind, e: Effect, w: World): Look {
     case 'firewhirl': case 'tornado': case 'waterspout': {
       const tall = kind === 'tornado' ? 6.5 : kind === 'waterspout' ? 4.6 : 3.8, wide = kind === 'tornado' ? 2.4 : kind === 'waterspout' ? 1.5 : WHIRL_RADIUS * 0.8;
       const rings = spread(10).map(i => {
-        const up = i / 9, r = add(part(new THREE.TorusGeometry(0.3 + up ** 1.3 * wide, 0.1 + up * 0.09, 5, 16, Math.PI * 1.55).rotateX(Math.PI / 2), i % 3 ? color : 0xfff1d0, 0.7, 0, 0.15 + up * tall));
+        const up = i / 9, r = add(part(swirl(0.3 + up ** 1.3 * wide, 0.1 + up * 0.09, 5, 16, Math.PI * 1.55).rotateX(Math.PI / 2), i % 3 ? color : 0xfff1d0, 0.7, 0, 0.15 + up * tall));
         return r;
       });
       if (kind === 'tornado') add(circle(TORNADO_RADIUS, color));
@@ -269,12 +272,12 @@ function build(kind: SpellKind, e: Effect, w: World): Look {
       } };
     }
     case 'tailwind': {
-      const bands = spread(3).map(i => add(part(new THREE.TorusGeometry(0.6 + i * 0.12, 0.04, 4, 20, Math.PI * 1.2).rotateX(Math.PI / 2), color, 0.7, 0, 0.25 + i * 0.4)));
+      const bands = spread(3).map(i => add(part(swirl(0.6 + i * 0.12, 0.04, 4, 20, Math.PI * 1.2).rotateX(Math.PI / 2), color, 0.7, 0, 0.25 + i * 0.4)));
       return { root, update(f, t) { bands.forEach((b, i) => { b.rotation.y = f.age * (8 - i) + i * 2; b.material.opacity = 0.6 * fadeEnds(t); }); } };
     }
     case 'windblade': {
       const blade = add(new THREE.Group());
-      blade.add(part(new THREE.TorusGeometry(0.95, 0.12, 4, 16, Math.PI * 0.85).rotateX(Math.PI / 2), 0xf2fffb), part(new THREE.TorusGeometry(0.8, 0.26, 4, 16, Math.PI * 0.85).rotateX(Math.PI / 2), color, 0.5));
+      blade.add(part(swirl(0.95, 0.12, 4, 16, Math.PI * 0.85).rotateX(Math.PI / 2), 0xf2fffb), part(swirl(0.8, 0.26, 4, 16, Math.PI * 0.85).rotateX(Math.PI / 2), color, 0.5));
       blade.position.y = UP;
       return { root, update(f) { blade.rotation.y = -f.age * 22; } };
     }

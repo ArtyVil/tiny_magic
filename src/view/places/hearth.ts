@@ -5,23 +5,27 @@ import type { RuneId } from '../../spells';
 import { curve, dice, horn, plain, rock, shaded, topped, tube, type Paint, type Spot } from '../bosses/clay';
 import type { SpellView } from '../spell-view';
 import type { Air } from './air';
-import { arch, bowl, cloth, cottage, fir, flatLine, mesa, paved, ringOf, rubble, rune, soil, spikes } from './builders';
+import { arch, bowl, cloth, cottage, fir, flatLine, paved, ringOf, rubble, rune, soil, spikes } from './builders';
 import { drift, Flames, flowing, Glows, under } from './flow';
 import { near, Site, type Lamp, type PlaceView, type Seen } from './kit';
-import { brick, cells, disc, ground, hills, scatter, slab, turned, type Flat } from './shapes';
+import type { Greens } from './leaves';
+import { blob, block, boulders, cliff, FROZEN, icicles, pile, SNOWY, stony } from './rocks';
+import { brick, cells, disc, ground, hills, scatter, shape, slab, turned, type Flat } from './shapes';
 
 const { PI, sin, cos, hypot, abs, min, max } = Math;
 const AIR: Air = {
-  top: 0x0a1540, middle: 0x2a5c9c, horizon: 0xb4e4f0, below: 0x23456c, sun: 0xffffff, sunAt: [0, 0.3, -1], sunSize: 0,
-  cloud: 0x86b4d8, clouds: 0.4, cloudSize: 1.6, stars: 0.9, aurora: 1.15, auroraColor: 0x4af0b4, fog: 0x79a8cf, near: 26, far: 150, light: 0xdcecff, bright: 2.1, fill: 0xffcfa4, filling: 0.95, sky: 0x8ab4ea, ground: 0x6c8fb8, around: 1.65,
-  grade: { shade: 0x1f4ac0, tint: 0.5, rich: 1.1, glow: 0.8, ring: 0x7fe8ff },
+  top: 0x2a68cc, middle: 0x74b8f0, horizon: 0xe8f4fc, below: 0x9cc4e4, sun: 0xffffff, sunAt: [0.4, 0.4, -1], sunSize: 0.04,
+  cloud: 0xffffff, cloudShade: 0xa8b8dc, clouds: 0.9, fog: 0xb8d4ee, near: 34, far: 170, light: 0xfff4e0, bright: 2.5, fill: 0xd4dcff, filling: 1.2, sky: 0xb4c8f8, ground: 0x8c9cc4, around: 1.7,
+  grade: { shade: 0x2440b0, tint: 0.5, rich: 1.06, glow: 0.75, ring: 0x7fe8ff },
 };
 const FIRE = 0xff9438, COLD = 0x5fe8f4, BRAZIERS = thingsOf({ place: 'titan', seats: 1 });
-const SNOW = [0xb4cde6, 0xf4faff], STONE: [number, number, number] = [0x2f4668, 0x587a9e, 0x93b4cf];
+const SNOW = [0xc8d8f0, 0xffffff], STONE: [number, number, number] = [0x6c7098, 0xa8aac4, 0xe8eaf4], FROST: Greens = [0x56709c, 0xa4bcdc, 0xffffff], DUSK: Greens = [0x2c5870, 0x6c9cac, 0xf4faff];
+/** The middle of the pool that comes out of the cave. */
+const POOL: Spot = [-19.4, 0.2, -18.6];
 const river = (z: number) => -33 + 5 * sin(z * 0.075);
 
 /**
- * The Last Hearth, for the frost titan: a holy place on a frozen lake, where the people of the village behind it kept a
+ * The Last Hearth, for the frost titan: a holy place on a frozen lake of clear water, under cliffs of round snowy rock, where the people of the village behind it kept a
  * great fire. The titan has burst its bowl with ice. Four small fires are what is left, and they still keep the cold off
  * whoever stands close.
  */
@@ -37,17 +41,21 @@ export class Hearth implements PlaceView {
     this.altar(site);
     this.beyond(site);
     this.root = site.build();
-    const stream = new THREE.Mesh(new THREE.PlaneGeometry(22, 150, 1, 1).rotateX(-PI / 2).translate(-33, -2.2, -10), flowing('water', 0x0d5f86, 0x2fc0d4, 0xe8ffff));
+    // The stream on the left, and the pool under the cave.
+    const spots: number[] = [], pool = (x: number, y: number, z: number, wide: number, deep: number, turn: number) => { for (let i = 0; i < 24; i++) { const at = (k: number): Spot => { const a = (k / 24) * PI * 2, u = sin(a) * wide * (1 + 0.1 * sin(a * 3)), v = cos(a) * deep * (1 + 0.12 * cos(a * 2 + 1)); return [x + u * cos(turn) + v * sin(turn), y, z - u * sin(turn) + v * cos(turn)]; }; spots.push(x, y, z, ...at(i), ...at(i + 1)); } };
+    spots.push(-44, -2.2, 65, -22, -2.2, 65, -22, -2.2, -85, -44, -2.2, 65, -22, -2.2, -85, -44, -2.2, -85);
+    pool(POOL[0], POOL[1], POOL[2], 7.4, 4.0, PI * 0.75);
+    const stream = new THREE.Mesh(shape(spots), flowing('water', 0x0b46a8, 0x1f9be6, 0xffffff));
     stream.renderOrder = 2;
-    this.root.add(under('water', [0x0a4a72, 0x27b4cc, 0xdcffff], -0.2, 18), stream, this.warm.mesh, this.fires.mesh,
+    this.root.add(under('water', [0x0b46a8, 0x1f9be6, 0xffffff], -0.2, 18), stream, this.warm.mesh, this.fires.mesh,
       drift({ kind: 'snow', count: 620, colors: [0xffffff, 0xdcecff, 0xc4e0ff], high: 16, wide: 48, size: 1.1 }), drift({ kind: 'mote', count: 60, colors: [0x8af4ff, 0xffffff], high: 6, wide: 36, size: 0.7 }));
   }
 
   private floor(site: Site, lamps: Lamp[]) {
-    const ice = near(paved([0x7eaccc, 0x8dbad6, 0x6f9fc4, 0x9cc8e0], { vary: 0.12, glow: COLD, edge: 1.22, dim: 15 }), lamps), stone = near(paved([0x4a6688, 0x54718f, 0x41597c, 0x5d7c9a], { vary: 0.14, edge: 1.3 }), lamps), dark = near(paved([0x2f4568, 0x374f74], { edge: 1.4 }), lamps), roll = dice(5);
+    const ice = near(paved([0xa4c4e4, 0xb4d0ec, 0x94b8de, 0xc4dcf0], { vary: 0.1, glow: 0x2a9cec, edge: 1.12, dim: 15 }), lamps), stone = near(paved([0xa8b0c8, 0xb4bad0, 0x9ca4c0, 0xc0c6d8], { vary: 0.12, edge: 1.2 }), lamps), dark = near(paved([0x7484b4, 0x7c8cba], { edge: 1.3 }), lamps), roll = dice(5);
     for (const c of cells(scatter(116, 17.6, 23, 0.7), disc(17.8, 28))) {
       const r = hypot(...c.reduce((s, p) => [s[0] + p[0] / c.length, s[1] + p[1] / c.length], [0, 0]));
-      site.add('floor', slab(c, { top: -roll() * 0.025, gap: 0.045 + (roll() < 0.24 ? 0.05 : 0) + max(0, r - 14) * 0.012, cut: 0.06, deep: 0.5 }), ice);
+      site.add('floor', slab(c, { top: -roll() * 0.025, gap: 0.05 + (roll() < 0.3 ? 0.08 : 0) + (r > 11.4 ? 0.07 : 0) + max(0, r - 14) * 0.03, cut: 0.06, deep: 0.5 }), ice);
     }
     // A ring of stone that joins the fires, and a way across the lake to the altar.
     ringOf(site, 8.55, 9.0, 46, dark, 1, { top: 0.03, gap: 0.02, cut: 0.03 });
@@ -62,18 +70,19 @@ export class Hearth implements PlaceView {
       site.add('glow', flatLine(rune(id, 0.95), 0.1), plain(COLD, 0.1), { at: [sin(a) * 10, 0.045, cos(a) * 10], turn: [0, a + PI, 0] });
     });
     // Six marks in the ice make one flake.
-    for (let i = 0; i < 6; i++) { const a = (i / 6) * PI * 2, at = (r: number): Spot => [sin(a) * r, 0.012, cos(a) * r]; site.add('glow', flatLine(rune('up', 2.7), 0.1), plain(0xaef2fa, 0.1), { at: at(2.1), turn: [0, a + PI, 0] }); site.add('glow', flatLine(rune('spear', 0.8), 0.08), plain(0xaef2fa, 0.1), { at: at(4.4), turn: [0, a, 0] }); }
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * PI * 2, at = (r: number): Spot => [sin(a) * r, 0.012, cos(a) * r]; site.add('glow', flatLine(rune('up', 2.7), 0.1), plain(0x5cc4ff, 0.1), { at: at(2.1), turn: [0, a + PI, 0] }); site.add('glow', flatLine(rune('spear', 0.8), 0.08), plain(0x5cc4ff, 0.1), { at: at(4.4), turn: [0, a, 0] }); }
     // Snow has blown over the edges.
-    const snow = near(soil(SNOW[0], SNOW[1], { size: 2.4, dim: 24, steep: 0x86a8cc }), lamps);
+    const snow = near(soil(SNOW[0], SNOW[1], { size: 2.4, dim: 24, steep: 0xa0b4dc }), lamps);
     site.add('floor', ground(11.6, 18, (x, z) => { const r = hypot(x, z), open = abs(x) < 3 ? 0.14 * (1 - abs(x) / 3) : 0; return hills(x * 2.3, z * 2.3, 9) * 0.15 - 0.1 - open + max(0, r - 14.6) * 0.075; }, 7, 60), snow);
     const high = (x: number, z: number) => {
       const r = hypot(x, z), out = r - 16.4, clear = z < 0 ? 0.02 + 0.98 * smooth(8, 13, abs(x) + max(0, -z - 35) * 0.6) : 0.1 + 0.9 * smooth(2.6, 6.5, abs(x));
       const bank = (out * 0.13 + (0.35 + hills(x * 1.5, z * 1.5, 4)) * 0.75 * min(1, max(0, out) / 3)) * clear, dip = 5.4 * (1 - smooth(2.6, 6.4, abs(x - river(z)) + 0.8 * hills(x * 3, z * 3, 2)));
-      return bank - 0.05 + max(0, r - 30) * 0.12 * clear - dip;
+      const along = (-(x - POOL[0]) - (z - POOL[2])) * 0.7071, across = ((x - POOL[0]) - (z - POOL[2])) * 0.7071, lake = 5 * (1 - smooth(0.72, 1.42, hypot(along / 7.4, across / 4.0) + 0.1 * hills(x * 3, z * 3, 7)));
+      return bank - 0.05 + max(0, r - 30) * 0.12 * clear - dip - lake;
     };
     site.add('floor', ground(16.4, 48, high, 15, 76), snow);
     // The fires: a stone bowl in a ring of sharpened wood.
-    const rough = near(shaded(...STONE, 0.18), lamps), wood = near(shaded(0x3a2a34, 0x6c4c44, 0x9c7458, 0.2), lamps);
+    const rough = near(shaded(...STONE, 0.18), lamps), wood = near(shaded(0x4a3048, 0x94604c, 0xd8a070, 0.2), lamps);
     BRAZIERS.forEach(({ x, z }, n) => {
       site.add('tall', turned([[1.05, 0], [1.0, 0.14], [0.7, 0.2]], 8, n), rough, { at: [x, 0.02, z] });
       site.add('tall', bowl(0.78, 0.72, 8), rough, { at: [x, 0.16, z] });
@@ -84,7 +93,7 @@ export class Hearth implements PlaceView {
 
   /** The great hearth, frozen over: its bowl on three round steps, half a circle of arches behind it, and ice that broke out of it. */
   private altar(site: Site) {
-    const stone: Paint = topped(shaded(...STONE, 0.22), 0xc8dff2, 0xf6fbff, 0.7, 0.55), trim = shaded(0x3c5a80, 0x7396b6, 0xb4d0e4, 0.16), crystalled = shaded(0x1f9cc0, 0x62e0ee, 0xd8ffff, 0.3), roll = dice(9);
+    const stone: Paint = topped(shaded(...STONE, 0.22), 0xdce8f8, 0xffffff, 0.7, 0.55), trim = shaded(0x7c84b0, 0xc0c4dc, 0xffffff, 0.12), crystalled = FROZEN, roll = dice(9);
     site.group({ at: [0, 0, -25.4] }, () => {
       for (const [i, r] of [8.2, 7.0, 5.8].entries()) {
         const y = i * 0.46 - 0.1;
@@ -93,7 +102,7 @@ export class Hearth implements PlaceView {
       }
       site.add('far', turned([[6, 1.28], [0, 1.28]], 16), trim);
       // The bowl, split open.
-      site.add('far', bowl(2.5, 3.9, 12), shaded(0x33507a, 0x5f86ac, 0xa8cce2, 0.2), { at: [0, 1.25, 0] });
+      site.add('far', bowl(2.5, 3.9, 12), shaded(0x5c6ca4, 0x98a8d0, 0xe4ecf8, 0.2), { at: [0, 1.25, 0] });
       for (const [k, id] of (['star', 'triangle', 'star', 'triangle'] as RuneId[]).entries()) { const a = (k - 1.5) * 0.42; site.add('glow', flatLine(rune(id, 0.62), 0.09), plain(COLD, 0.1), { at: [sin(a) * 3.72, 3.2, cos(a) * 3.72], turn: [PI / 2 - 0.3, 0, -a] }); }
       spikes(site, 'glow', [0, 2.6, 0], 9.4, 9, crystalled, 4, { wide: 0.14, lean: 0.5, sides: 6 });
       spikes(site, 'glow', [-2.6, 2.2, 1.2], 4.4, 5, crystalled, 14, { wide: 0.16, lean: 0.5, sides: 6, away: [-0.4, 0.3] });
@@ -108,9 +117,9 @@ export class Hearth implements PlaceView {
           if (ruined) return;
           for (let k = 0; k < 3; k++) site.add('far', brick(2.0, 0.9, 2, 0.1), stone, { at: [(k - 1) * 2.05, top - 0.1 - abs(k - 1) * 0.02, 0] });
           if (i % 2 === 0) for (const s of [-1, 0, 1]) site.add('far', brick(1.0, 0.9, 1.6, 0.1), stone, { at: [s * 2.05, top + 0.8, 0] });
-          for (let k = 0; k < 7; k++) site.add('glow', horn(curve([-2.7 + k * 0.9, top - 0.1, 0.95], [-2.7 + k * 0.9, top - 0.9 - roll() * 1.1, 0.98]), 0.13, { sides: 4, rings: 1 }), crystalled);
+          icicles(site, 'far', [-2.8, top - 0.1, 0.96], [2.8, top - 0.1, 0.96], 1.9, i + 5, 15);
         });
-        if (i % 2 && !ruined) cloth(site, 1.7, 4.4, { at: [at[0] * 0.92, 6.2, at[2] * 0.92], turn: [0, -a, 0] }, (p, to) => { plain(p.t < 0.14 || p.t > 0.82 ? 0xe8c070 : 0x8c2f3c, 0.16)(p, to); });
+        if (i % 2 && !ruined) cloth(site, 1.7, 4.4, { at: [at[0] * 0.92, 6.2, at[2] * 0.92], turn: [0, -a, 0] }, (p, to) => { plain(p.t < 0.14 || p.t > 0.82 ? 0xffd070 : 0xc4344c, 0.16)(p, to); });
       }
       rubble(site, 'far', [9.4, 0, -5], 2.4, 9, 0.9, stone, 31, 0.2);
     });
@@ -119,7 +128,7 @@ export class Hearth implements PlaceView {
       site.add('tall', brick(1.15, 0.5, 1.15, 0.1), stone);
       site.add('tall', brick(0.8, 2.3, 0.8, 0.12), stone, { at: [0, 0.45, 0] });
       site.add('tall', brick(1.2, 0.34, 1.2, 0.1), stone, { at: [0, 2.7, 0] });
-      spikes(site, 'glow', [0, 2.95, 0], 1.1, 5, shaded(0x1f9cc0, 0x62e0ee, 0xd8ffff, 0.3), 8 + s, { wide: 0.2, lean: 0.4 });
+      spikes(site, 'glow', [0, 2.95, 0], 1.1, 5, FROZEN, 8 + s, { wide: 0.2, lean: 0.4 });
     });
     for (const s of [-1, 1]) {
       site.group({ at: [s * 20.6, 0.2, 1.6], turn: [0, -s * PI / 2 + s * 0.12, 0] }, () => {
@@ -130,7 +139,7 @@ export class Hearth implements PlaceView {
       rubble(site, 'tall', [s * 17.8, 0, s * 5.4], 1.5, 6, 0.75, stone, 50 + s, 0.3);
     }
     // What the people left: shields and spears in the snow, stacked wood, and a sledge.
-    const wood = shaded(0x3a2a34, 0x6c4c44, 0x9c7458, 0.2), iron = shaded(0x37445c, 0x7488a4, 0xc4d8ea), red = topped(shaded(0x5a2430, 0x9c3c40, 0xc8685a, 0.16), SNOW[0], SNOW[1], 0.86, 0.4);
+    const wood = shaded(0x4a3048, 0x94604c, 0xd8a070, 0.2), iron = shaded(0x37445c, 0x7488a4, 0xc4d8ea), red = topped(shaded(0x5a2430, 0x9c3c40, 0xc8685a, 0.16), SNOW[0], SNOW[1], 0.86, 0.4);
     ([[0.62, 16.4, 0.2], [0.72, 17, -0.24], [-0.7, 16.6, 0.16], [-1.05, 16.8, -0.2], [2.2, 16.7, 0.2], [-2.35, 16.5, -0.12], [2.05, 17.1, 0.1]] as [number, number, number][]).forEach(([a, r, lean], i) => {
       const at: Spot = [sin(a) * r, 0.2, -cos(a) * r];
       site.group({ at, turn: [lean, a, lean * 0.7] }, () => {
@@ -143,16 +152,24 @@ export class Hearth implements PlaceView {
   }
 
   private beyond(site: Site) {
-    const snow = soil(SNOW[0], SNOW[1], { size: 9, dim: 999, steep: 0x7fa2c8 }), needles: [number, number, number] = [0x1c3c50, 0x3f7484, 0xeaf6ff];
-    // Cliffs in layers, with snow on every ledge.
-    const layers: Paint = topped((p, to) => { const k = Math.floor(p.at.y / 2.7 + sin(p.at.x * 0.08) * 0.8); shaded(...(((k % 3) + 3) % 3 === 0 ? [0x2b4672, 0x4a70a0, 0x7fa8cc] : ((k % 3) + 3) % 3 === 1 ? [0x35588a, 0x5f8cbc, 0x9cc4e0] : [0x26406a, 0x406694, 0x7098c0]) as [number, number, number], 0.16)(p, to); }, SNOW[0], SNOW[1], 0.42, 1);
+    const snow = soil(SNOW[0], SNOW[1], { size: 9, dim: 999, steep: 0xa0b4dc });
     site.add('far', ground(46, 175, (x, z) => 2.2 + hills(x * 0.4, z * 0.4, 3) * 4.5 * min(1, (hypot(x, z) - 46) / 24) - 6.5 * (1 - smooth(3, 9, abs(x - river(z)))) + (hypot(x, z) - 46) * 0.03, 8, 48), snow);
-    ([[-1.95, 62, 15, 27], [-1.45, 58, 13, 32], [-1.05, 68, 15, 36], [-0.62, 84, 16, 40], [-0.24, 112, 22, 50], [0.24, 118, 24, 42], [0.62, 104, 20, 38], [1.02, 84, 15, 30], [1.5, 74, 14, 34], [2.0, 78, 16, 30], [2.6, 86, 18, 34], [-2.6, 80, 17, 32], [3.14, 94, 18, 30]] as [number, number, number, number][]).forEach(([a, far, wide, high], i) => {
-      const x = sin(a) * far, z = -cos(a) * far, roll = dice(i + 2);
-      for (let k = 0; k < 2; k++) site.add('far', mesa(wide * (1 - k * 0.3), high * (0.66 + k * 0.34), i * 3 + k, { rows: 8, sides: 13, steep: 0.5 }), layers, { at: [x + (roll() - 0.5) * wide * k, -3, z + (roll() - 0.5) * wide * k] });
-    });
+    // Cliffs of snowy blocks all round, and round boulders in front of them.
+    ([[-1.95, 60, 17, 24], [-1.45, 56, 15, 28], [-1.05, 62, 17, 32], [-0.62, 80, 20, 38], [-0.24, 108, 26, 50], [0.24, 114, 28, 42], [0.62, 100, 24, 38], [1.02, 84, 19, 30], [1.5, 72, 17, 32], [2.0, 74, 19, 28], [2.6, 82, 21, 32], [-2.6, 76, 20, 30], [3.14, 90, 22, 28]] as [number, number, number, number][]).forEach(([a, far, wide, high], i) => cliff(site, 'far', [sin(a) * far, -3, -cos(a) * far], { wide, high, seed: i + 3, stone: SNOWY, many: 28, ledge: 5, steep: 1.5 }));
+    // The cave on the left, where the water comes from. Ice hangs over its mouth.
+    const cave: Spot = [-25.4, 0.2, -23.4];
+    pile(site, 'far', [-33.5, 0.2, -14], [-14.5, 0.2, -36], { high: t => 11.5 + 2.4 * sin(t * 7), size: 3.0, seed: 3, stone: SNOWY, back: 0.55, gap: (x, y) => abs(x - 13.4) < 5.6 && y < 7.6 });
+    pile(site, 'far', [-35, 0, -19], [-18, 0, -39], { high: t => 13 + 2.5 * sin(t * 5 + 1), size: 3.6, seed: 5, stone: SNOWY, back: 0.6 });
+    site.add('far', rock(6.6, 7.4, 1.6, 5, 22, 3), plain(0x142a66, 0.1), { at: [cave[0] - 1.1, 1.8, cave[2] - 1.0], turn: [0, 0.72, 0] });
+    icicles(site, 'far', [cave[0] - 3.0, 7.6, cave[2] + 4.9], [cave[0] + 4.6, 7.6, cave[2] - 3.6], 3.2, 9, 15);
+    for (let i = 0; i < 24; i++) { const a = (i / 24) * PI * 2, u = sin(a) * 8.2, v = cos(a) * 4.7, x = POOL[0] - (u - v) * 0.7071, z = POOL[2] - (u + v) * 0.7071, k = 0.55 + ((i * 7) % 5) * 0.16; if (hypot(x - cave[0], z - cave[2]) > 3 && hypot(x, z) > 17) site.add('far', block(blob(k * 1.2, i, 8, 0.2, 0.85), k * 0.8, -1.4, { cut: k * 0.2 }), stony(SNOWY), { at: [x, 0.3, z], turn: [0, i * 1.3, 0] }); }
+    pile(site, 'far', [17, 0, -26], [27, 0.6, -16], { high: t => 5 + 2.4 * sin(t * 6), size: 2.4, seed: 8, stone: SNOWY, back: 0.55 });
+    pile(site, 'far', [24, 0.4, 12], [12, 0.2, 25], { high: t => 5.6 + 2 * sin(t * 6 + 2), size: 2.6, seed: 9, stone: SNOWY, back: 0.55 });
+    pile(site, 'far', [-12, 0.2, 25], [-24, 0.4, 13], { high: t => 4.6 + 2 * sin(t * 5), size: 2.4, seed: 10, stone: SNOWY, back: 0.55 });
+    const spare = dice(18);
+    boulders(site, 'tall', Array.from({ length: 22 }, (_, i): Spot => { const a = i * 0.29 + spare() * 0.1, r = 17.4 + spare() * 2; return abs(sin(a)) < 0.24 ? [sin(a + 0.6) * r, 0.2, cos(a + 0.6) * r] : [sin(a) * r, 0.25, cos(a) * r]; }), 1.0, SNOWY, 21);
     // The village, with every window lit.
-    const paints = { wood: shaded(0x2c2236, 0x4e3a48, 0x7a5c5c, 0.18), roof: topped(plain(0xb8d0ea), SNOW[0], SNOW[1], 0.2, 1), light: plain(0xffc468, 0.2), foot: shaded(0x33466a, 0x5c7a9c, 0x92b0ca, 0.2) };
+    const paints = { wood: shaded(0x4a2c44, 0x94584c, 0xd8986c, 0.18), roof: topped(plain(0xc8d8f0), SNOW[0], SNOW[1], 0.2, 1), light: plain(0xffc468, 0.2), foot: shaded(0x6c7098, 0xa8aac4, 0xe8eaf4, 0.2) };
     ([[23, -39, 5.4, 6.4, 3.4, -0.5], [32, -44, 6.4, 7, 4.2, -0.9], [31, -33, 5, 6, 3.2, -1.1], [41, -38, 6, 7, 3.8, -0.7], [38, -27, 5.4, 6.6, 3.4, -1.3], [26, -51, 5.6, 6.6, 3.6, -0.3], [44, -50, 7, 8, 5.2, -0.8], [37, -57, 6, 7, 4, -0.5]] as [number, number, number, number, number, number][]).forEach(([x, z, wide, deep, high, turn], i) => {
       const y = 1.4 + (hypot(x, z) - 40) * 0.12;
       cottage(site, 'far', { wide, deep, high }, { at: [x, y, z], turn: [0, turn + PI * (i % 3 === 2 ? 0.5 : 0), 0] }, paints, i + 3);
@@ -163,9 +180,11 @@ export class Hearth implements PlaceView {
     const roll = dice(77);
     for (let i = 0; i < 46; i++) {
       const a = roll() * PI * 2, r = 23 + roll() * 24, x = sin(a) * r, z = -cos(a) * r;
-      if (abs(x - river(z)) < 8 || (z < -10 && abs(x) < 15) || (z < -24 && x > 17) || (z > 0 && abs(x) < 6)) continue;
-      fir(site, 'far', [x, max(0, (r - 17) * 0.12 + max(0, r - 30) * 0.1) - 0.2, z], 4.5 + roll() * 5.5, needles, i, 4 + (i % 2));
+      if (abs(x - river(z)) < 8 || hypot(x - POOL[0], z - POOL[2]) < 11 || (z < -10 && abs(x) < 15) || (z < -24 && x > 17) || (z > 0 && abs(x) < 6)) continue;
+      fir(site, 'far', [x, max(0, (r - 17) * 0.12 + max(0, r - 30) * 0.1) - 0.2, z], 5 + roll() * 6, i % 3 ? FROST : DUSK, i);
     }
+    // Bare trees between them.
+    for (const [i, [x, z]] of ([[-23, -9.6], [15.6, -14.4], [19, 9.4], [-18.6, 8]] as Flat[]).entries()) site.group({ at: [x, 0.3, z] }, () => { const bark = shaded(0x4a4468, 0x7c7494, 0xe4e8f4), high = 4.4 + i * 0.5; site.add('tall', horn(curve([0, -0.4, 0], [0.2, high * 0.5, 0.1], [-0.1, high, 0]), 0.2, { sides: 5, rings: 5 }), bark); for (let k = 0; k < 7; k++) { const a = k * 2.2 + i, y = high * (0.36 + k * 0.08), r = high * (0.3 - k * 0.025); site.add('tall', horn(curve([0.1, y, 0], [sin(a) * r * 0.6, y + r * 0.3, cos(a) * r * 0.6], [sin(a) * r, y + r * 0.9, cos(a) * r]), 0.08, { sides: 4, rings: 3 }), bark); } });
   }
 
   react(events: GameEvent[], spells: SpellView): void {

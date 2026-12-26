@@ -29,6 +29,7 @@ import { Follow } from './follow';
 import { Life } from './life';
 import { part, solid } from './look';
 import { Stage, type Showing } from './stage';
+import { DANGER, edged, inkRing, warning } from './warnings';
 import { magicCircle } from './weapons/circle';
 import { makeMoon } from './weapons/moons';
 import { StrikeView } from './weapons/strikes';
@@ -76,8 +77,8 @@ export class SceneView {
   private readonly stage = new Stage();
   /** Everything that belongs to the fight. */
   private readonly fight = new THREE.Group();
-  private readonly weather = new Weather(this.scene);
-  private readonly sun = this.weather.sun;
+  private readonly weather: Weather;
+  private readonly sun: THREE.DirectionalLight;
   /** Where the fight is, and the places that are kept, the last one seen at the end. */
   private readonly places = new Map<PlaceId, PlaceView>();
   /** The place that will probably be needed next. */
@@ -111,8 +112,8 @@ export class SceneView {
   /** The roc's thunder marks: a ring that fills in until the bolt falls, and the bolt itself. */
   private readonly markViews = Array.from({ length: 8 }, () => {
     const m = (geo: THREE.BufferGeometry, color: number, opacity: number) => new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
-    const group = new THREE.Group(), ring = m(new THREE.RingGeometry(MARK_RADIUS - 0.2, MARK_RADIUS, 40).rotateX(-Math.PI / 2), 0xffe45c, 0.9);
-    const fill = m(new THREE.CircleGeometry(MARK_RADIUS, 32).rotateX(-Math.PI / 2), 0xffe45c, 0.25), beam = m(new THREE.CylinderGeometry(0.5, 0.9, 18, 8, 1, true).translate(0, 9, 0), 0xfff7b0, 0.9);
+    const group = new THREE.Group(), ring = warning(inkRing(MARK_RADIUS, 0.34), DANGER.roc, 0.95);
+    const fill = m(new THREE.CircleGeometry(MARK_RADIUS, 32).rotateX(-Math.PI / 2), DANGER.roc, 0.42), beam = m(new THREE.CylinderGeometry(0.5, 0.9, 18, 8, 1, true).translate(0, 9, 0), 0xfff7b0, 0.9);
     ring.position.y = fill.position.y = 0.08;
     group.add(ring, fill, beam);
     group.visible = false;
@@ -135,6 +136,8 @@ export class SceneView {
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, powerPreference: 'high-performance' }); // the picture smooths its own edges
     this.picture = new Picture(this.renderer);
+    this.weather = new Weather(this.scene, this.renderer);
+    this.sun = this.weather.sun;
     this.life = new Life(this.renderer, this.spells);
     this.fight.add(this.life.root);
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -144,17 +147,16 @@ export class SceneView {
     this.sun.shadow.bias = -0.002;
 
     const mark = () => {
-      const m = new THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>(new THREE.BufferGeometry(),
-        new THREE.MeshBasicMaterial({ color: COLORS.golemGlow, transparent: true, opacity: 0, depthWrite: false }));
+      const m = warning(new THREE.BufferGeometry(), DANGER.golem);
       m.visible = false;
       return m;
     };
     this.slamMark = mark();
-    this.slamMark.geometry = new THREE.RingGeometry(slamRadius('golem') - 0.25, slamRadius('golem'), 48).rotateX(-Math.PI / 2);
+    this.slamMark.geometry = inkRing(slamRadius('golem'));
     this.breathMark = mark();
     this.breathMark.geometry = this.fan('dragon');
     this.chargeMark = mark();
-    this.chargeMark.geometry = new THREE.PlaneGeometry(GOLEM_BODY * 2, 14).rotateX(-Math.PI / 2).translate(0, 0, -7);
+    this.chargeMark.geometry = edged(new THREE.PlaneGeometry(GOLEM_BODY * 2, 14, 12, 40), 12, 40).rotateX(-Math.PI / 2).translate(0, 0, -7);
 
     this.rocks.frustumCulled = false;
     for (const m of Object.values(this.shots)) m.frustumCulled = false;
@@ -299,6 +301,7 @@ export class SceneView {
       this.fight.visible = !showing;
       this.camera.fov = FOV;
       this.camera.clearViewOffset();
+      this.sun.position.z = Math.abs(this.sun.position.z) * (showing ? 1 : -1); // light falls on the face of whoever is being chosen
     }
     if (showing) {
       this.stage.draw(showing, this.camera, { width: this.canvas.clientWidth, height: this.canvas.clientHeight }, dt, this.clock);
@@ -449,10 +452,10 @@ export class SceneView {
     if (this.markBoss !== g.boss) {
       this.markBoss = g.boss;
       this.slamMark.geometry.dispose();
-      this.slamMark.geometry = new THREE.RingGeometry(slamRadius(g.boss) - 0.25, slamRadius(g.boss), 48).rotateX(-Math.PI / 2);
+      this.slamMark.geometry = inkRing(slamRadius(g.boss));
       this.breathMark.geometry.dispose();
       this.breathMark.geometry = this.fan(g.boss);
-      for (const mark of [this.slamMark, this.chargeMark, this.breathMark]) mark.material.color.setHex(glow);
+      for (const mark of [this.slamMark, this.chargeMark, this.breathMark]) mark.material.color.setHex(DANGER[g.boss]);
     }
     this.drawMarks(g.marks ?? []);
     const warned = g.attack && g.state === 'warn' ? 1 - Math.max(0, g.timer) / WARNING[g.attack] : 0;
@@ -486,7 +489,7 @@ export class SceneView {
   /** Marks on the ground that show where a slam, a charge or a breath will land. The kraken's tide lifts them to the top of the water. */
   private drawWarnings(g: Golem, warned: number) {
     const level = this.bosses.get(g.boss)?.level ?? 0, up = level > 0.02 ? level + 0.08 : 0, rises = { slam: 0.07, charge: 0.06, breath: 0.06 };
-    const opacity = { slam: 0.35 + warned * 0.6, charge: 0.12 + warned * 0.3, breath: 0.14 + warned * 0.32 };
+    const opacity = { slam: 0.55 + warned * 0.45, charge: 0.45 + warned * 0.5, breath: 0.45 + warned * 0.5 };
     for (const [attack, mark] of [['slam', this.slamMark], ['charge', this.chargeMark], ['breath', this.breathMark]] as const) {
       mark.visible = !g.dummy && g.attack === attack && g.state === 'warn';
       mark.position.set(g.x, up + rises[attack], g.z);
@@ -520,7 +523,7 @@ export class SceneView {
   /** A flat fan on the ground, as wide and long as a boss's breath. */
   private fan(boss: BossId): THREE.BufferGeometry {
     const { range, half } = breathOf(boss);
-    return new THREE.CircleGeometry(Math.max(1, range), 24, Math.PI / 2 - Math.max(0.05, half), Math.max(0.1, half * 2)).rotateX(-Math.PI / 2);
+    return edged(new THREE.RingGeometry(0.01, Math.max(1, range), 36, 30, Math.PI / 2 - Math.max(0.05, half), Math.max(0.1, half * 2)), 36, 30).rotateX(-Math.PI / 2);
   }
 
   private drawRocks(w: World) {

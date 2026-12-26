@@ -475,7 +475,7 @@ export class Hud {
     pen.lineCap = pen.lineJoin = 'round';
     pen.beginPath();
     for (const [x, y] of stroke) pen.lineTo(width / 2 + x, height / 2 + y);
-    for (const [color, thick] of [['rgb(43 34 87 / 0.55)', 15], ['#ffc46b', 8], ['#fff1d0', 3]] as const) {
+    for (const [color, thick] of [['rgb(28 27 58 / 0.6)', 15], ['#ffcb45', 8], ['#fff6dc', 3]] as const) {
       pen.strokeStyle = color;
       pen.lineWidth = thick;
       pen.stroke();

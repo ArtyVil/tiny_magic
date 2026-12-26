@@ -5,8 +5,8 @@ import { Clay, Strands, blade, blend, crack, crystal, dice, plain, plate, rock, 
 
 const { sin, cos, PI, max } = Math;
 /** Old dark rock, and the pale stone it was once dressed in. */
-const DARK = shaded(0x363843, 0x696b74, 0xa3a39f), DARKER = shaded(0x24252e, 0x474954, 0x777985), PALE = shaded(0x6f6758, 0xb9ad97, 0xf0e6d0, 0.12);
-const MOSSY = topped(DARK, 0x4c6b2c, 0x93b84a, 0.45, 0.55), GOLD = blend([[0, 0xb9791f], [1, 0xffd873]]), CARVED = plain(0x6b5f4e), STRAP = shaded(0x7a3f16, 0xc9752b, 0xf0a552), NAVY = shaded(0x1d2540, 0x34406a, 0x55639a);
+const DARK = shaded(0x3c4478, 0x8086a8, 0xd6d4c8), DARKER = shaded(0x2a2e5c, 0x565c88, 0x9096b4), PALE = shaded(0x8c7a80, 0xdcc8a0, 0xfff2d0, 0.12);
+const MOSSY = topped(DARK, 0x3c8a3c, 0xb8dc48, 0.45, 0.55), GOLD = blend([[0, 0xb9791f], [1, 0xffd873]]), CARVED = plain(0x6b5f4e), STRAP = shaded(0x7a3f16, 0xc9752b, 0xf0a552), NAVY = shaded(0x1e2a68, 0x3c54a4, 0x6c8cd4);
 const GREEN = 0xa8ff3e, CRACKED = new THREE.Color(0xff8a34), PINK = [0xf07ab4, 0xffa9d2, 0xd9568f];
 
 /** The stone golem: a hunched giant of dark, mossy rock with fists as big as itself, still wearing the carved stone, gold and banners of its makers. About 4.6 units tall, facing -z. */
@@ -123,7 +123,7 @@ function sculpt() {
   }
   for (let i = 0; i < 12; i++) { // cushions of moss
     const a = i * 2.4, r = 0.45 + (i % 4) * 0.24;
-    c.add('torso', rock(0.26 + roll() * 0.12, 0.16, 0.24, i + 40, 14), topped(plain(0x4c6b2c), 0x6d9238, 0xb4d95c, 0, 1), { at: [cos(a) * r * 1.3, 3.85 - r * 0.42, 0.45 + sin(a) * r * 0.75] });
+    c.add('torso', rock(0.26 + roll() * 0.12, 0.16, 0.24, i + 40, 14), topped(plain(0x3c8a3c), 0x68b03c, 0xc4e450, 0, 1), { at: [cos(a) * r * 1.3, 3.85 - r * 0.42, 0.45 + sin(a) * r * 0.75] });
   }
   for (const [x, y, way, long, seed] of [[-0.55, 0.3, 2.4, 0.9, 1], [0.6, 0.25, 0.6, 0.95, 2], [0.1, -0.5, -1.4, 0.6, 3]] as const)
     c.draw('torso', { on: [chest, hump], lines: crack(x, y, way, long, seed), width: 0.055, at: [0, 2.95, -0.3], out: [0, 0.15, -1] }, glowing, 'glow');
@@ -137,7 +137,7 @@ function sculpt() {
   c.add('torso', new THREE.OctahedronGeometry(0.1).scale(0.8, 1.3, 0.6), plain(0xdfff9a, 0.3), { at: [0, 2.6, -1.18] }, 'glow');
   c.add('hips', plate([[-0.62, 0.12], [0.62, 0.12], [0.5, -0.14], [0, -0.24], [-0.5, -0.14]], 0.12, 0.5), STRAP, { at: [0, 1.72, -0.56] }, 'trim');
   c.add('hips', plate([[-0.16, 0.16], [0.16, 0.16], [0.16, -0.16], [-0.16, -0.16]], 0.06), GOLD, { at: [0, 1.66, -0.7], turn: [0, 0, PI / 4] }, 'trim');
-  for (const side of [-1, 1]) for (let i = 0; i < 3; i++) c.add('hips', plate([[-0.15, 0], [0.15, 0], [0.11, -0.62 + i * 0.09], [-0.09, -0.7 + i * 0.09]], 0.03), shaded(0x1f3a26, 0x3d6b40, 0x5f9457), { at: [side * (0.36 + i * 0.16), 1.62, -0.5 + i * 0.2], turn: [0.08, side * (0.35 + i * 0.35), side * 0.05] });
+  for (const side of [-1, 1]) for (let i = 0; i < 3; i++) c.add('hips', plate([[-0.15, 0], [0.15, 0], [0.11, -0.62 + i * 0.09], [-0.09, -0.7 + i * 0.09]], 0.03), shaded(0x1c5048, 0x3c8c48, 0x84c050), { at: [side * (0.36 + i * 0.16), 1.62, -0.5 + i * 0.2], turn: [0.08, side * (0.35 + i * 0.35), side * 0.05] });
 
   head(c, glowing);
   for (const side of [-1, 1] as const) { arm(c, side, glowing); leg(c, side, glowing); }
@@ -147,7 +147,7 @@ function sculpt() {
     for (let i = 0; i < n; i++) {
       const spot: Spot = [at[0] + (roll() - 0.5) * wide, at[1] + (roll() - 0.3) * wide * 0.45, at[2] + (roll() - 0.5) * wide * 0.7];
       c.add(on, new THREE.OctahedronGeometry(0.06 + roll() * 0.045), plain(PINK[i % 3], 0.3), { at: spot, turn: [roll() * 3, roll() * 3, 0] }, 'trim');
-      if (i % 3 === 0) c.add(on, blade(0.24, 0.12, { bend: 0.1 }), blend([[0, 0x3e6b34], [1, 0x7fae4c]]), { at: spot, turn: [roll() * 2 - 1, roll() * 6, roll() * 2 - 1] }, 'trim');
+      if (i % 3 === 0) c.add(on, blade(0.24, 0.12, { bend: 0.1 }), blend([[0, 0x2f8a44], [1, 0xa4d44c]]), { at: spot, turn: [roll() * 2 - 1, roll() * 6, roll() * 2 - 1] }, 'trim');
     }
   };
   bunch('torso', [-0.85, 3.88, -0.1], 24, 0.75);
@@ -208,7 +208,7 @@ function arm(c: Clay, side: -1 | 1, glowing: Paint) {
     c.add(fore, rock(0.165, 0.055, 0.2, 102 + i, 12, 5), GOLD, { at: out(x, 0.56 + long, -0.98), turn: [0.2, 0, 0] }, 'trim');
   }
   c.add(fore, rock(0.16, 0.34, 0.18, 106, 14, 4), DARK, { at: out(1.5, 0.6, -0.62), turn: [0.3, 0, side * -0.25] });
-  c.add(fore, rock(0.3, 0.1, 0.24, 108, 12), topped(plain(0x4c6b2c), 0x6d9238, 0xb4d95c, 0, 1), { at: out(2.3, 1.16, -0.52) });
+  c.add(fore, rock(0.3, 0.1, 0.24, 108, 12), topped(plain(0x3c8a3c), 0x68b03c, 0xc4e450, 0, 1), { at: out(2.3, 1.16, -0.52) });
 }
 
 function leg(c: Clay, side: -1 | 1, glowing: Paint) {

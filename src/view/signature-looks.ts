@@ -4,7 +4,7 @@ import { angleTo, distance } from '../game/combat';
 import type { Effect } from '../game/effects';
 import { BEAM_FAST, BEAM_FIRST, BEAM_RANGE, BEAM_TURN, BOLT_GAP, CUT_GAP, DOOM_SECONDS, ECLIPSE_RADIUS, FOREST_RADIUS, LANTERN_RANGE, LIT_RADIUS, MINE_ARMS, MINE_FEELS, RUNESTORM_RADIUS, SHOT_EVERY, STILL_RADIUS, TETHER_FAR, TETHER_RANGE } from '../game/signatures';
 import type { RuneId, SignatureId } from '../spells';
-import { burst, circle, fadeEnds, part, solid, spread, UP, type Look } from './look';
+import { burst, circle, fadeEnds, part, solid, spread, swirl, UP, type Look } from './look';
 import { colorOf } from './spell-colors';
 
 const BRASS = 0xc98f4e, DARK = 0x4a3a44, CREAM = 0xfff0d2;
@@ -37,7 +37,7 @@ export function signatureLook(kind: SignatureId, e: Effect): Look {
   switch (kind) {
     case 'dash': { // ribbons left hanging behind, and one crescent cut in front
       const ribbons = spread(4).map(i => add(part(new THREE.ConeGeometry(0.16 - i * 0.02, 3.2 - i * 0.4, 3).rotateX(Math.PI / 2).translate(0, 0, 1.7), i % 2 ? CREAM : color, 0.7, (i - 1.5) * 0.24, 0.5 + i * 0.38)));
-      const cut = add(part(new THREE.TorusGeometry(1.3, 0.07, 4, 24, Math.PI * 0.9).rotateX(Math.PI / 2).rotateY(Math.PI * 0.05), CREAM, 0.9, 0, 1.05));
+      const cut = add(part(swirl(1.3, 0.07, 4, 24, Math.PI * 0.9).rotateX(Math.PI / 2).rotateY(Math.PI * 0.05), CREAM, 0.9, 0, 1.05));
       return { root, update(f, t) {
         ribbons.forEach((r, i) => { r.scale.z = 0.3 + burst(t * 4) * (1 - t * 0.6); r.material.opacity = (0.75 - i * 0.08) * (1 - t); });
         cut.rotation.y = 1.2 - burst(t * 2.5) * 2.4;
@@ -70,7 +70,7 @@ export function signatureLook(kind: SignatureId, e: Effect): Look {
     case 'runestorm': {
       const ids: RuneId[] = ['slash', 'blades', 'loop', 'infinity', 'star', 'zigzag', 'triangle', 'spiral'];
       const runes = ids.map((id, i) => add(part(rune(id, 0.95, 0.045), i % 2 ? CREAM : color, 1)));
-      const cuts = spread(3).map(i => add(part(new THREE.TorusGeometry(RUNESTORM_RADIUS * (0.4 + i * 0.2), 0.09, 4, 36, Math.PI * 0.8).rotateX(Math.PI / 2), i % 2 ? color : CREAM, 0.8, 0, 0.7 + i * 0.5)));
+      const cuts = spread(3).map(i => add(part(swirl(RUNESTORM_RADIUS * (0.4 + i * 0.2), 0.09, 4, 36, Math.PI * 0.8).rotateX(Math.PI / 2), i % 2 ? color : CREAM, 0.8, 0, 0.7 + i * 0.5)));
       const edge = add(circle(RUNESTORM_RADIUS, color)), wave = add(part(new THREE.RingGeometry(0.9, 1, 48).rotateX(-Math.PI / 2), 0xff7a3d, 0, 0, 0.2));
       return { root, update(f, t) {
         const since = f.age - f.stage * CUT_GAP, beat = flash(since, CUT_GAP), out = Math.min(1, t * 6, (1 - t) * 8);
@@ -130,7 +130,7 @@ export function signatureLook(kind: SignatureId, e: Effect): Look {
     case 'rewind': { // a pale shape stays where you were, while its clock runs backwards
       const ghost = add(new THREE.Group()), shapes = [part(new THREE.ConeGeometry(0.42, 1.25, 8).translate(0, 0.62, 0), color, 0.5), part(new THREE.IcosahedronGeometry(0.23, 1).translate(0, 1.42, 0), CREAM, 0.6)];
       ghost.add(...shapes);
-      const rings = [0.75, 1.1, 1.45].map((r, i) => add(part(new THREE.TorusGeometry(r, 0.03, 4, 30, Math.PI * 1.6).rotateX(Math.PI / 2), i % 2 ? CREAM : color, 0.9, 0, 0.2 + i * 0.6)));
+      const rings = [0.75, 1.1, 1.45].map((r, i) => add(part(swirl(r, 0.03, 4, 30, Math.PI * 1.6).rotateX(Math.PI / 2), i % 2 ? CREAM : color, 0.9, 0, 0.2 + i * 0.6)));
       return { root, update(f, t) {
         ghost.scale.set(1 - t * 0.5, 1 + t * 0.8, 1 - t * 0.5);
         for (const s of shapes) s.material.opacity = 0.55 * (1 - t);

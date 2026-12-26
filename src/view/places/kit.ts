@@ -5,7 +5,8 @@ import { Clay, clamp, hue, lit, shining, step, type Drawing, type Paint, type Pu
 import { SHINE } from '../shine';
 import type { SpellView } from '../spell-view';
 import type { Air } from './air';
-import { WIND, floored, shared } from './ground';
+import { NOISE, STROKES, WIND, floored, shared } from './ground';
+import { foliage, type Card } from './leaves';
 
 export { shared };
 
@@ -30,11 +31,18 @@ function adjust<M extends THREE.Material>(material: M, name: string, change: (sh
 /** Things that can stand between the camera and the wizard. Where they do, they turn to a grid of dots that can be seen through. */
 const cutting = (fragment: string) => fragment.replace('void main() {', `uniform vec3 who;
   void main() {
-    vec3 spot = -vViewPosition;
-    float along = dot(spot, who) / dot(who, who), grain = fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584))));
-    if (along < 0.93 && smoothstep(0.7, 1.7, length(spot - who * along)) < grain) discard;
-    if (smoothstep(1.2, 2.6, length(spot)) < grain) discard;`);
-const standing = () => adjust(lit(), 'place-standing', s => { s.uniforms.who = shared.who; s.fragmentShader = cutting(s.fragmentShader); });
+    vec3 look = -vViewPosition;
+    float along = dot(look, who) / dot(who, who), grain = fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584))));
+    if (along < 0.93 && smoothstep(0.7, 1.7, length(look - who * along)) < grain) discard;
+    if (smoothstep(1.2, 2.6, length(look)) < grain) discard;`);
+/** Lets a surface show the strokes it was painted with. */
+const brushed = (s: { vertexShader: string; fragmentShader: string }, size: number, much: number) => {
+  s.vertexShader = s.vertexShader.replace('void main() {', 'varying vec3 spot;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\nspot = position;');
+  s.fragmentShader = s.fragmentShader.replace('void main() {', `varying vec3 spot; ${NOISE}\nvoid main() {`).replace('#include <color_fragment>', `#include <color_fragment>\n${STROKES(size, much)}`);
+};
+const standing = () => adjust(lit(), 'place-standing', s => { s.uniforms.who = shared.who; brushed(s, 0.9, 0.09); s.fragmentShader = cutting(s.fragmentShader); });
+/** What is far away is painted with a broader brush. */
+const distant = () => adjust(lit(), 'place-far', s => brushed(s, 0.34, 0.11));
 /** Lamps and such, which shine by themselves and still can be seen through. */
 export const lampLight = (color: number): THREE.MeshLambertMaterial => { const m = standing(); m.emissive.setHex(color); return m; };
 /** Runes, crystals and fire, which no light or shadow changes. `move` is put into the shader that places their corners. */
@@ -72,6 +80,7 @@ export class Site {
   private readonly clay = new Map<Layer, Clay>();
   private readonly swings: number[] = [];
   private readonly softs: number[] = [];
+  private readonly cards: Card[] = [];
   /** Added to everything that is put down, so a group of things can be made round its own middle. */
   private readonly base = new THREE.Matrix4();
 
@@ -82,6 +91,11 @@ export class Site {
     const { at, turn, size } = this.placed(put);
     const yields = SOFT.has(paint) ? 1 : 0;
     return clay.add('', shape, layer === 'leaf' ? (p, to) => { paint(p, to); this.swings.push(swing * p.t); } : layer === 'floor' ? (p, to) => { paint(p, to); this.softs.push(yields); } : paint, { at, turn, size });
+  }
+  /** Puts down leaves, blossoms or ivy. */
+  leaves(cards: Card[]): void {
+    const size = this.base.getMaxScaleOnAxis(), move = (s: Spot): Spot => new THREE.Vector3(...s).applyMatrix4(this.base).toArray();
+    for (const c of cards) this.cards.push({ ...c, at: move(c.at), heart: move(c.heart), out: new THREE.Vector3(...c.out).transformDirection(this.base).toArray(), size: c.size * size, round: c.round * size });
   }
   /** Lays lines on shapes that stand already. */
   carve(layer: Layer, drawing: Drawing, paint: Paint): void {
@@ -110,7 +124,7 @@ export class Site {
     for (const layer of LAYERS) {
       const clay = this.clay.get(layer);
       if (!clay) continue;
-      const shape = clay.cast(), material = layer === 'glow' ? glowing() : layer === 'tall' ? standing() : layer === 'leaf' ? swaying() : layer === 'floor' ? flooring() : lit();
+      const shape = clay.cast(), material = layer === 'glow' ? glowing() : layer === 'tall' ? standing() : layer === 'leaf' ? swaying() : layer === 'floor' ? flooring() : distant();
       if (layer === 'leaf') shape.setAttribute('swing', new THREE.Float32BufferAttribute(this.swings, 1));
       if (layer === 'floor') shape.setAttribute('soft', new THREE.BufferAttribute(Uint8Array.from(this.softs), 1));
       const mesh = new THREE.Mesh(shape, material);
@@ -122,6 +136,7 @@ export class Site {
       this.triangles += shape.attributes.position.count / 3;
     }
     this.clay.clear();
+    if (this.cards.length) { this.root.add(foliage(this.cards)); this.triangles += this.cards.length * 2; }
     return this.root;
   }
 }
